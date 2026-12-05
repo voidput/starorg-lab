@@ -1,0 +1,54 @@
+{
+  "name": "starorg-lab",
+  "version": "1.0.0",
+  "description": "StarOrg Lab: Star Citizen combat numbers from the game files (time to kill, fire targets, missiles & countermeasures)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "bake:ordnance": "uv run python scripts/build_ordnance.py",
+    "bake:ordnance:ptu": "uv run python scripts/build_ordnance.py --channel ptu",
+    "bake:fire": "uv run python scripts/build_fire.py",
+    "bake:fire:ptu": "uv run python scripts/build_fire.py --channel ptu",
+    "bake:ttk": "uv run python scripts/build_ttk.py",
+    "bake:ttk:ptu": "uv run python scripts/build_ttk.py --channel ptu",
+    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/orbitron": "^5.3.0",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "@radix-ui/react-popover": "^1.3.1",
+    "@radix-ui/react-select": "^2.4.1",
+    "@radix-ui/react-slider": "^1.6.1",
+    "@radix-ui/react-switch": "^1.4.1",
+    "@radix-ui/react-toggle-group": "^1.2.1",
+    "@radix-ui/react-tooltip": "^1.4.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "lucide-react": "^0.475.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "playwright-core": "^1.65.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voidput/starorg-lab.git"
+  }
+}

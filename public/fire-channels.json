@@ -1,0 +1,14 @@
+[
+ {
+  "id": "live",
+  "label": "LIVE",
+  "file": "fire.json",
+  "build": "4.10.201.48085"
+ },
+ {
+  "id": "ptu",
+  "label": "PTU",
+  "file": "fire-ptu.json",
+  "build": "5.0.203.55743"
+ }
+]

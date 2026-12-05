@@ -1,0 +1,6 @@
+[project]
+name = "starorg-lab-bakers"
+version = "0.1.0"
+description = "Bakers: sc-gamedata datasets -> public/*.json"
+requires-python = ">=3.13"
+dependencies = []

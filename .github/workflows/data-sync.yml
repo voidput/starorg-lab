@@ -1,0 +1,206 @@
+name: Data Sync
+
+# Re-bake the fire targets + time-to-kill data (public/fire*.json, public/ttk*.json) from a published sc-gamedata dump and deploy.
+# Triggered by voidput/sc-gamedata-dumps (fanout.yml) or by hand. build_fire.py / build_ttk.py bake from parsed
+# datasets only (game-fire, game-ships, game-ship-components, game-weapons). Ordnance
+# (build_ordnance.py) still needs raw records the dumps never carry, so it stays a local bake.
+
+on:
+  repository_dispatch:
+    types: [gamedata-published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: sc-gamedata-dumps tag (game build, e.g. 4.10.201.48085)
+        required: true
+        type: string
+      channel:
+        description: Game channel
+        type: choice
+        options: [LIVE, PTU]
+        default: LIVE
+
+permissions:
+  contents: write
+
+# One group per channel: GitHub keeps a single pending run per group, so a shared group let a third
+# dispatch drop a queued run of the other channel. Channels bake disjoint files (fire.json vs fire-ptu.json,
+# ttk likewise) but share the *-channels.json indexes and push to the same branch; the push step
+# re-bases and retries so concurrent channel runs cannot clobber each other.
+concurrency:
+  group: data-sync-${{ github.event.client_payload.channel || inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Resolve tag and channel
+        id: meta
+        env:
+          # Untrusted values go through env only, never interpolated into the script.
+          TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+          BUILD: ${{ github.event.client_payload.build }}
+          CHANNEL: ${{ github.event.client_payload.channel || inputs.channel }}
+        run: |
+          set -euo pipefail
+          # Whole-string matches ([[ =~ ]], not grep, which matches per line): a multi-line value
+          # could otherwise append extra keys to GITHUB_OUTPUT.
+          if ! [[ "$TAG" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,99}$ ]]; then
+            echo "::error::invalid tag"; exit 1
+          fi
+          if [ -n "$BUILD" ] && ! [[ "$BUILD" =~ ^[0-9]+(\.[0-9]+){0,5}$ ]]; then
+            echo "::error::invalid build (want dotted numbers)"; exit 1
+          fi
+          case "$CHANNEL" in
+            LIVE) ch=live ;;
+            PTU)  ch=ptu ;;
+            *) echo "::notice::channel '$CHANNEL' not supported by StarOrg Lab; skipping"
+               echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          {
+            echo "skip=false"
+            echo "tag=$TAG"
+            echo "build=$BUILD"
+            echo "channel=$CHANNEL"
+            echo "ch=$ch"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.meta.outputs.skip == 'false'
+        with:
+          # Always the default branch: a manual run started from another branch must not push
+          # that branch's commits to it.
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Fetch dump
+        if: steps.meta.outputs.skip == 'false'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Outside the workspace so the clone never shows up in git diff.
+          git clone --depth 1 --branch "$TAG" --filter=blob:none --sparse \
+            https://github.com/voidput/sc-gamedata-dumps "$RUNNER_TEMP/dumps"
+          git -C "$RUNNER_TEMP/dumps" sparse-checkout set data
+
+      - name: Check inputs and build order
+        id: check
+        if: steps.meta.outputs.skip == 'false'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          CH: ${{ steps.meta.outputs.ch }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/dumps/data"
+          skip() { echo "::notice::$1; skipping"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; }
+
+          # The dump must be of the requested channel: a PTU tag with the default LIVE channel would
+          # otherwise bake PTU into the LIVE files and pass the version guard below.
+          if [ -f "$RUNNER_TEMP/dumps/build.json" ]; then
+            DUMP_CH=$(jq -r '.channel // empty' "$RUNNER_TEMP/dumps/build.json")
+            if [ -n "$DUMP_CH" ] && [ "${DUMP_CH^^}" != "${CHANNEL^^}" ]; then
+              echo "::error::dump $TAG is channel '$DUMP_CH' but the run asked for '$CHANNEL'"; exit 1
+            fi
+          fi
+
+          # Payload build, else build.json (newer dumps), else the tag itself.
+          if [ -z "$BUILD" ] && [ -f "$RUNNER_TEMP/dumps/build.json" ]; then
+            BUILD=$(jq -r '.build // empty' "$RUNNER_TEMP/dumps/build.json")
+          fi
+          BUILD="${BUILD:-$TAG}"
+          if ! [[ "$BUILD" =~ ^[0-9]+(\.[0-9]+){0,5}$ ]]; then
+            echo "::error::build '$BUILD' is not a dotted version; cannot order it"; exit 1
+          fi
+
+          for f in game-ships.json game-ship-components.json game-fire.json game-weapons.json; do
+            [ -f "$D/$f" ] || skip "dump $TAG has no $f"
+          done
+
+          # build_fire.py reads parsed datasets only, from $SC_GAMEDATA/data (LIVE) or data-ptu (PTU).
+          # Map the dump's data/ onto the channel's dir.
+          GD="$RUNNER_TEMP/sc-gamedata"
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          mkdir -p "$GD"
+          ln -sfn "$D" "$GD/$DIR"
+          echo "SC_GAMEDATA=$GD" >> "$GITHUB_ENV"
+
+          # No-regress guard: never replace a newer committed build (dotted versions, numeric order).
+          OUT=public/fire.json; [ "$CH" = ptu ] && OUT=public/fire-ptu.json
+          CUR=""
+          [ -f "$OUT" ] && CUR=$(jq -r '.build // empty' "$OUT")
+          if [ -n "$CUR" ] && [ "$CUR" != "$BUILD" ] \
+             && [ "$(printf '%s\n%s\n' "$CUR" "$BUILD" | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n1)" = "$CUR" ]; then
+            skip "$OUT already holds build $CUR, newer than $BUILD"
+          fi
+          {
+            echo "skip=false"
+            echo "build=$BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@v6
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+
+      - name: Bake fire data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+          BUILD: ${{ steps.check.outputs.build }}
+        run: |
+          set -euo pipefail
+          uv run python scripts/build_fire.py --channel "$CH"
+          OUT=public/fire.json; [ "$CH" = ptu ] && OUT=public/fire-ptu.json
+          GOT=$(jq -r '.build // empty' "$OUT")
+          if [ "$GOT" != "$BUILD" ]; then
+            echo "::error::baked $OUT is build '$GOT', expected '$BUILD'"; exit 1
+          fi
+
+      - name: Bake time-to-kill data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+        run: uv run python scripts/build_ttk.py --channel "$CH"
+
+      - name: Commit and push
+        id: commit
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          BUILD: ${{ steps.check.outputs.build }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git add public/fire.json public/fire-ptu.json public/fire-channels.json public/ttk.json public/ttk-ptu.json public/ttk-channels.json
+          if git diff --cached --quiet; then
+            echo "::notice::no data change for $CHANNEL $BUILD"
+            echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: $CHANNEL $BUILD"
+          # One retry if the branch moved while baking (never a force push).
+          git push origin "HEAD:refs/heads/$BRANCH" || {
+            git pull --rebase origin "$BRANCH"
+            git push origin "HEAD:refs/heads/$BRANCH"
+          }
+          {
+            echo "changed=true"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  # A GITHUB_TOKEN push triggers no workflow, so deploy Pages from here.
+  deploy:
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      ref: ${{ needs.sync.outputs.sha }}

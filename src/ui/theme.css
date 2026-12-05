@@ -1,0 +1,147 @@
+/* StarOrg Lab shared theme: StarOrg "deep space" dark preset (SC-ORG-BOT frontend/src/index.css)
+   with the RSI+ chart series colours (rsi-plus src/app.css --chart-1..10). Dark only.
+   Every page imports this once (after src/ui/fonts.ts), then its own page CSS.
+   No hex colour in components: use the Tailwind names these variables create. */
+@import "tailwindcss";
+
+@theme static {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-orbitron: "Orbitron", "Inter", system-ui, sans-serif;
+
+  /* settings rail beside the content */
+  --breakpoint-rail: 56.25rem;
+
+  /* surfaces + text (StarOrg 14-token set) */
+  --color-void: #020617;
+  --color-card: #0f172a;
+  --color-elevated: #1e293b;
+  --color-fg: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-primary: #2563eb;
+  --color-accent: #3b82f6;
+  --color-accent-300: color-mix(in srgb, #3b82f6, white 40%);
+  --color-accent-400: color-mix(in srgb, #3b82f6, white 20%);
+  --color-on-accent: #ffffff;
+  --color-line: color-mix(in srgb, #f8fafc 14%, transparent);
+  --color-line-soft: color-mix(in srgb, #f8fafc 7%, transparent);
+
+  /* telemetry status + text-safe inks (hue mixed 40% toward white) */
+  --color-nominal: #22c55e;
+  --color-warning: #eab308;
+  --color-critical: #ef4444;
+  --color-info: #3b82f6;
+  --color-nominal-ink: color-mix(in srgb, #22c55e, white 40%);
+  --color-warning-ink: color-mix(in srgb, #eab308, white 40%);
+  --color-critical-ink: color-mix(in srgb, #ef4444, white 40%);
+  --color-info-ink: color-mix(in srgb, #3b82f6, white 40%);
+
+  /* chart series (RSI+) */
+  --color-chart-1: #3cc8ff;
+  --color-chart-2: #ffd166;
+  --color-chart-3: #ef476f;
+  --color-chart-4: #06d6a0;
+  --color-chart-5: #8338ec;
+  --color-chart-6: #fb8500;
+  --color-chart-7: #8ecae6;
+  --color-chart-8: #c77dff;
+  --color-chart-9: #ffafcc;
+  --color-chart-10: #b5e48c;
+
+  --shadow-glow-sm: 0 0 8px rgba(59, 130, 246, 0.4);
+  --shadow-glow-md: 0 0 12px rgba(59, 130, 246, 0.4);
+  --shadow-glow-lg: 0 0 20px rgba(59, 130, 246, 0.3);
+}
+
+:root {
+  color-scheme: dark;
+  --focus-ring-color: var(--color-accent-400);
+  /* stacking layers (same table as src/ui/layers.ts); use z-(--layer-*) */
+  --layer-hud: 3;
+  --layer-appbar: 30;
+  --layer-sheet: 200;
+  --layer-popover: 9999;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+  html, body { background: var(--color-void); color: var(--color-fg); }
+  /* sticky header: anchor jumps and focus scrolling both stop below it (WCAG 2.4.11) */
+  html { scroll-padding-top: calc(var(--hdr, 4rem) + 0.75rem); }
+  body { font-family: var(--font-sans); font-size: 14px; line-height: 1.5; }
+  :where(a, button, input, select, textarea, summary, [role="slider"], [role="combobox"], [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
+  }
+  ::selection { background: color-mix(in srgb, var(--color-accent) 40%, transparent); }
+}
+
+@utility card {
+  background: color-mix(in srgb, var(--color-card) 90%, transparent);
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-line);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+}
+
+/* inset panel inside a card (build card, group block, chart box): no shadow */
+@utility inset-panel {
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-void) 40%, transparent);
+  padding: 0.75rem;
+}
+
+/* 44px hit area around a visually smaller control (StarOrg DESIGN.md §1.2) */
+@utility touch-target {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* horizontal scroll rows (page nav on phones) without a visible scrollbar */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@utility bg-tactical-grid {
+  background-image:
+    linear-gradient(to right, rgba(59, 130, 246, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(59, 130, 246, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.hud-reticle-brackets { position: relative; }
+.hud-reticle-brackets::before,
+.hud-reticle-brackets::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-color: var(--color-accent);
+  border-style: solid;
+  pointer-events: none;
+  opacity: 0.7;
+}
+.hud-reticle-brackets::before { top: 0; left: 0; border-width: 2px 0 0 2px; }
+.hud-reticle-brackets::after { bottom: 0; right: 0; border-width: 0 2px 2px 0; }
+
+/* hand-written SVG charts (inside div.chart): text 12px mono at any width */
+.chart svg { display: block; max-width: 100%; touch-action: pan-y; }
+.chart svg text { fill: var(--color-muted); font: 12px var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* cmdk list scrolls inside the popover */
+[cmdk-list] { max-height: min(340px, 50vh); overflow: auto; overscroll-behavior: contain; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
