@@ -10,6 +10,8 @@ const TOOLS = [
   { href: "./ttk.html", title: "Time to kill", body: "Ship guns and missiles against a ship's shields, armour and hull: compare up to 8 builds, LIVE and PTU." },
   { href: "./fire.html", title: "Fire targets", body: "Which components burn, what a fire costs a ship, and the order to kill parts in." },
   { href: "./ordnance.html", title: "Missiles & countermeasures", body: "Lock ranges, signatures, flares and noise needed, missile by missile." },
+  { href: "./snares.html", title: "Snares", body: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
+  { href: "./map.html", title: "Map", body: "Interactive map of Stanton, Pyro and Nyx: locations by type, mining resources, armistice and monitored zones, trade terminals." },
   { href: "https://mcsim.starorg.tools/", title: "Turret sim ↗", body: "Multicrew turret firing arcs and coverage on 3D ships (separate site)." },
 ];
 
