@@ -3,7 +3,8 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { formatDistance } from "../lib/format";
 import { mapRank, pickNearest } from "../lib/pick";
 import { arrivalOf, type Approach, type Leg } from "../lib/plan";
-import type { Body, BodyKind } from "../lib/types";
+import { KIND_COLOR } from "../kinds";
+import type { Body } from "../lib/types";
 import { add, distance, scale, sub, type Vec3 } from "../lib/vec";
 import { perchOf } from "../lib/spin";
 import { behind, frontSpan } from "../lib/view";
@@ -48,19 +49,8 @@ interface Camera {
   pitch: number;
 }
 
-const COLORS: Record<BodyKind, string> = {
-  star: "#ffd27a",
-  planet: "#7fb4ff",
-  city: "#ffe08a",
-  surface: "#c9a27a",
-  moon: "#a9b6cc",
-  lagrange: "#8f7bff",
-  station: "#5fe0c0",
-  jump: "#ff7ad9",
-  asteroid: "#77828f",
-  marker: "#8ea2b8",
-  other: "#77828f",
-};
+/** One colour per kind of place, shared with the dots beside names in the panels. */
+const COLORS = KIND_COLOR;
 /** Orbital markers appear once they sit this many pixels from their body. */
 const MARKER_ZOOM_PX = 60;
 /** The leaned-over view: far enough to part the pole markers from the body, not so far the plane closes up. */
@@ -73,11 +63,24 @@ const SPHERE_MIN_PX = 8;
 /** A turning place's path is drawn once its circle is this wide, and with this many segments. */
 const TURN_PATH_MIN_PX = 14;
 const TURN_PATH_STEPS = 96;
-const ROUTE = "#3cc8ff";
+// Routes, misses and label ink come from the lab theme tokens (src/ui/theme.css), read once the
+// stylesheet is in; the values here are the same colours, for before that. The rest are map-only.
+let ROUTE = "#3cc8ff";
 const SNARE = "#ffb547";
 const DAMPEN = "#c48cff";
-const BAD = "#ef4444";
+let BAD = "#ef4444";
 const PLAYER = "#3ddc97";
+let MUTED = "#94a3b8";
+let tokensRead = false;
+function readTokens() {
+  if (tokensRead) return;
+  const css = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  ROUTE = token("--color-chart-1", ROUTE);
+  BAD = token("--color-critical", BAD);
+  MUTED = token("--color-muted", MUTED);
+  tokensRead = css.getPropertyValue("--color-chart-1").trim() !== "";
+}
 
 export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, approach, fitKey, onPick }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -154,6 +157,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
+    readTokens();
     const { w, h } = size.current;
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -500,7 +504,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
           x: p[0] + Math.max(dot, Math.min(trueR, 40)) + 5,
           y: p[1] + 17,
           text: body.on ? `on the ground · ${side}` : `${formatDistance(perch.height)} up · ${side}`,
-          color: "#94a3b8",
+          color: MUTED,
           rank: isPicked || body === hover.current ? -0.5 : mapRank(body.kind, body.weight) + 0.5,
           bold: false,
         });
@@ -867,9 +871,10 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
   const drag = useRef<{ x: number; y: number; rotate: boolean; moved: boolean } | undefined>(undefined);
 
   return (
-    <div className="map">
+    <div className="absolute inset-0">
       <canvas
         ref={canvasRef}
+        className="absolute inset-0 block h-full w-full touch-none"
         style={{ cursor }}
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
@@ -929,8 +934,8 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
           invalidate();
         }}
       />
-      <div className="map-readout">{readout}</div>
-      <div className="map-hint">drag pan · wheel zoom · shift-drag / right-drag rotate · click a location</div>
+      <div className="pointer-events-none absolute top-12 left-3.5 font-mono text-xs text-muted">{readout}</div>
+      <div className="pointer-events-none absolute right-3.5 bottom-3 text-xs text-muted/80 max-xl:hidden">drag pan · wheel zoom · shift-drag / right-drag rotate · click a location</div>
     </div>
   );
 }

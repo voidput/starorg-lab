@@ -8,7 +8,7 @@ import { findPath, obstructions } from "./routing";
 import type { Universe } from "./types";
 import { distance } from "./vec";
 
-const universe = JSON.parse(fs.readFileSync(new URL("../../public/data/universe.json", import.meta.url), "utf-8")) as Universe;
+const universe = JSON.parse(fs.readFileSync(new URL("../../../public/snares/universe.json", import.meta.url), "utf-8")) as Universe;
 const stanton = universe.systems.find((s) => s.name === "Stanton")!;
 const bodies = withMarkers(stanton.bodies);
 const named = (name: string) => bodies.find((b) => b.name === name)!;

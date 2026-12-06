@@ -9,7 +9,7 @@ describe("support links", () => {
   });
 
   it("sends reports to the issue chooser", () => {
-    expect(ISSUES_URL).toBe("https://github.com/voidput/snares/issues/new/choose");
+    expect(ISSUES_URL).toBe("https://github.com/voidput/starorg-lab/issues/new");
   });
 
   it("links the StarOrg.tools Patreon", () => {

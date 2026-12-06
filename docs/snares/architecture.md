@@ -11,7 +11,7 @@ Static single-page app (Vite, React, TypeScript). No backend. Deployed to GitHub
 ## Data flow
 
 1. **sc-gamedata** reads the installed game: DataCore star map records plus the solar system object containers (`*.socpak`), which are the only source of positions. Output: `game-starmap.json` with `position` and `quantum` per location.
-2. **`scripts/build-data.mjs`** bakes `public/data/universe.json`: per system the placed bodies (id, name, kind, position in metres, arrival and obstruction radii), the snare devices that project a sphere, quantum drives, global quantum rules. About 90 kB, committed.
+2. **`scripts/snares/build-data.mjs`** bakes `public/snares/universe.json`: per system the placed bodies (id, name, kind, position in metres, arrival and obstruction radii), the snare devices that project a sphere, quantum drives, global quantum rules. About 90 kB, committed.
 3. The app fetches that file once and solves everything client-side.
 
 ## Modules

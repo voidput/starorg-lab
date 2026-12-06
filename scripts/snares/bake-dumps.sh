@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Bake public/data/universe*.json from the newest sc-gamedata-dumps releases.
+# Bake public/snares/universe*.json from the newest sc-gamedata-dumps releases.
 #
-#   scripts/bake-dumps.sh [--tag <tag> --channel LIVE|PTU] [--skip-unchanged <site url>]
+#   scripts/snares/bake-dumps.sh [--tag <tag> --channel LIVE|PTU] [--skip-unchanged <site url>]
 #
 # LIVE is the dumps repo's latest release; PTU is its newest prerelease. A --tag pins
 # that channel to one tag instead. The baked files are build output, not committed:
-# Pages bakes fresh data on every deploy. public/data/source.json records the tags and
+# Pages bakes fresh data on every deploy. public/snares/source.json records the tags and
 # revisions baked, and --skip-unchanged compares it with the deployed site's copy.
 #
 # Needs gh (authenticated; GH_TOKEN in Actions), git, node, jq.
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 DUMPS=${DUMPS_REPO:-voidput/sc-gamedata-dumps}
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=${RUNNER_TEMP:-$root/.tmp}/dumps
 pin_tag="" pin_channel="" site=""
 while [ $# -gt 0 ]; do
@@ -75,7 +75,7 @@ source=$(jq -cn --arg lt "$live" --arg lr "$live_rev" --arg pt "$ptu" --arg pr "
 echo "Baking $source"
 
 if [ -n "$site" ]; then
-  deployed=$(curl -fsSL "${site%/}/data/source.json" 2>/dev/null | jq -c . 2>/dev/null || true)
+  deployed=$(curl -fsSL "${site%/}/snares/source.json" 2>/dev/null | jq -c . 2>/dev/null || true)
   if [ "$deployed" = "$source" ]; then
     echo "::notice::The site already serves $source; skipping."
     output skip=true
@@ -83,7 +83,7 @@ if [ -n "$site" ]; then
   fi
 fi
 
-node "$root/scripts/build-data.mjs" --channel live --data "$tmp/LIVE/data"
-[ -n "$ptu_rev" ] && node "$root/scripts/build-data.mjs" --channel ptu --data "$tmp/PTU/data"
-echo "$source" > "$root/public/data/source.json"
+node "$root/scripts/snares/build-data.mjs" --channel live --data "$tmp/LIVE/data"
+[ -n "$ptu_rev" ] && node "$root/scripts/snares/build-data.mjs" --channel ptu --data "$tmp/PTU/data"
+echo "$source" > "$root/public/snares/source.json"
 output skip=false

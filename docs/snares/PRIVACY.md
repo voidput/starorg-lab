@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated 14 November 2026. The same text is shown on the site, under Privacy in the footer (`src/components/Policies.tsx`). Keep the two in step.
+Last updated 6 December 2026. The same text is shown on the site, under About → Privacy on the Snares page (`src/snares/components/Policies.tsx`). Keep the two in step.
 
 Short version: Snares has no accounts, no cookies, no analytics, no ads and no trackers. Your plans never leave your browser unless you share them yourself.
 
@@ -18,7 +18,7 @@ The site is static files served by GitHub Pages. Like any web host, GitHub recei
 
 ## Links that leave the site
 
-Coffee opens Buy Me a Coffee and Enlist opens robertsspaceindustries.com, each in a new tab. Nothing is sent to them until you click, and what happens there falls under their policies.
+The links in the page footer and in About (Discord, Buy Me a Coffee, Patreon, Enlist on robertsspaceindustries.com, StarOrg Tools, GitHub) open other sites in a new tab. Nothing is sent to them until you click, and what happens there falls under their policies.
 
 ## Children, sale of data, your rights
 

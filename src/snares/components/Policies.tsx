@@ -1,12 +1,15 @@
-// The privacy policy and terms shown from the footer. Every claim here is about what the
-// code does: change the code, change this. PRIVACY.md and TERMS.md carry the same text.
-export const POLICY_DATE = "14 November 2026";
+// The privacy policy and terms shown from the About panel. Every claim here is about what the
+// code does: change the code, change this. docs/snares/PRIVACY.md and TERMS.md carry the same text.
+export const POLICY_DATE = "6 December 2026";
+
+const ARTICLE = "text-[13px] leading-relaxed text-fg/90 [&_b]:font-semibold [&_b]:text-fg [&_code]:font-mono [&_code]:text-xs [&_code]:text-accent-300 [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:font-orbitron [&_h4]:text-[11px] [&_h4]:font-bold [&_h4]:uppercase [&_h4]:tracking-[0.12em] [&_h4]:text-muted [&_li]:mb-1.5 [&_p]:my-1.5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:pl-4";
+const DATE = "mt-0 font-mono text-xs text-muted";
 
 export function PrivacyPolicy() {
   return (
-    <article className="policy">
-      <h3>Privacy policy</h3>
-      <p className="policy-date">Last updated {POLICY_DATE}</p>
+    <article className={ARTICLE}>
+      <h3 className="m-0 text-sm font-semibold text-fg">Privacy policy</h3>
+      <p className={DATE}>Last updated {POLICY_DATE}</p>
       <p>
         Short version: Snares has no accounts, no cookies, no analytics, no ads and no trackers. Your plans never leave
         your browser unless you share them yourself.
@@ -45,8 +48,9 @@ export function PrivacyPolicy() {
 
       <h4>Links that leave the site</h4>
       <p>
-        Coffee opens Buy Me a Coffee, Patreon opens patreon.com, and Enlist opens robertsspaceindustries.com, each in a new tab. Nothing is sent to
-        them until you click, and what happens there falls under their policies.
+        The links in the page footer and in About (Discord, Buy Me a Coffee, Patreon, Enlist on robertsspaceindustries.com,
+        StarOrg Tools, GitHub) open other sites in a new tab. Nothing is sent to them until you click, and what happens
+        there falls under their policies.
       </p>
 
       <h4>Children, sale of data, your rights</h4>
@@ -63,9 +67,9 @@ export function PrivacyPolicy() {
 
 export function Terms() {
   return (
-    <article className="policy">
-      <h3>Terms of use</h3>
-      <p className="policy-date">Last updated {POLICY_DATE}</p>
+    <article className={ARTICLE}>
+      <h3 className="m-0 text-sm font-semibold text-fg">Terms of use</h3>
+      <p className={DATE}>Last updated {POLICY_DATE}</p>
       <ul>
         <li>
           <b>Free fan tool.</b> Snares is free and non-commercial: no paid features, no ads. Tips are voluntary and buy
@@ -73,7 +77,7 @@ export function Terms() {
         </li>
         <li>
           <b>Unofficial.</b> It is not made, endorsed or supported by the Cloud Imperium group of companies. See the
-          trademark notice under About.
+          trademark notice in the page footer.
         </li>
         <li>
           <b>No warranty.</b> Positions, timings and zone sizes are worked out from the game's files and from models of

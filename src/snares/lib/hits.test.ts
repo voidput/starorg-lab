@@ -33,7 +33,7 @@ describe("snareHits", () => {
   });
 
   it("agrees with the planner on real data, quickly", () => {
-    const universe = JSON.parse(readFileSync("public/data/universe.json", "utf8")) as Universe;
+    const universe = JSON.parse(readFileSync("public/snares/universe.json", "utf8")) as Universe;
     const system = universe.systems.find((s) => s.name === "Stanton")!;
     const all = withMarkers(system.bodies);
     const originIds = ["Stanton1", "RR_HUR_L1", "RR_HUR_L2"];

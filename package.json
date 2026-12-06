@@ -12,7 +12,9 @@
     "bake:fire:ptu": "uv run python scripts/build_fire.py --channel ptu",
     "bake:ttk": "uv run python scripts/build_ttk.py",
     "bake:ttk:ptu": "uv run python scripts/build_ttk.py --channel ptu",
-    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts"
+    "bake:snares": "node scripts/snares/build-data.mjs",
+    "bake:snares:ptu": "node scripts/snares/build-data.mjs --channel ptu",
+    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts && vitest run src/snares"
   },
   "keywords": [],
   "author": "",

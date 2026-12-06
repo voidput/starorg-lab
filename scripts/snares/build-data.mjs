@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Bake the game data the planner needs into public/data/universe.json.
+ * Bake the game data the planner needs into public/snares/universe.json.
  *
  * Source is sc-gamedata's parsed output (game-starmap, game-ship-components,
  * game-quantum). Nothing here reads the game: run `make all` in sc-gamedata
  * first. The baked file is committed, so the site builds without game files.
  *
- *   node scripts/build-data.mjs [--channel ptu] [--data ../sc-gamedata/data]
+ *   node scripts/snares/build-data.mjs [--channel ptu] [--data ../sc-gamedata/data]
  *
  * `--channel ptu` reads sc-gamedata's `data-ptu/` (from `make ptu
  * EXTRACT_DIR=./extracted-data-ptu OUT=./data-ptu`) and writes
@@ -16,7 +16,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Repo root: this file is scripts/snares/build-data.mjs.
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const arg = (name) => {
   const at = process.argv.indexOf(name);
   return at >= 0 ? process.argv[at + 1] : undefined;
@@ -255,7 +256,7 @@ const out = {
     .sort((a, b) => a.size - b.size || a.name.localeCompare(b.name)),
 };
 
-const file = path.join(root, "public", "data", channel === "ptu" ? "universe-ptu.json" : "universe.json");
+const file = path.join(root, "public", "snares", channel === "ptu" ? "universe-ptu.json" : "universe.json");
 fs.mkdirSync(path.dirname(file), { recursive: true });
 fs.writeFileSync(file, JSON.stringify(out));
 

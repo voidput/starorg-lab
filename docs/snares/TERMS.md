@@ -1,6 +1,6 @@
 # Terms of use
 
-Last updated 14 November 2026. The same text is shown on the site, under Terms in the footer (`src/components/Policies.tsx`). Keep the two in step.
+Last updated 6 December 2026. The same text is shown on the site, under About → Terms on the Snares page (`src/snares/components/Policies.tsx`). Keep the two in step.
 
 - **Free fan tool.** Snares is free and non-commercial: no paid features, no ads. Tips are voluntary and buy nothing.
 - **Unofficial.** It is not made, endorsed or supported by the Cloud Imperium group of companies. See [NOTICE.md](NOTICE.md).

@@ -10,7 +10,7 @@ import { carrierOf, holdWindow, lastStops, perchOf, rotateZ, turned, turnFrom, t
 import type { Universe } from "./types";
 import { distance } from "./vec";
 
-const universe = JSON.parse(fs.readFileSync(new URL("../../public/data/universe.json", import.meta.url), "utf-8")) as Universe;
+const universe = JSON.parse(fs.readFileSync(new URL("../../../public/snares/universe.json", import.meta.url), "utf-8")) as Universe;
 const stanton = universe.systems.find((s) => s.name === "Stanton")!;
 const byId = new Map(stanton.bodies.map((b) => [b.id, b]));
 const named = (name: string, bodies = stanton.bodies) => bodies.find((b) => b.name === name)!;

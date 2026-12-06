@@ -25,7 +25,7 @@ import { parseShowLocation } from "./showlocation";
 import type { Body, QuantumDrive, Universe } from "./types";
 import { distance } from "./vec";
 
-const universe = JSON.parse(fs.readFileSync(new URL("../../public/data/universe.json", import.meta.url), "utf-8")) as Universe;
+const universe = JSON.parse(fs.readFileSync(new URL("../../../public/snares/universe.json", import.meta.url), "utf-8")) as Universe;
 const stanton = universe.systems.find((s) => s.name === "Stanton")!;
 const named = (name: string) => stanton.bodies.find((b) => b.name === name)!;
 const base = { bodies: stanton.bodies, spread: "auto" as const, drift: 50_000, radius: 20_000, placement: 0.5 };

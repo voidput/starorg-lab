@@ -10,7 +10,7 @@ parties below. All trademarks belong to their respective owners.
 Star Citizen®, Squadron 42®, Roberts Space Industries® and Cloud Imperium® are
 registered trademarks of Cloud Imperium Rights LLC.
 
-`public/data/universe.json` holds facts read from the game's own files by
+`public/snares/universe.json` holds facts read from the game's own files by
 [sc-gamedata](https://github.com/voidput/sc-gamedata-extractor): location names
 and positions, quantum arrival and obstruction radii, armistice and monitored
 zone radii, which services a location offers, and the names and figures of
@@ -34,7 +34,7 @@ Conditions this project is bound by, and that any fork inherits:
   not be recoloured, flipped, distorted, outlined, shadowed, or have effects
   applied. The footer in `src/components/SiteFooter.tsx` (40 px mark at full
   opacity, no filters; 14 px notice text) exists to satisfy this. Do not remove
-  it or restyle it below those limits. `src/brand/fankit.test.ts` guards them.
+  it or restyle it below those limits. `src/snares/fankit.test.ts` guards them.
 - The trademark notice and disclaimer must stay in a prominent, always-reachable
   place at no less than 10pt.
 - Use is non-commercial only. No revenue, subscriptions, donations tied to

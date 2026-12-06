@@ -64,20 +64,20 @@ npm run build      # typecheck + static site in dist/
 ## Game data
 
 The site's data comes from [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps)
-and is baked at deploy time, not committed. `scripts/bake-dumps.sh` takes the newest LIVE
-release and the newest PTU prerelease, runs `scripts/build-data.mjs` on each and writes
-`public/data/source.json` (the tags and revisions baked).
+and is baked at deploy time, not committed. `scripts/snares/bake-dumps.sh` takes the newest LIVE
+release and the newest PTU prerelease, runs `scripts/snares/build-data.mjs` on each and writes
+`public/snares/source.json` (the tags and revisions baked).
 
 `.github/workflows/data-sync.yml` redeploys daily, skipping when the site already serves
 those tags and revisions. sc-gamedata's `make publish` also dispatches it, for an immediate
 rebuild. A manual run can pin one channel to a tag.
 
-The committed `public/data/universe*.json` are only a fallback for `npm run dev`. To bake a
+The committed `public/snares/universe*.json` are only a fallback for `npm run dev`. To bake a
 local sc-gamedata build instead:
 
 ```bash
 (cd ../sc-gamedata && make all)   # extract + parse from the installed game
-npm run data                      # bake public/data/universe.json
+npm run data                      # bake public/snares/universe.json
 npm test
 ```
 
@@ -93,7 +93,7 @@ The build uses relative asset paths, so it works under any repo name.
 
 ## Contributing and releases
 
-- Bugs and ideas: [open an issue](https://github.com/voidput/snares/issues/new/choose). The site footer links there too.
+- Bugs and ideas: [open an issue](https://github.com/voidput/starorg-lab/issues/new). The site footer links there too.
 - `main` is protected: changes land by pull request, squashed, once the `check` job (typecheck, tests, build) is green. Org admins can bypass.
 - Pull request titles are conventional commits (`feat: ...`, `fix: ...`, `docs: ...`); the title becomes the commit.
 - Versions follow semver and are cut by [release-please](https://github.com/googleapis/release-please): it keeps a release pull request open that bumps `package.json` and writes `CHANGELOG.md` from the commits (`fix` → patch, `feat` → minor, `!` → breaking; before 1.0 a breaking change bumps the minor). Merging it tags `vX.Y.Z` and publishes a GitHub Release. The footer shows the version and commit the page was built from.
@@ -129,6 +129,6 @@ Privacy policy: [PRIVACY.md](PRIVACY.md). Terms of use: [TERMS.md](TERMS.md). Bo
 Unofficial, non-commercial fan site, not affiliated with the Cloud Imperium group
 of companies. It carries the Star Citizen Fankit's Made By The Community mark and
 CIG's disclaimer in a persistent footer; those are a condition of the Fankit
-Agreement, guarded by `src/brand/fankit.test.ts`. See [NOTICE.md](NOTICE.md) and
+Agreement, guarded by `src/snares/fankit.test.ts`. See [NOTICE.md](NOTICE.md) and
 [the decision note](docs/decisions/star-citizen-fankit-compliance.md) before
 touching the footer.
