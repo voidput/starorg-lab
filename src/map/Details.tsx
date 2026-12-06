@@ -1,0 +1,167 @@
+// Detail panel for the selected place: what it is, where, its zones, mining, UEX terminals and children.
+import { Globe2, LocateFixed } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { Index, Loc } from "./data.ts";
+import { pathOf } from "./data.ts";
+import { fmtDist } from "./geo.ts";
+import { fmtShare, MINE_KINDS, MINE_LABEL, minesBy } from "./mining.ts";
+import { snapDate, termLabel } from "./trade.ts";
+import { Badge } from "../ui/Badge.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Tag } from "../ui/Tag.tsx";
+import { SectionHeading } from "../ui/SectionHeading.tsx";
+
+export const KIND_LABEL: Record<Loc["k"], string> = {
+  star: "Star", planet: "Planet", moon: "Moon", station: "Station", comm: "Comm array", lz: "Landing zone", outpost: "Outpost", poi: "Point of interest",
+  lagrange: "Lagrange point", pocket: "Lagrange gas pocket", jump: "Jump point", gateway: "Gateway station", asteroid: "Asteroid field / base", belt: "Asteroid belt",
+};
+
+const JUR: Record<string, string> = {
+  UEE: "UEE", UnclaimedSpace: "Unclaimed space", HurstonDynamics: "Hurston Dynamics", CrusaderIndustries: "Crusader Industries", ArcCorp: "ArcCorp", Microtech: "microTech",
+  PeoplesAlliance: "People's Alliance", CitizensForProsperity: "Citizens for Prosperity", RoughAndReady: "Rough & Ready", HeadHunters: "Headhunters", XenoThreat: "XenoThreat",
+  KlescherPrison: "Klescher prison", Green: "Green",
+};
+
+function Fact({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <div className="contents">
+      <dt className="text-xs text-muted">{k}</dt>
+      <dd className="m-0 min-w-0 font-mono text-xs text-fg/90 tabular-nums [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
+export function Details({ ix, id, onSelect, onFly, onSurface, inSurface }: {
+  ix: Index; id: string;
+  onSelect(id: string): void;
+  onFly(id: string): void;
+  /** open the surface view of a body (and centre on `site` when given) */
+  onSurface(body: string, site?: string): void;
+  /** body whose surface is on screen ("" = system view) */
+  inSurface: string;
+}) {
+  const [allKids, setAllKids] = useState(false);
+  const l = ix.byId.get(id);
+  if (!l) return null;
+  const path = pathOf(ix, id);
+  const desc = l.d !== undefined ? ix.D.descs[l.d] : "";
+  const kids = ix.kids.get(id) ?? [];
+  const mines = ix.minesAt.get(id) ?? [];
+  const terms = ix.termsAt.get(id) ?? [];
+  const placed = ix.world.has(id) || (l.k === "belt" && !!l.ring);
+  const isBody = l.k === "planet" || l.k === "moon";
+  const surfaceKids = isBody ? ix.D.locations.filter((x) => x.tw === id).length : 0;
+  const R = l.body?.radius ?? (isBody ? l.r : undefined);
+  const by = minesBy(mines);
+  const uex = ix.D.uex;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Tag tone="info">{KIND_LABEL[l.k]}</Tag>
+          {l.h && <Tag dashed title="hiddenInStarmap: the in-game star map doesn't show it">hidden in game map</Tag>}
+          {!placed && <Tag tone="warning" title="the game files give no position for it">no position</Tag>}
+          {l.arm && <Badge variant="nominal">armistice</Badge>}
+          {l.mon && <Badge variant="info">monitored</Badge>}
+          {l.jam && <Badge variant="critical">jammed</Badge>}
+        </div>
+        <h2 className="mt-1.5 mb-0 text-base font-semibold text-fg">{l.n}</h2>
+        {path.length > 0 && (
+          <nav aria-label="Parent places" className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-muted">
+            {path.map((p, i) => (
+              <span key={p.id} className="inline-flex items-center gap-1">
+                {i > 0 && <span aria-hidden>›</span>}
+                <button type="button" className="hover:text-accent-300 hover:underline" onClick={() => onSelect(p.id)}>{p.n}</button>
+              </span>
+            ))}
+          </nav>
+        )}
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {placed && <Button size="xs" icon={<LocateFixed aria-hidden className="h-3.5 w-3.5" />} onClick={() => onFly(id)}>Show on map</Button>}
+          {isBody && surfaceKids > 0 && inSurface !== id && <Button size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(id)}>Surface ({surfaceKids})</Button>}
+          {l.tw && l.loc && inSurface !== l.tw && <Button size="xs" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(l.tw!, id)}>On the surface</Button>}
+        </div>
+      </div>
+      {desc && <p className="m-0 text-[13px] leading-relaxed whitespace-pre-line text-fg/85">{desc}</p>}
+      <dl className="m-0 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-3 gap-y-1">
+        <Fact k="Type">{KIND_LABEL[l.k]}</Fact>
+        <Fact k="System">{l.s}</Fact>
+        {R !== undefined && <Fact k="Radius">{fmtDist(R)}</Fact>}
+        {l.q !== undefined && <Fact k="Quantum arrival">{fmtDist(l.q)}</Fact>}
+        {l.ring !== undefined && <Fact k="Ring radius">{fmtDist(l.ring)} (from {l.ringFrom})</Fact>}
+        {l.arm !== undefined && <Fact k="Armistice radius">{fmtDist(l.arm)}</Fact>}
+        {l.mon !== undefined && <Fact k="Monitored radius">{fmtDist(l.mon)}</Fact>}
+        {l.jam !== undefined && <Fact k="Jammer radius">{fmtDist(l.jam)}</Fact>}
+        {l.jur && <Fact k="Jurisdiction">{JUR[l.jur] ?? l.jur}</Fact>}
+        {l.aff && <Fact k="Affiliation">{l.aff}</Fact>}
+        {(l.body?.rot ?? l.rot) !== undefined && <Fact k="Day length">{(l.body?.rot ?? l.rot)!.toFixed(2)} h</Fact>}
+        {l.body?.g !== undefined && <Fact k="Gravity">{l.body.g.toFixed(2)} m/s²</Fact>}
+        {l.body?.atmo && <Fact k="Atmosphere">{fmtDist(l.body.atmo.h)} high · {l.body.atmo.p} bar · {Math.round(l.body.atmo.T - 273.15)} °C</Fact>}
+        {l.body?.atmo?.qAlt !== undefined && <Fact k="Quantum from">{fmtDist(l.body.atmo.qAlt)} up (air thin enough)</Fact>}
+        {l.loc && l.tw && <Fact k="Turns with">{ix.byId.get(l.tw)?.n ?? l.tw}</Fact>}
+      </dl>
+      {l.am && l.am.length > 0 && (
+        <div>
+          <SectionHeading as="h3">Amenities</SectionHeading>
+          <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
+            {l.am.map((a) => <li key={a}><Tag>{ix.D.amenities[a]}</Tag></li>)}
+          </ul>
+        </div>
+      )}
+      {mines.length > 0 && (
+        <div>
+          <SectionHeading as="h3" description="Spawn share: compare only within one mining kind. % = the ore's share of a rock.">Mining</SectionHeading>
+          {MINE_KINDS.map((k) => by[k].length > 0 && (
+            <div key={k} className="mb-2">
+              <p className="m-0 mb-1 text-xs font-semibold text-fg/90">{MINE_LABEL[k]}</p>
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="text-left text-muted"><th className="py-0.5 font-normal">Deposit</th><th className="py-0.5 font-normal">Ores (%)</th><th className="py-0.5 text-right font-normal">Share</th></tr>
+                </thead>
+                <tbody>
+                  {by[k].map((r, i) => (
+                    <tr key={i} className="border-t border-line-soft align-top">
+                      <td className="py-1 pr-2">{r.dep}{r.tier && <span className="ml-1 text-muted">· {r.tier}</span>}</td>
+                      <td className="py-1 pr-2 font-mono tabular-nums">{r.ores.map(([o, a, b]) => `${ix.D.mining.ores[o]?.n ?? o} ${a}–${b}`).join(", ") || "—"}</td>
+                      <td className="py-1 text-right font-mono tabular-nums">{fmtShare(r.share)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      )}
+      {terms.length > 0 && uex && (
+        <div>
+          <SectionHeading as="h3" description={<>UEX community data, snapshot {snapDate(uex.fetched)}{uex.channel !== ix.D.channel ? ` (${uex.channel.toUpperCase()})` : ""}: not from the game files.</>}>Trade terminals</SectionHeading>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-xs">
+            {terms.map((t) => (
+              <li key={t.id} className="flex items-baseline justify-between gap-2 border-t border-line-soft py-1">
+                <span className="min-w-0 truncate text-fg/90">{t.shop ?? t.n}</span>
+                <span className="shrink-0 text-muted">{termLabel(t.t)}{t.off ? " · not on LIVE" : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {kids.length > 0 && (
+        <div>
+          <SectionHeading as="h3">Inside / around ({kids.length})</SectionHeading>
+          <ul className="m-0 flex list-none flex-col p-0 text-xs">
+            {(allKids ? kids : kids.slice(0, 25)).map((k) => (
+              <li key={k.id}>
+                <button type="button" onClick={() => onSelect(k.id)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left hover:bg-elevated/60 pointer-coarse:py-2.5">
+                  <span className="min-w-0 truncate text-fg/90">{k.n}</span>
+                  <span className="shrink-0 text-muted">{KIND_LABEL[k.k]}{!ix.world.has(k.id) && k.k !== "belt" ? " · no position" : ""}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {kids.length > 25 && <Button size="xs" variant="ghost" onClick={() => setAllKids((v) => !v)}>{allKids ? "Show fewer" : `Show all ${kids.length}`}</Button>}
+        </div>
+      )}
+    </div>
+  );
+}

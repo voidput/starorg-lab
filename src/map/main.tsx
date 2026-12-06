@@ -1,10 +1,15 @@
-// Game map (map.html): placeholder until the map page lands.
+// Game map page entry (map.html): shared fonts + theme, then the page.
 import "../ui/fonts.ts";
 import "../ui/theme.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { AppBar } from "../ui/AppBar.tsx";
+import { App } from "./App.tsx";
 import { mountFooter } from "../footer.ts";
 
-createRoot(document.getElementById("root")!).render(<StrictMode><AppBar page="map" title="Map" /></StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+
 mountFooter();

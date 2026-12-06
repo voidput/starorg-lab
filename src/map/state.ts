@@ -1,0 +1,119 @@
+// Map page view state: layers, zones, selection, finders. Lives in the URL (a link is a share) and in
+// localStorage (a refresh keeps it). Parse / serialise are pure (tests/map_state.test.ts).
+import type { Kind, SystemId } from "./data.ts";
+import { SYSTEMS } from "./data.ts";
+
+export type LayerId = "bodies" | "station" | "lz" | "outpost" | "poi" | "lagrange" | "jump" | "asteroid" | "comm" | "om";
+export interface LayerDef { id: LayerId; label: string; kinds: Kind[]; def: boolean; /** CSS colour variable */ color: string; hint?: string }
+
+export const LAYERS: LayerDef[] = [
+  { id: "bodies", label: "Planets & moons", kinds: ["star", "planet", "moon"], def: true, color: "--color-fg" },
+  { id: "lz", label: "Landing zones", kinds: ["lz"], def: true, color: "--color-chart-2" },
+  { id: "station", label: "Stations", kinds: ["station"], def: true, color: "--color-chart-1" },
+  { id: "jump", label: "Jump points & gateways", kinds: ["jump", "gateway"], def: true, color: "--color-chart-6" },
+  { id: "lagrange", label: "Lagrange points", kinds: ["lagrange", "pocket"], def: true, color: "--color-chart-7" },
+  { id: "asteroid", label: "Asteroids & belts", kinds: ["asteroid", "belt"], def: true, color: "--color-chart-10" },
+  { id: "outpost", label: "Outposts", kinds: ["outpost"], def: true, color: "--color-chart-4" },
+  { id: "poi", label: "Points of interest", kinds: ["poi"], def: true, color: "--color-chart-8" },
+  { id: "comm", label: "Comm arrays", kinds: ["comm"], def: false, color: "--color-chart-9" },
+  { id: "om", label: "Orbital markers (derived)", kinds: [], def: false, color: "--color-muted", hint: "OM-1…6: not in the game files as positions; placed with the planner's fit (√2 × obstruction radius + margin)" },
+];
+export const LAYER_OF: Record<Kind, LayerId> = Object.fromEntries(LAYERS.flatMap((l) => l.kinds.map((k) => [k, l.id]))) as Record<Kind, LayerId>;
+
+export type ZoneId = "arm" | "mon" | "jam";
+export const ZONES: { id: ZoneId; label: string; color: string; hint: string }[] = [
+  { id: "arm", label: "Armistice", color: "--color-nominal", hint: "armisticeRadius: no weapons inside (stations, cities)" },
+  { id: "mon", label: "Monitored (comm coverage)", color: "--color-info", hint: "monitoredRadius: comm arrays and stations; crimes are reported inside" },
+  { id: "jam", label: "Jammed", color: "--color-critical", hint: "jammerRadius: comms jammed (Grim HEX)" },
+];
+
+export type Tab = "places" | "mining" | "trade";
+
+export interface MapState {
+  channel: string;
+  sys: SystemId;
+  /** selected location id ("" none) */
+  sel: string;
+  /** planet / moon shown as a surface ("" = system view) */
+  surf: string;
+  layers: LayerId[];
+  zones: ZoneId[];
+  /** show places the in-game star map hides */
+  hid: boolean;
+  tilt: boolean;
+  tab: Tab;
+  ore: string;
+  /** UEX terminal type filter ("" none) */
+  tt: string;
+  /** UEX item name ("" none) */
+  item: string;
+}
+
+export const DEFAULT_STATE: MapState = {
+  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, tab: "places", ore: "", tt: "", item: "",
+};
+
+const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
+const ZONE_IDS = new Set<string>(ZONES.map((z) => z.id));
+const csv = (v: string | null | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** query string -> the parts of the state it sets (unknown / bad values left out) */
+export function parseState(search: string): Partial<MapState> {
+  const q = new URLSearchParams(search);
+  const out: Partial<MapState> = {};
+  const ch = q.get("channel");
+  if (ch && /^[a-z0-9-]{1,16}$/.test(ch)) out.channel = ch;
+  const sys = q.get("sys");
+  const s = SYSTEMS.find((x) => x.toLowerCase() === (sys ?? "").toLowerCase());
+  if (s) out.sys = s;
+  for (const key of ["sel", "surf", "ore", "tt", "item"] as const) {
+    const v = q.get(key);
+    if (v !== null && v.length <= 200) out[key] = v;
+  }
+  if (q.has("layers")) out.layers = csv(q.get("layers")).filter((x): x is LayerId => LAYER_IDS.has(x));
+  if (q.has("zones")) out.zones = csv(q.get("zones")).filter((x): x is ZoneId => ZONE_IDS.has(x));
+  if (q.has("hid")) out.hid = q.get("hid") === "1";
+  if (q.has("tilt")) out.tilt = q.get("tilt") === "1";
+  const tab = q.get("tab");
+  if (tab === "places" || tab === "mining" || tab === "trade") out.tab = tab;
+  return out;
+}
+
+/** state -> query string. Defaults are left out, except channel and system (a link always says what it shows). */
+export function toSearch(st: MapState): string {
+  const q = new URLSearchParams();
+  q.set("channel", st.channel);
+  q.set("sys", st.sys);
+  if (st.sel) q.set("sel", st.sel);
+  if (st.surf) q.set("surf", st.surf);
+  if (!sameSet(st.layers, DEFAULT_STATE.layers)) q.set("layers", LAYERS.map((l) => l.id).filter((id) => st.layers.includes(id)).join(","));
+  if (st.zones.length) q.set("zones", ZONES.map((z) => z.id).filter((id) => st.zones.includes(id)).join(","));
+  if (st.hid) q.set("hid", "1");
+  if (st.tilt) q.set("tilt", "1");
+  if (st.tab !== "places") q.set("tab", st.tab);
+  if (st.ore) q.set("ore", st.ore);
+  if (st.tt) q.set("tt", st.tt);
+  if (st.item) q.set("item", st.item);
+  return q.toString().replace(/%2C/g, ",");
+}
+
+/** saved (localStorage) < URL < defaults filled in */
+export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): MapState {
+  const clean = (p: Partial<MapState>): Partial<MapState> => {
+    const o: Partial<MapState> = {};
+    if (typeof p.channel === "string") o.channel = p.channel;
+    if (p.sys && SYSTEMS.includes(p.sys)) o.sys = p.sys;
+    for (const key of ["sel", "surf", "ore", "tt", "item"] as const) if (typeof p[key] === "string") o[key] = p[key];
+    if (Array.isArray(p.layers)) o.layers = p.layers.filter((x) => LAYER_IDS.has(x));
+    if (Array.isArray(p.zones)) o.zones = p.zones.filter((x) => ZONE_IDS.has(x));
+    if (typeof p.hid === "boolean") o.hid = p.hid;
+    if (typeof p.tilt === "boolean") o.tilt = p.tilt;
+    if (p.tab === "places" || p.tab === "mining" || p.tab === "trade") o.tab = p.tab;
+    return o;
+  };
+  // a shared link is a whole view: selection / finders from a saved session don't leak into it
+  const fromUrl = Object.keys(url).some((k) => k !== "channel");
+  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", ore: "", tt: "", item: "" } : clean(saved);
+  return { ...DEFAULT_STATE, ...base, ...clean(url) };
+}
