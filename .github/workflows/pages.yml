@@ -35,6 +35,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit -p .
+      - run: npm test
       - run: npx vite build
       - uses: actions/upload-pages-artifact@v3
         with:

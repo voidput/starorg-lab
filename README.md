@@ -1,12 +1,14 @@
 # StarOrg Lab
 
-Star Citizen combat numbers read from the game files, for LIVE and PTU: https://lab.starorg.tools/
+Star Citizen tools built on numbers read from the game files, for LIVE and PTU: https://lab.starorg.tools/
 
 | Page | Answers |
 |---|---|
 | Time to kill (`ttk.html`) | Ship guns and missiles against a ship's shields, armour and hull; up to 8 builds side by side. |
 | Fire targets (`fire.html`) | Which components start fires when destroyed, and the cheapest kill order to set a ship burning. |
 | Missiles & countermeasures (`ordnance.html`) | Will a missile lock, can a decoy pull it, how many flares / noise per salvo. |
+| Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
+| Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
 
 The multicrew turret sim lives on its own site: https://mcsim.starorg.tools/
 
@@ -34,6 +36,8 @@ baked from.
 export SC_GAMEDATA=~/git/sc-gamedata   # holds data/ (LIVE) and data-ptu/ (PTU)
 npm run bake:fire && npm run bake:ordnance && npm run bake:ttk          # LIVE; order matters (ttk reads fire)
 npm run bake:fire:ptu && npm run bake:ordnance:ptu && npm run bake:ttk:ptu
+npm run bake:snares && npm run bake:snares:ptu   # public/snares/universe*.json
+npm run bake:map && npm run bake:map:ptu         # public/map*.json (+ map-uex.json from the LIVE UEX snapshot)
 ```
 
 The ordnance baker also reads raw DataCore records (missile controllers, racks). `scripts/records.py` dumps them
@@ -44,7 +48,7 @@ stamped with the game build; the baker refuses records whose build differs from 
 uv run python scripts/records.py --channel live   # SC_ROOT (install folder) / SC_DATA_P4K / STARBREAKER_BIN override paths
 ```
 
-CI (`.github/workflows/data-sync.yml`) re-bakes fire and time-to-kill data when a new dump is published to
+CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares and map data when a new dump is published to
 [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps) and deploys the site (`pages.yml`).
 
 ## Code map
@@ -52,6 +56,8 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire and time-to-kill data when 
 - `src/ttkmodel.ts`: time-to-kill model (shields, armour, deflection, fire cycle); page in `src/ttk/`.
 - `src/firemodel.ts`: fire kill-order model; page in `src/fire/`.
 - `src/cm.ts`: missile lock / decoy model; page in `src/ordnance/`.
+- `src/snares/`: snare planner (`lib/` solver and planner, `usePlanner.ts` state, `panels/`); `scripts/snares/build-data.mjs`: its baker.
+- `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker.
 - `src/ui/`: shared React shell and primitives (React 19, Tailwind v4, Radix, cmdk); `src/footer.ts`: site footer.
 - `scripts/build_{fire,ttk,ordnance}.py`: bakers; `scripts/missile_{controllers,fit}.py`: salvo limits and missile fit.
 - `tests/`: node checks of the models and page state.

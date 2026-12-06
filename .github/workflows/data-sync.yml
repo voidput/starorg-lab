@@ -1,6 +1,6 @@
 name: Data Sync
 
-# Re-bake the fire targets + time-to-kill data (public/fire*.json, public/ttk*.json) from a published sc-gamedata dump and deploy.
+# Re-bake fire targets, time-to-kill, snares (public/snares/universe*.json) and map (public/map*.json) data from a published sc-gamedata dump and deploy.
 # Triggered by voidput/sc-gamedata-dumps (fanout.yml) or by hand. build_fire.py / build_ttk.py bake from parsed
 # datasets only (game-fire, game-ships, game-ship-components, game-weapons). Ordnance
 # (build_ordnance.py) still needs raw records the dumps never carry, so it stays a local bake.
@@ -166,6 +166,31 @@ jobs:
           CH: ${{ steps.meta.outputs.ch }}
         run: uv run python scripts/build_ttk.py --channel "$CH"
 
+      - name: Bake snares data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+        run: |
+          set -euo pipefail
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          for f in game-starmap game-ship-components game-quantum game-ships; do
+            [ -f "$SC_GAMEDATA/$DIR/$f.json" ] || { echo "::warning::dump has no $f.json; snares data left as is"; exit 0; }
+          done
+          node scripts/snares/build-data.mjs --channel "$CH" --data "$SC_GAMEDATA/$DIR"
+
+      - name: Bake map data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+        run: |
+          set -euo pipefail
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          for f in game-starmap game-bodies game-mining-spawns game-commodities; do
+            [ -f "$SC_GAMEDATA/$DIR/$f.json" ] || { echo "::warning::dump has no $f.json; map data left as is"; exit 0; }
+          done
+          # The dumps carry no UEX snapshot; build_map.py keeps the one already baked.
+          uv run python scripts/build_map.py --channel "$CH"
+
       - name: Commit and push
         id: commit
         if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
@@ -175,7 +200,9 @@ jobs:
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          git add public/fire.json public/fire-ptu.json public/fire-channels.json public/ttk.json public/ttk-ptu.json public/ttk-channels.json
+          git add public/fire.json public/fire-ptu.json public/fire-channels.json public/ttk.json public/ttk-ptu.json public/ttk-channels.json \
+            public/snares/universe.json public/snares/universe-ptu.json \
+            public/map.json public/map-ptu.json public/map-channels.json
           if git diff --cached --quiet; then
             echo "::notice::no data change for $CHANNEL $BUILD"
             echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0

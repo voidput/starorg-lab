@@ -54,51 +54,24 @@ and drive stats all come from the game's own files, by way of
 
 ## Develop
 
+Snares is one page of StarOrg Lab (`snares.html`); develop, test and build from the repo root (see the
+top-level README).
+
 ```bash
-npm install
-npm run dev        # http://localhost:5173
-npm test           # solver, planner, kinematics, links, baked data
-npm run build      # typecheck + static site in dist/
+npm test                          # includes vitest run src/snares
+npm run bake:snares               # public/snares/universe.json from ../sc-gamedata/data
+npm run bake:snares:ptu           # public/snares/universe-ptu.json from data-ptu
 ```
+
+`--data <dir>` (after `--`) or `SC_GAMEDATA_DIR` points at another sc-gamedata output directory.
 
 ## Game data
 
-The site's data comes from [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps)
-and is baked at deploy time, not committed. `scripts/snares/bake-dumps.sh` takes the newest LIVE
-release and the newest PTU prerelease, runs `scripts/snares/build-data.mjs` on each and writes
-`public/snares/source.json` (the tags and revisions baked).
+`public/snares/universe*.json` are committed. The lab's `.github/workflows/data-sync.yml` re-bakes them
+(with the fire, time-to-kill and map data) when [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps)
+publishes a build, commits and deploys.
 
-`.github/workflows/data-sync.yml` redeploys daily, skipping when the site already serves
-those tags and revisions. sc-gamedata's `make publish` also dispatches it, for an immediate
-rebuild. A manual run can pin one channel to a tag.
-
-The committed `public/snares/universe*.json` are only a fallback for `npm run dev`. To bake a
-local sc-gamedata build instead:
-
-```bash
-(cd ../sc-gamedata && make all)   # extract + parse from the installed game
-npm run data                      # bake public/snares/universe.json
-npm test
-```
-
-`npm run data -- --data <dir>` or `SC_GAMEDATA_DIR` points at another sc-gamedata output
-directory.
-
-## Deploy
-
-`.github/workflows/pages.yml` bakes the data, tests, builds and deploys on every push to `main`
-and when data-sync calls it.
-One-time setup in the GitHub repo: Settings → Pages → Source: **GitHub Actions**.
-The build uses relative asset paths, so it works under any repo name.
-
-## Contributing and releases
-
-- Bugs and ideas: [open an issue](https://github.com/voidput/starorg-lab/issues/new). The site footer links there too.
-- `main` is protected: changes land by pull request, squashed, once the `check` job (typecheck, tests, build) is green. Org admins can bypass.
-- Pull request titles are conventional commits (`feat: ...`, `fix: ...`, `docs: ...`); the title becomes the commit.
-- Versions follow semver and are cut by [release-please](https://github.com/googleapis/release-please): it keeps a release pull request open that bumps `package.json` and writes `CHANGELOG.md` from the commits (`fix` → patch, `feat` → minor, `!` → breaking; before 1.0 a breaking change bumps the minor). Merging it tags `vX.Y.Z` and publishes a GitHub Release. The footer shows the version and commit the page was built from.
-- `docs/changelog.md` stays the hand-written record of what changed for users; `CHANGELOG.md` is generated.
-- Other workflows: `ci.yml` (pull requests), `pr-title.yml`, `codeql.yml`, and Dependabot for npm and actions, weekly.
+Bugs and ideas: [open an issue](https://github.com/voidput/starorg-lab/issues/new).
 
 ## How the position is found
 
