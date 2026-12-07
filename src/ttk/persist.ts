@@ -1,14 +1,14 @@
 // Time to kill: saved settings (localStorage mcsim:ttk:v2, same shape as before the UI pass), the share
 // link (?s=, base64url JSON) and the ?ship= / ?channel= URL sync.
 import { cancelSave, loadJson, removeJson, saveJsonDebounced } from "../shared/persist.ts";
-import { MAXB, normalize, shipIn, shipNameIn, stockRows, ST_DEFAULT, validBuild, type Build, type DataSets, type St } from "./state.ts";
+import { cleanGunAcc, MAXB, normalize, shipIn, shipNameIn, stockRows, ST_DEFAULT, validBuild, type Build, type DataSets, type St } from "./state.ts";
 
 export const SKEY = "mcsim:ttk:v2";
 /** Bumped when the damage-model defaults change, so an older saved choice does not hide the new default. */
 export const SETTINGS_REV = 3;
 export interface Saved {
   rev?: number; bleed?: string; pool?: string; hullBare?: string; hullOrder?: string; aiTarget?: boolean; regen2?: boolean;
-  channel?: string; ship?: string; hull?: Record<string, number>; oneFace?: boolean; absorb?: string; deflect?: string; path?: string; regen?: boolean; fire?: string; acc?: string; mSize?: string; mName?: string; builds?: Build[];
+  channel?: string; ship?: string; hull?: Record<string, number>; oneFace?: boolean; absorb?: string; deflect?: string; path?: string; regen?: boolean; fire?: string; acc?: string; gunAcc?: Record<string, number>; mSize?: string; mName?: string; builds?: Build[];
   gSize?: string; gName?: string; gN?: string; gKill?: boolean; gGet?: boolean; pDepth?: string; pPen?: string; gBase?: string; sSize?: string; sName?: string; sArmed?: boolean;
   sort?: Record<string, { k: string; dir: 1 | -1 }>;
 }
@@ -19,7 +19,7 @@ export const loadSaved = (): Saved => loadJson<Saved>(SKEY) as Saved;
 export function toSaved(st: St, eff: { gSize: string; sSize: string; mSize: string; gBase: string }): Saved {
   return {
     rev: SETTINGS_REV, channel: st.channel, ship: st.ship, hull: st.hull,
-    oneFace: st.oneFace, absorb: st.absorb, deflect: st.deflect, bleed: st.bleed, pool: st.pool, hullBare: st.hullBare, hullOrder: st.hullOrder, aiTarget: st.aiTarget, regen2: st.regen2, regen: st.regen, fire: st.fire, acc: st.acc,
+    oneFace: st.oneFace, absorb: st.absorb, deflect: st.deflect, bleed: st.bleed, pool: st.pool, hullBare: st.hullBare, hullOrder: st.hullOrder, aiTarget: st.aiTarget, regen2: st.regen2, regen: st.regen, fire: st.fire, acc: st.acc, gunAcc: st.gunAcc,
     mSize: eff.mSize, mName: st.mName, builds: st.builds,
     gSize: eff.gSize, gName: st.gName, gN: st.gN, gKill: st.gKill, gGet: st.gGet, pDepth: st.pDepth, pPen: st.pPen, gBase: eff.gBase,
     sSize: eff.sSize, sName: st.sName, sArmed: st.sArmed, sort: st.sort,
@@ -32,7 +32,7 @@ export function shareState(st: St): Saved {
   return {
     rev: SETTINGS_REV, channel: st.channel, ship: st.ship, hull: st.hull[st.ship] != null ? { [st.ship]: st.hull[st.ship] } : {},
     oneFace: st.oneFace, absorb: st.absorb, deflect: st.deflect, bleed: st.bleed, pool: st.pool, hullBare: st.hullBare, hullOrder: st.hullOrder, aiTarget: st.aiTarget, regen2: st.regen2, regen: st.regen,
-    fire: st.fire, acc: st.acc, builds: st.builds,
+    fire: st.fire, acc: st.acc, gunAcc: st.gunAcc, builds: st.builds,
   };
 }
 const b64u = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -102,6 +102,7 @@ export function initialState(DS: DataSets): { st: St; shared: boolean } {
   if (saved.fire === "burst" || saved.fire === "sustained" || saved.fire === "cycle") st.fire = saved.fire;
   // the old range input snapped to 10..100 in steps of 5
   if (saved.acc) { const a = Math.round(Math.max(10, Math.min(100, +saved.acc || 100)) / 5) * 5; st.acc = String(a); }
+  st.gunAcc = cleanGunAcc(saved.gunAcc);
   if (saved.mSize != null) st.mSize = String(saved.mSize);
   if (saved.mName) st.mName = saved.mName;
   if (saved.gName) st.gName = saved.gName;

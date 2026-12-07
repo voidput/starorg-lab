@@ -12,7 +12,7 @@ import { NumberField } from "../ui/NumberField.tsx";
 import { Select } from "../ui/Select.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { Ink } from "./bits.tsx";
-import { shipIn,
+import { accText, shipIn,
   BUILD_COLORS, chLabel, gunIn, gunIn2, gunOpts, hullHp, lockedRows, multOf, NAMES, sizeOrAll, sizesOf, TAB_MAX, target, type DataSets, type St,
 } from "./state.ts";
 
@@ -78,7 +78,7 @@ export const GunsTable = memo(function GunsTable({ DS, chans, st: ui, tst: st, s
   const o: GunOpts = { ...gunOpts(DS, st), maxTime: TAB_MAX };
   const q = st.gName.trim().toLowerCase();
   // o and bvs are rebuilt from st on every render: key the simulations on the inputs they read (a sort click reruns none)
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull[st.ship], st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, gSize, q, st.gGet, st.gKill, n, gBase, st.builds]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull[st.ship], st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, st.gunAcc, gSize, q, st.gGet, st.gKill, n, gBase, st.builds]);
   const rows = useMemo(() => {
     const mine = new Set(st.builds.flatMap((b) => b.rows.filter((r) => r.count > 0).map((r) => r.gun)));
     return d.guns
@@ -142,7 +142,7 @@ export const GunsTable = memo(function GunsTable({ DS, chans, st: ui, tst: st, s
     const t = (x: number | null) => (x == null ? <Ink t="r">never</Ink> : <b>{secs(x)}</b>);
     baseLine = <><span style={{ color: BUILD_COLORS[base.i] }}>Build {NAMES[base.i]}</span> locked: <b>{btxt}</b> fire next to every gun below. On their own: shields down {alone.time.shield == null && !alone.never ? <Ink t="d">up</Ink> : t(alone.time.shield)}, armour gone {t(alone.time.armor)}{wantHull && <>, hull dead {t(alone.time.hull)}</>} · {k(alone.dps)} DPS.</>;
   }
-  const sub = `${n}× each gun${base ? ` + ${btxt}` : ""} vs ${s.name} · ${chLabel(chans, st.channel)} · ${st.fire}, ${st.acc}% accuracy · ${rows.length} guns`;
+  const sub = `${n}× each gun${base ? ` + ${btxt}` : ""} vs ${s.name} · ${chLabel(chans, st.channel)} · ${st.fire}, ${accText(st)} · ${rows.length} guns`;
   const baseOpts = [
     { value: "auto", label: withLocks.length ? "first locked build" : "nothing locked" }, { value: "off", label: "off" },
     ...withLocks.map((x) => ({ value: String(x.i), label: `Build ${NAMES[x.i]}: ${lockedRows(DS, x.b).map((r) => `${r.count * Math.max(1, multOf(r))}× ${r.gun}`).join(" + ")}` })),

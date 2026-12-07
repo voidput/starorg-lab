@@ -1,5 +1,5 @@
 // TTK state helpers: id-based ship resolution, build-base re-indexing, verdict time, link channel. Run: node --no-warnings tests/ttk_state.test.ts
-import { gBaseAfter, setBuildChannel, shipNameIn, ST_DEFAULT, type DataSets, type St } from "../src/ttk/state.ts";
+import { accText, cleanGunAcc, gBaseAfter, setBuildChannel, shipNameIn, ST_DEFAULT, type DataSets, type St } from "../src/ttk/state.ts";
 import { rankTime, totalOf } from "../src/ttk/calc.ts";
 import { applyBuildAct } from "../src/ttk/actions.ts";
 import type { GunResult } from "../src/ttkmodel.ts";
@@ -31,3 +31,5 @@ ok(rankTime(null, true) === null && rankTime(r, true) === null, "no result / hul
   const D2 = { live: { ships: [ship("X", "Corsair Exec")], guns: [] }, ptu: { ships: [ship("X1", "Corsair Exec (Stealth)"), ship("X2", "Corsair Exec (Base)")], guns: [] } } as unknown as DataSets;
   ok(shipNameIn(D2, "ptu", "Corsair Exec", "ptu") === "Corsair Exec (Stealth)", "plain name split into tagged variants resolves to the first");
 }
+ok(JSON.stringify(cleanGunAcc({ a: 82.4, b: 0, c: 300, d: "9", e: null })) === '{"a":82}' && JSON.stringify(cleanGunAcc("x")) === "{}", "saved per-gun accuracy is cleaned");
+ok(accText({ acc: "90", gunAcc: {} }) === "90% accuracy" && accText({ acc: "90", gunAcc: { a: 50 } }) === "90% accuracy (1 gun set apart)", "accuracy caption");

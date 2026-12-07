@@ -10,7 +10,7 @@ import { NumberField } from "../ui/NumberField.tsx";
 import { Table, TableCaption, TableFrame, TABLE_CLS } from "../ui/Table.tsx";
 import { cn } from "../ui/tokens.ts";
 import { Select } from "../ui/Select.tsx";
-import { aiMult, BUILD_COLORS, chLabel, gunOpts, NAMES, PEN_LABEL, shipIn, TAB_MAX, target, volleys, type DataSets, type PartPen, type St } from "./state.ts";
+import { accText, aiMult, BUILD_COLORS, chLabel, gunOpts, NAMES, PEN_LABEL, shipIn, TAB_MAX, target, volleys, type DataSets, type PartPen, type St } from "./state.ts";
 
 const th = (x?: string) => cn(TABLE_CLS.th, x);
 const td = (x?: string) => cn(TABLE_CLS.td, x);
@@ -18,7 +18,7 @@ const td = (x?: string) => cn(TABLE_CLS.td, x);
 export const ComponentsTable = memo(function ComponentsTable({ DS, chans, st: ui, tst: st, set }: { DS: DataSets; chans: Channel[]; st: St; tst: St; set: (p: Partial<St>) => void }) {
   const depth = Math.max(0, +st.pDepth || 0);
   const tgt = target(DS, st);
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, depth, st.pPen, st.builds]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, st.gunAcc, depth, st.pPen, st.builds]);
   const { per, rows } = useMemo(() => {
     const o = { ...gunOpts(DS, st), maxTime: TAB_MAX, depth, pen: st.pPen };
     const per = st.builds.map((b) => {
@@ -41,7 +41,7 @@ export const ComponentsTable = memo(function ComponentsTable({ DS, chans, st: ui
     if (x.r.never) return <td key={i} colSpan={2} className={td(cn(TABLE_CLS.divider, "text-critical-ink"))} title={`not within ${TAB_MAX / 60} min of fire: deflected, the shield regen keeps up, or the armour never wears down enough to let rounds ${depth > 0 ? `${depth} m ` : ""}in`}>never</td>;
     return [<td key={`${i}a`} className={td(TABLE_CLS.divider)}>{x.r.shots!.toLocaleString("en-US")}</td>, <td key={`${i}b`} className={td()}>{secs(x.r.time)}</td>];
   };
-  const sub = `${tgt.name} · penetration multiplier ×${tgt.compPen ?? 1}${depth > 0 ? ` · ${depth} m deep` : " · any depth"} · ${st.fire}, ${st.acc}% accuracy`;
+  const sub = `${tgt.name} · penetration multiplier ×${tgt.compPen ?? 1}${depth > 0 ? ` · ${depth} m deep` : " · any depth"} · ${st.fire}, ${accText(st)}`;
   const probe: TtkPart = { slot: "", type: "", name: "", count: 1, hp: 1, mult: {} };
   return (
     <Card id="s-parts" title="Components" description={sub}>

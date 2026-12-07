@@ -85,6 +85,12 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
   ok(s.time.hull! >= b.time.hull!, `${file}: sustained no faster than burst`);
   const half = gunTtk(g, R, vol, { hull: 2134, fire: "burst", accuracy: 0.5 });
   ok(half.time.hull! > b.time.hull! * 1.5, `${file}: 50 % accuracy ~ doubles TTK`);
+  // accuracy per gun wins over the general one, and leaves other guns alone
+  for (const fire of ["burst", "cycle", "sustained"] as const) {
+    const at = (o: object) => gunTtk(g, R, vol, { hull: 2134, fire, ...o }).time.hull;
+    const all = Object.fromEntries(vol.map((v) => [v.gun.name, 0.5]));
+    ok(at({ gunAcc: all }) === at({ accuracy: 0.5 }) && at({ accuracy: 0.2, gunAcc: all }) === at({ accuracy: 0.5 }) && at({ accuracy: 0.5, gunAcc: { other: 0.1 } }) === at({ accuracy: 0.5 }), `${file}: ${fire}: accuracy per gun`);
+  }
 
   // quadrant: one face = pool / 4
   const p = ship("RSI Perseus");

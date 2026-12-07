@@ -34,6 +34,8 @@ export interface TabSort { k: string; dir: 1 | -1 }
 export interface St {
   channel: string; ship: string; hull: Record<string, number>; builds: Build[];
   oneFace: boolean; absorb: Absorb; deflect: Deflect; bleed: Bleed; pool: PoolBy; hullBare: HullBare; hullOrder: HullOrder; aiTarget: boolean; regen2: boolean; regen: boolean; fire: Fire; acc: string;
+  /** accuracy of single guns in %, by gun name; the rest follow `acc` */
+  gunAcc: Record<string, number>;
   mSize: string; mName: string;
   gSize: string; gName: string; gN: string; gKill: boolean; gGet: boolean; pDepth: string; pPen: PartPen; gBase: string;
   sSize: string; sName: string; sArmed: boolean;
@@ -41,7 +43,7 @@ export interface St {
 }
 
 export const ST_DEFAULT: Omit<St, "channel" | "ship" | "builds"> = {
-  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100",
+  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100", gunAcc: {},
   mSize: "", mName: "", gSize: "", gName: "", gN: "1", gKill: false, gGet: true, pDepth: "0", pPen: "armor", gBase: "auto",
   sSize: "", sName: "", sArmed: true,
   sort: { guns: { k: "goal", dir: 1 }, ships: { k: "off", dir: 1 } },
@@ -108,7 +110,17 @@ export function opts(DS: DataSets, st: St): Opts {
   };
 }
 export function gunOpts(DS: DataSets, st: St): GunOpts {
-  return { ...opts(DS, st), fire: st.fire, accuracy: +st.acc / 100 };
+  return { ...opts(DS, st), fire: st.fire, accuracy: +st.acc / 100, gunAcc: Object.fromEntries(Object.entries(st.gunAcc).map(([n, v]) => [n, v / 100])) };
+}
+/** Saved per-gun accuracy, cleaned: whole percents from 1 to 100. */
+export function cleanGunAcc(v: unknown): Record<string, number> {
+  if (!v || typeof v !== "object") return {};
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "number" && x >= 1 && x <= 100).map(([n, x]) => [n, Math.round(x as number)]));
+}
+/** "85% accuracy", plus how many guns of the list have their own. */
+export function accText(st: Pick<St, "acc" | "gunAcc">): string {
+  const n = Object.keys(st.gunAcc).length;
+  return `${st.acc}% accuracy${n ? ` (${n} gun${n > 1 ? "s" : ""} set apart)` : ""}`;
 }
 
 /** Stock guns as rows, per station: pilot guns first, then gunner seats by raw DPS (seat 1 = the biggest turret), then AI turrets. */

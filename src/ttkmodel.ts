@@ -307,6 +307,8 @@ export interface GunOpts extends Opts {
   fire?: "burst" | "sustained" | "cycle";
   /** Share of shots that land (0-1); spaces hits out, damage per hit unchanged. */
   accuracy?: number;
+  /** The same per gun, by gun name; wins over `accuracy` for that gun. */
+  gunAcc?: Record<string, number>;
   /** Give up after this many seconds. */
   maxTime?: number;
   /** Record the shield, armour and hull health over time (GunResult.trace). */
@@ -317,11 +319,14 @@ export interface GunOpts extends Opts {
 export interface Trace { t: number[]; shield: number[]; armor: number[]; hull: number[] }
 export interface GunResult { time: Stage; /** hits landed when each stage fell */ shots: Stage; dps: number; shieldDps: number; deflected: boolean; totals: Totals; never: boolean; trace?: Trace }
 
+/** Share of this gun's shots that land (0-1). */
+export const accOf = (g: TtkGun, o: GunOpts): number => Math.max(0, Math.min(1, o.gunAcc?.[g.name] ?? o.accuracy ?? 1));
+
 /** Effective rate of fire (rounds / min) of one gun. */
 export function rateOf(g: TtkGun, o: GunOpts = {}): number {
   // "cycle" falls back to the even sustained average for a gun with no real burst/pause cycle (cycleOf null)
   const sus = (o.fire === "sustained" || (o.fire === "cycle" && !cycleOf(g, o))) && g.dps && g.sustained ? Math.min(1, g.sustained / g.dps) : 1;
-  return g.rate * sus * (o.accuracy ?? 1);
+  return g.rate * sus * accOf(g, o);
 }
 
 /** Weapon power on a ship with `fitted` on board: every gun draws on the pool whether it fires or not. Stock guns the
@@ -386,8 +391,8 @@ export function cycleOf(g: TtkGun, o: GunOpts = {}): { shots: number; period: nu
 function eachVolley(vs: Volley[], o: GunOpts, cb: (v: Volley, t: number) => boolean): void {
   const maxT = o.maxTime ?? 900;
   const cyc = vs.map((v) => cycleOf(v.gun, o));
-  const acc = Math.max(0, Math.min(1, o.accuracy ?? 1));
-  const step = vs.map((v, i) => 60 / (cyc[i] ? rateOf(v.gun, { ...o, accuracy: 1 }) : rateOf(v.gun, o)));
+  const acc = vs.map((v) => accOf(v.gun, o));
+  const step = vs.map((v, i) => 60 / (cyc[i] ? rateOf(v.gun, { ...o, accuracy: 1, gunAcc: undefined }) : rateOf(v.gun, o)));
   const next = vs.map(() => 0);
   const land = vs.map(() => 1);
   const fired = vs.map(() => 0), began = vs.map(() => 0);
@@ -400,7 +405,7 @@ function eachVolley(vs: Volley[], o: GunOpts, cb: (v: Volley, t: number) => bool
     next[i] = t + step[i];
     const c = cyc[i];
     if (c && ++fired[i] >= c.shots) { fired[i] = 0; began[i] += c.period; next[i] = Math.max(next[i], began[i]); }
-    if (c) { if (land[i] < 1 - 1e-9) { land[i] += acc; continue; } land[i] += acc - 1; }
+    if (c) { if (land[i] < 1 - 1e-9) { land[i] += acc[i]; continue; } land[i] += acc[i] - 1; }
     if (cb(vs[i], t)) break;
   }
 }

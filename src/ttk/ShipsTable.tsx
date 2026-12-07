@@ -11,7 +11,7 @@ import { Filter, FilterBar } from "../ui/FilterBar.tsx";
 import { Select } from "../ui/Select.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { num, tc, timeCell } from "./GunsTable.tsx";
-import { aiMult, chLabel, gunOpts, shipIn, hullHp, hullOf, sizeOrAll, sizesOf, TAB_MAX, target, volleys, type DataSets, type St } from "./state.ts";
+import { accText, aiMult, chLabel, gunOpts, shipIn, hullHp, hullOf, sizeOrAll, sizesOf, TAB_MAX, target, volleys, type DataSets, type St } from "./state.ts";
 
 const seatCount = (s: TtkShip) => (s.stations ?? []).filter((x) => x.control === "manned" || x.control === "remote").length;
 interface ShipRow { s: TtkShip; vs: Volley[]; dps: number; sus: number; off: GunResult | null; def: GunResult | null; offT: number | null; defT: number | null; race: number | null }
@@ -25,7 +25,7 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
   const wantHull = hullHp(DS, st) > 0, goal: keyof Stage = wantHull ? "hull" : "armor";
   const q = st.sName.trim().toLowerCase();
   const a = st.builds[0];
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, sSize, q, st.sArmed, a]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, st.gunAcc, sSize, q, st.sArmed, a]);
   const rows = useMemo(() => {
     const o: GunOpts = { ...gunOpts(DS, st), maxTime: TAB_MAX };
     const aVs = a ? volleys(DS, a) : [];
@@ -85,7 +85,7 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
       (r) => r.race == null ? { v: "—", cls: D_ } : !isFinite(r.race) ? (r.race > 0 ? { v: "it wins", cls: R_ } : { v: "A wins", cls: G_ })
         : Math.abs(r.race) < 0.005 ? { v: "even", cls: D_ } : r.race > 0 ? { v: `it, by ${secs(r.race)}`, cls: R_ } : { v: `A, by ${secs(-r.race)}`, cls: G_ }),
   ];
-  const sub = `stock guns vs ${tgt.name} · ${aName} vs each · ${chLabel(chans, st.channel)} · ${st.fire}, ${st.acc}% accuracy · ${rows.length} ships`;
+  const sub = `stock guns vs ${tgt.name} · ${aName} vs each · ${chLabel(chans, st.channel)} · ${st.fire}, ${accText(st)} · ${rows.length} ships`;
   // rows and columns come from the deferred state: a keystroke in a filter re-renders the bar, not the table
   const table = useMemo(() => (
     <DataTable

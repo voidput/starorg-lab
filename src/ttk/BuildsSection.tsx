@@ -10,8 +10,9 @@ import { FilterBar } from "../ui/FilterBar.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { SliderRow } from "../ui/Slider.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { cn } from "../ui/tokens.ts";
 import type { BuildAct } from "./actions.ts";
-import { Ink, Tile } from "./bits.tsx";
+import { IntField, Ink, Tile, uniq } from "./bits.tsx";
 import { BuildCard } from "./BuildCard.tsx";
 import { rankTime, type Results } from "./calc.ts";
 import { aiMult, BUILD_COLORS, chLabel, headsOf, hullOf, MAXB, NAMES, type DataSets, type Fire, type St } from "./state.ts";
@@ -82,6 +83,34 @@ function CompareChart({ DS, chans, st, results }: { DS: DataSets; chans: Channel
   );
 }
 
+/** Accuracy of each gun in the builds. A gun left alone follows the slider. */
+function GunAccuracy({ st, set }: { st: St; set: (p: Partial<St>) => void }) {
+  const own = Object.keys(st.gunAcc);
+  // a gun no build uses any more still counts in the tables, so it stays in the list
+  const guns = uniq([...st.builds.flatMap((b) => b.rows.map((r) => r.gun)), ...own]).filter(Boolean).sort();
+  const put = (n: string, v: number | null) => {
+    const next = { ...st.gunAcc };
+    if (v == null) delete next[n]; else next[n] = v;
+    set({ gunAcc: next });
+  };
+  return (
+    <details className="mb-3 rounded-md border border-line px-3 py-2 text-xs">
+      <summary className="cursor-pointer text-muted">Accuracy per gun{own.length ? <span className="text-accent-300"> · {own.length} set</span> : null}</summary>
+      <p className="my-2 text-muted">Guns you leave alone follow the slider.</p>
+      <div className="grid gap-x-6 gap-y-1 [grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr))]">
+        {guns.map((n) => (
+          <div key={n} className="flex items-center gap-2">
+            <span className={cn("min-w-0 flex-1 truncate", n in st.gunAcc ? "text-fg" : "text-muted")} title={n}>{n}</span>
+            <IntField aria-label={`${n} accuracy in percent`} value={st.gunAcc[n] ?? +st.acc} min={1} max={100} fallback={+st.acc} onChange={(v) => put(n, v)} className="w-16" />
+            <span className="text-muted">%</span>
+            <Button size="xs" variant="ghost" aria-label={`${n}: follow the slider`} disabled={!(n in st.gunAcc)} onClick={() => put(n, null)}>Reset</Button>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export function BuildsSection({ DS, chans, st, results, set, act, addBuild }: {
   DS: DataSets; chans: Channel[]; st: St; results: Results;
   set: (p: Partial<St>) => void; act: (i: number, a: BuildAct) => void; addBuild: () => void;
@@ -117,6 +146,7 @@ export function BuildsSection({ DS, chans, st, results, set, act, addBuild }: {
           </span>
         </Tooltip>
       </FilterBar>
+      <GunAccuracy st={st} set={set} />
       <div ref={grid} className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))]">
         {st.builds.map((b, i) => {
           const d = DS[b.ch];
