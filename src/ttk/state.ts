@@ -41,7 +41,7 @@ export interface St {
 }
 
 export const ST_DEFAULT: Omit<St, "channel" | "ship" | "builds"> = {
-  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "burst", acc: "100",
+  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100",
   mSize: "", mName: "", gSize: "", gName: "", gN: "1", gKill: false, gGet: true, pDepth: "0", pPen: "armor", gBase: "auto",
   sSize: "", sName: "", sArmed: true,
   sort: { guns: { k: "goal", dir: 1 }, ships: { k: "off", dir: 1 } },
