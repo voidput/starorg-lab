@@ -1,7 +1,7 @@
 // Guns table: every gun in the target data, Count of each (plus the locked guns), against the target.
 import { Search } from "lucide-react";
 import { memo, useMemo, type ReactNode } from "react";
-import { attainable, dmgTotal, gunTtk, hitChain, rateOf, reaches, shieldRegen, type GunOpts, type GunResult, type Stage, type TtkGun, type Volley } from "../ttkmodel.ts";
+import { attainable, dmgTotal, gunTtk, hitChain, onShip, rateOf, reaches, shieldRegen, type GunOpts, type GunResult, type Stage, type TtkGun, type Volley } from "../ttkmodel.ts";
 import { k, secs } from "../shared/format.ts";
 import type { Channel } from "../shared/channels.ts";
 import { Card, Note } from "../ui/Card.tsx";
@@ -12,7 +12,7 @@ import { NumberField } from "../ui/NumberField.tsx";
 import { Select } from "../ui/Select.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { Ink } from "./bits.tsx";
-import {
+import { shipIn,
   BUILD_COLORS, chLabel, gunIn, gunIn2, gunOpts, hullHp, lockedRows, multOf, NAMES, sizeOrAll, sizesOf, TAB_MAX, target, type DataSets, type St,
 } from "./state.ts";
 
@@ -74,6 +74,7 @@ export const GunsTable = memo(function GunsTable({ DS, chans, st: ui, tst: st, s
   const wantHull = hullHp(DS, st) > 0, goal: keyof Stage = wantHull ? "hull" : "armor";
   const { withLocks, gBase, base, fallback } = gunBaseOf(DS, st);
   const bvs = base?.vs ?? [];
+  const baseShip = base ? shipIn(d, st.builds[base.i].stock) : undefined;
   const o: GunOpts = { ...gunOpts(DS, st), maxTime: TAB_MAX };
   const q = st.gName.trim().toLowerCase();
   // o and bvs are rebuilt from st on every render: key the simulations on the inputs they read (a sort click reruns none)
@@ -82,7 +83,12 @@ export const GunsTable = memo(function GunsTable({ DS, chans, st: ui, tst: st, s
     const mine = new Set(st.builds.flatMap((b) => b.rows.filter((r) => r.count > 0).map((r) => r.gun)));
     return d.guns
       .filter((g) => (!gSize || String(g.size) === gSize) && (!q || `${g.name} ${g.mfr ?? ""}`.toLowerCase().includes(q)) && (!st.gGet || attainable(g) || mine.has(g.name)))
-      .map((g) => ({ g, r: gunTtk(s, d.shieldRules, [...bvs, { gun: g, count: n }], o), rpm: rateOf(g, o), mine: mine.has(g.name), ch: hitChain(s, d.shieldRules, g.dmg, o, g.pellets) }))
+      .map((g0) => {
+        // next to a locked build, everything fires from that build's ship: its capacitor size and weapon power
+        const vs = onShip(baseShip, d.guns, [...bvs, { gun: g0, count: n }]);
+        return { g: vs[vs.length - 1].gun, vs };
+      })
+      .map(({ g, vs }) => ({ g, r: gunTtk(s, d.shieldRules, vs, o), rpm: rateOf(g, o), mine: mine.has(g.name), ch: hitChain(s, d.shieldRules, g.dmg, o, g.pellets) }))
       .filter((x) => !st.gKill || x.r.time[goal] != null);
   }, [DS, simKey]);
   const regen = o.regen !== false ? shieldRegen(s, o) : 0;
@@ -132,7 +138,7 @@ export const GunsTable = memo(function GunsTable({ DS, chans, st: ui, tst: st, s
   const btxt = base ? bvs.map((v) => `${v.count}× ${v.gun.name}`).join(" + ") : "";
   let baseLine: ReactNode = null;
   if (base) {
-    const alone = gunTtk(s, d.shieldRules, bvs, o);
+    const alone = gunTtk(s, d.shieldRules, onShip(baseShip, d.guns, bvs), o);
     const t = (x: number | null) => (x == null ? <Ink t="r">never</Ink> : <b>{secs(x)}</b>);
     baseLine = <><span style={{ color: BUILD_COLORS[base.i] }}>Build {NAMES[base.i]}</span> locked: <b>{btxt}</b> fire next to every gun below. On their own: shields down {alone.time.shield == null && !alone.never ? <Ink t="d">up</Ink> : t(alone.time.shield)}, armour gone {t(alone.time.armor)}{wantHull && <>, hull dead {t(alone.time.hull)}</>} · {k(alone.dps)} DPS.</>;
   }

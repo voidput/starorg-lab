@@ -2,7 +2,7 @@
 // Builds store ship / gun names, not record ids, so one survives a game-version switch.
 // All maths is in ../ttkmodel.ts; these helpers only pick inputs for it.
 import {
-  attainable, dmgTotal, type GunOpts, type Opts, type TtkData, type TtkGun, type TtkShip, type Volley,
+  attainable, dmgTotal, onShip, type GunOpts, type Opts, type TtkData, type TtkGun, type TtkShip, type Volley,
 } from "../ttkmodel.ts";
 import type { Channel } from "../shared/channels.ts";
 
@@ -195,8 +195,12 @@ export const headsText = (b: Build) => {
   const g = gunnerHeads(b), e = seatsOf(b) - gunnersOf(b), n = shipsOf(b);
   return `${n > 1 ? `${n} × (` : ""}1 pilot${g ? ` + ${g} gunner${g > 1 ? "s" : ""}` : ""}${e > 0 ? `, ${e} gunner seat${e > 1 ? "s" : ""} empty` : ""}${n > 1 ? ")" : ""}`;
 };
-export const volleys = (DS: DataSets, b: Build): Volley[] => b.rows.filter((r) => rowOn(b, r))
-  .map((r) => ({ gun: gunIn(DS[b.ch], r.gun)!, count: r.count * firing(b, r) * shipsOf(b) })).filter((v) => v.gun && v.count > 0);
+/** every gun on one ship of the build, fired or not: an empty seat's guns still take their share of the weapon power */
+export const fittedGuns = (DS: DataSets, b: Build): Volley[] => b.rows
+  .map((r) => ({ gun: gunIn(DS[b.ch], r.gun)!, count: r.count * Math.max(1, multOf(r)) })).filter((v) => v.gun && v.count > 0);
+/** the guns that fire, with their capacitors as this ship runs them */
+export const volleys = (DS: DataSets, b: Build): Volley[] => onShip(shipIn(DS[b.ch], b.stock), DS[b.ch].guns, b.rows.filter((r) => rowOn(b, r))
+  .map((r) => ({ gun: gunIn(DS[b.ch], r.gun)!, count: r.count * firing(b, r) * shipsOf(b) })).filter((v) => v.gun && v.count > 0), fittedGuns(DS, b));
 export const missingGuns = (DS: DataSets, b: Build) => b.rows.filter((r) => !gunIn(DS[b.ch], r.gun)).map((r) => r.gun);
 
 /** Group of a row: p = pilot guns, g<seat> = a gunner seat, a = AI turrets, x = no crew (always fires). */

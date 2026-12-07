@@ -5,7 +5,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 import { DamageChart } from "./DamageChart.tsx";
 import type { ChartSeries } from "../ttkchart.ts";
 import { SwapOptions } from "./SwapOptions.tsx";
-import { cycleOf, hitChain, pelletDmg, rateOf, shieldMax, shieldRegen, type DmgType, type GunOpts, type GunResult, type TtkGun, type TtkMissile, type TtkShip } from "../ttkmodel.ts";
+import { cycleOf, hitChain, pelletDmg, rateOf, shieldMax, shieldRegen, weaponPower, type DmgType, type GunOpts, type GunResult, type TtkGun, type TtkMissile, type TtkShip } from "../ttkmodel.ts";
 import { k, secs } from "../shared/format.ts";
 import type { Channel } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
@@ -25,7 +25,7 @@ import { IntField, Ink, Tile, uniq } from "./bits.tsx";
 import { salvoFor, totalOf } from "./calc.ts";
 import {
   BUILD_COLORS, chLabel, gkey, groupsOf, gunnersOf, headsOf, headsText, MAXB, missingGuns, multOf, NAMES, optionsFor, rowOn,
-  seatsOf, shipIn, shipsOf, volleys, type Build, type DataSets, type Row,
+  fittedGuns, seatsOf, shipIn, shipsOf, volleys, type Build, type DataSets, type Row,
 } from "./state.ts";
 
 const dmgStr = (d: Partial<Record<DmgType, number>>) => Object.entries(d).filter(([, v]) => v).map(([t, v]) => `${k(v!)} ${t}`).join(" + ");
@@ -114,6 +114,11 @@ function notesFor(DS: DataSets, chans: Channel[], b: Build, ship: string, r: Gun
   if (!vs.length) return ["add a gun"];
   const crew = [shipsOf(b) > 1 ? `${shipsOf(b)} ships` : "", b.pilot === false ? "pilot guns off" : ""].filter(Boolean).join(" · ");
   notes.push(<><Ink t="a"><b>{headsOf(b)}</b> crew{crew ? ` · ${crew}` : ""}</Ink> <Ink t="d">({headsText(b)})</Ink></>);
+  const own = shipIn(d, b.stock);
+  if (own?.wpn && o.fire !== "burst" && vs.some((v) => v.gun.cap)) {
+    const p = weaponPower(own, d.guns, fittedGuns(DS, b));
+    notes.push(<>{own.name} weapon power: <b>{own.wpn.pips}</b> pips for a draw of <b>{p.draw.toFixed(1)}</b> (every gun on board, fired or not) = <b>{Math.round(p.share * 100)}%</b>{own.wpn.ammoLoad ? <> · capacitors <b>×{own.wpn.ammoLoad}</b> on this ship</> : null}</>);
+  }
   if (o.fire === "cycle") {
     const cs = vs.map((v) => ({ v, c: cycleOf(v.gun, o) })).filter((x, i, a) => a.findIndex((y) => y.v.gun.name === x.v.gun.name) === i);
     notes.push(<>{cs.map((x, i) => <span key={i}>{i > 0 && " · "}{x.c

@@ -50,6 +50,9 @@ export interface TtkShip {
   /** the weakest part that destroys the ship, when it is weaker than the main one (a nose, a tail) */
   hullMin?: number; hullMinPart?: string | null;
   crew?: number | null;
+  /** weapon power pips, and the ship's engineering-buff multipliers (absent = 1): on the share of their draw the guns
+   *  get (powerRatio), on every gun's capacitor size (ammoLoad) and on its recharge (regen) */
+  wpn?: { pips: number; powerRatio?: number; ammoLoad?: number; regen?: number };
   /** who fires which stock guns: one per hardpoint (pilot hull guns, manned / remote gunner turrets, AI turrets) */
   stations?: {
     port: string; control: "pilot" | "manned" | "remote" | "ai" | "pdc"; guns: { id: string; count: number }[];
@@ -68,6 +71,10 @@ export interface TtkGun {
   pen?: number; penR?: number;
   /** continuous beam: dmg is one tick of its damage per second, rate the ticks per minute */
   beam?: boolean;
+  /** weapon power it draws from the ship's pool */
+  power?: number;
+  /** energy guns: own capacitor at full weapon power, before the ship scales it (shots, shots/s, s before it recharges) */
+  cap?: { shots: number; regen: number; cool: number };
   /** projectiles per shot (scatterguns: 8). dmg is the whole shot; each pellet is its own hit of dmg / pellets */
   pellets?: number;
   /** where it can be had (absent = not baked): a crafting blueprint, loot / reward data, stock on ships. {} = no known source */
@@ -315,6 +322,50 @@ export function rateOf(g: TtkGun, o: GunOpts = {}): number {
   // "cycle" falls back to the even sustained average for a gun with no real burst/pause cycle (cycleOf null)
   const sus = (o.fire === "sustained" || (o.fire === "cycle" && !cycleOf(g, o))) && g.dps && g.sustained ? Math.min(1, g.sustained / g.dps) : 1;
   return g.rate * sus * (o.accuracy ?? 1);
+}
+
+/** Weapon power on a ship with `fitted` on board: every gun draws on the pool whether it fires or not. Stock guns the
+ *  list leaves out (a turret taken out of the build) are still on the ship: they are added back, size by size, up to the
+ *  ship's stock number of guns. share = the part of the draw all weapon pips cover (1 = all of it). Community-worked rule
+ *  (Fleetyards): pips / exact draw x powerRatio, at most 1. */
+export function weaponPower(s: TtkShip, guns: TtkGun[], fitted: Volley[]): { draw: number; share: number } {
+  let draw = 0, n = 0;
+  const bySize = new Map<number, number>();
+  for (const v of fitted) {
+    draw += (v.gun.power ?? 0) * v.count;
+    n += v.count;
+    bySize.set(v.gun.size, (bySize.get(v.gun.size) ?? 0) + v.count);
+  }
+  const stock = new Map<number, { n: number; power: number }>();
+  let total = 0;
+  for (const x of s.guns ?? []) {
+    const g = guns.find((y) => y.id === x.id);
+    if (!g) continue;
+    const e = stock.get(g.size) ?? { n: 0, power: 0 };
+    stock.set(g.size, { n: e.n + x.count, power: e.power + (g.power ?? 0) * x.count });
+    total += x.count;
+  }
+  const gone = [...stock].map(([z, e]) => ({ n: Math.max(0, e.n - (bySize.get(z) ?? 0)), each: e.power / e.n }));
+  const missing = gone.reduce((a, x) => a + x.n, 0), room = Math.max(0, total - n);
+  if (missing > 0) draw += gone.reduce((a, x) => a + x.n * x.each, 0) * Math.min(1, room / missing);
+  return { draw, share: s.wpn && draw > 0 ? Math.min(1, (s.wpn.pips / draw) * (s.wpn.powerRatio ?? 1)) : 1 };
+}
+
+/** An energy gun as it runs on a ship: capacitor size and recharge x the weapon power share x the ship's multipliers. */
+export function gunOnShip(g: TtkGun, s: TtkShip, share: number): TtkGun {
+  const b = g.burst;
+  if (!g.cap || !s.wpn || b?.limit !== "capacitor" || !b.shots || !b.seconds || !g.dps) return g;
+  const shots = Math.max(1, Math.round(g.cap.shots * share * (s.wpn.ammoLoad ?? 1)));
+  const regen = g.cap.regen * share * (s.wpn.regen ?? 1);
+  const seconds = (shots * b.seconds) / b.shots;
+  return { ...g, burst: { ...b, shots, seconds }, sustained: (g.dps * seconds) / (seconds + g.cap.cool + shots / regen) };
+}
+
+/** `vs` as they fire from ship `s`; `fitted` = every gun on board (default: the same list). No ship = the listed guns. */
+export function onShip(s: TtkShip | undefined, guns: TtkGun[], vs: Volley[], fitted: Volley[] = vs): Volley[] {
+  if (!s?.wpn) return vs;
+  const { share } = weaponPower(s, guns, fitted);
+  return vs.map((v) => ({ ...v, gun: gunOnShip(v.gun, s, share) }));
 }
 
 /** A gun's real fire cycle: `shots` at the listed rate (the burst the capacitor / heat / magazine allows, taking

@@ -1,7 +1,7 @@
 // Ships table: each ship's stock guns against the target, and Build A against each ship. Click a row = target.
 import { Search } from "lucide-react";
 import { memo, useMemo } from "react";
-import { dmgTotal, gunTtk, type GunOpts, type GunResult, type Stage, type TtkShip, type Volley } from "../ttkmodel.ts";
+import { dmgTotal, gunTtk, onShip, type GunOpts, type GunResult, type Stage, type TtkShip, type Volley } from "../ttkmodel.ts";
 import { k, secs } from "../shared/format.ts";
 import type { Channel } from "../shared/channels.ts";
 import { Card, Note } from "../ui/Card.tsx";
@@ -32,7 +32,7 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
     return d.ships
       .filter((s) => (!sSize || String(s.size ?? "") === sSize) && (!q || `${s.name} ${s.role ?? ""}`.toLowerCase().includes(q)) && (!st.sArmed || s.guns.length > 0))
       .map((s): ShipRow => {
-        const vs: Volley[] = s.guns.map((g) => ({ gun: d.guns.find((x) => x.id === g.id)!, count: g.count })).filter((v) => v.gun && v.count > 0);
+        const vs: Volley[] = onShip(s, d.guns, s.guns.map((g) => ({ gun: d.guns.find((x) => x.id === g.id)!, count: g.count })).filter((v) => v.gun && v.count > 0));
         const off = vs.length ? gunTtk(tgt, d.shieldRules, vs, o) : null;
         // Build A against this ship: its own hull HP when you entered one, else stop at armour gone
         // Build A fights in its own game version: this ship as it is there, with that version's AI bonus

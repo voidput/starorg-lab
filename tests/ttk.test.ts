@@ -1,6 +1,6 @@
 // Time-to-kill model checks. Run: node --no-warnings tests/ttk.test.ts
 import { readFileSync } from "node:fs";
-import { fresh, hit, advance, deflectionAt, hitChain, cycleOf, gunTtk, partTtk, partDamage, penFactor, reaches, attainable, missileTtk, shieldMax, launchLimits, impactTime, carries, DEFAULT_CONTROLLER, type TtkData } from "../src/ttkmodel.ts";
+import { fresh, hit, advance, deflectionAt, hitChain, cycleOf, gunTtk, partTtk, partDamage, penFactor, reaches, attainable, missileTtk, shieldMax, launchLimits, impactTime, carries, onShip, weaponPower, DEFAULT_CONTROLLER, type TtkData } from "../src/ttkmodel.ts";
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
 const exoOf = (d: TtkData) => d.guns.find((x) => x.name === "Exodus-10 Laser Beam")!;
 const sum1 = (x: { dmg: Record<string, number | undefined> }) => Object.values(x.dmg).reduce((a: number, v) => a + (v ?? 0), 0);
@@ -262,4 +262,23 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
     const big = hit(g, R, y, { physical: 560000 }, { hull: 1e9, hullOrder: "together", poolBy: "pool", hullBare: true });
     ok(big.hull > 560000 * 0.99 && big.armor === g.armor.hp, `${file}: together: an overkill hit meets bare hull once the pool is gone (${big.hull.toFixed(0)})`);
   }
+}
+
+// weapon power: an energy gun's capacitor follows the ship it is on and every gun fitted there
+{
+  const d = JSON.parse(readFileSync("public/ttk-ptu.json", "utf8")) as TtkData;
+  // pool and buff set here, so a sync from a dump without the buff field still passes
+  const per = { ...d.ships.find((x) => x.id === "RSI_Perseus")!, wpn: { pips: 10, ammoLoad: 2.7 } }, gun = (n: string) => d.guns.find((x) => x.name === n)!;
+  const med = gun("RSI Medusa Cannon"), m5 = gun("M5A Cannon");
+  const one = [{ gun: med, count: 2 }, { gun: m5, count: 2 }], full = [{ gun: med, count: 4 }, { gun: m5, count: 8 }];
+  const a = weaponPower(per, d.guns, one), b = weaponPower(per, d.guns, full);
+  const stock = (n: number, id: string) => n * (d.guns.find((x) => x.id === id)!.power ?? 0);
+  ok(near(a.draw, 4 * med.power! + 2 * m5.power! + stock(6, "GATS_BallisticGatling_S3")), `one turret: the other turrets' stock guns still draw (${a.draw.toFixed(2)})`);
+  ok(a.share === 1 && b.share < 1 && near(b.share, per.wpn.pips / b.draw), `8 M5A overdraw the Perseus pool (${b.share.toFixed(3)})`);
+  const shots = (fit: typeof one) => onShip(per, d.guns, one, fit)[1].gun.burst!.shots!;
+  ok(shots(one) === Math.round(m5.cap!.shots * 2.7) && shots(full) < shots(one), `M5A on a Perseus: ${shots(one)} shots, ${shots(full)} with M5A in every slot`);
+  ok(onShip(per, d.guns, one)[0].gun === med && onShip(undefined, d.guns, one) === one, "ballistic guns and shipless lists are untouched");
+  // Constellation Mk V, the published check: 4 pips, draw 12.2, x9 capacitors, 75-shot gun = 221 shots
+  const g = { ...m5, power: 12.2, cap: { shots: 75, regen: 15, cool: 1 } }, mk5 = { ...per, guns: [], wpn: { pips: 4, ammoLoad: 9 } };
+  ok(onShip(mk5, [], [{ gun: g, count: 1 }])[0].gun.burst!.shots === 221, "Constellation Mk V: 221 shots at 4 pips");
 }

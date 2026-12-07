@@ -79,6 +79,10 @@ def guns(data: Path) -> tuple[list[dict], dict[str, str]]:
              "dmg": {k: round(v * scale, 3) for k, v in dmg.items()}, "rate": rate,
              "dps": w.get("dps"), "sustained": w.get("sustainedDps"),
              **({"burst": {"shots": b.get("shots"), "seconds": b.get("seconds"), "limit": b.get("limit")}} if b.get("shots") else {}),
+             # weapon power the gun draws from the ship's pool, and its own capacitor before the ship scales it
+             **({"power": w["power"]} if w.get("power") else {}),
+             **({"cap": {"shots": c["shots"], "regen": c["regenPerSecond"], "cool": c.get("regenCooldown") or 0}}
+                if (c := w.get("capacitor") or {}).get("shots") and c.get("regenPerSecond") else {}),
              "range": w.get("range"), "speed": w.get("speed"), **({"beam": True} if beam else {}),
              # scatterguns: dmg is the whole shot (alpha); each of its pellets is a hit of its own against deflection
              **({"pellets": mode["pellets"]} if (mode.get("pellets") or 1) > 1 else {}),
@@ -242,6 +246,9 @@ def ships(data: Path, gens: dict[str, dict], galias: dict[str, str], malias: dic
             "guns": [{"id": k, "count": n} for k, n in stock_guns.items()],
             "missiles": [{"id": k, "count": n} for k, n in stock_ms.items()],
         }
+        # weapon power pips, and the ship's engineering-buff multipliers on its guns' capacitors (game-ships; buff absent in older dumps)
+        if pips := (v.get("powerPools") or {}).get("WeaponGun"):
+            e["wpn"] = {"pips": pips, **{k: x for k, x in (v.get("weaponCapacitorBuff") or {}).items() if x != 1}}
         if stations:
             seats = lo.get("seats") or []
             e["stations"] = [{"port": x["port"], "control": x["control"], **seat_of(x.get("tag"), seats),
