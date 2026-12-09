@@ -84,7 +84,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
       </Tooltip>
 
       <SectionHeading className={group}>Shield model</SectionHeading>
-      <FieldRow label="Generators disabled" htmlFor="ttk-gensoff" help="Shield generators of the target that are shot out, switched off or not fitted. Each one takes its share of the shield pool and regen with it. How much of a hit the shield absorbs stays the same (not known if the game changes that too).">
+      <FieldRow label="Gens disabled" htmlFor="ttk-gensoff" help="Shield generators of the target that are shot out, switched off or not fitted. Each one takes its share of the shield pool and regen with it. How much of a hit the shield absorbs stays the same (not known if the game changes that too).">
         <Select id="ttk-gensoff" size="sm" value={String(s.shield.gens - gensOn(s, o))} disabled={!s.shield.gens}
           onValueChange={(v) => set({ gensOff: { ...st.gensOff, [s.name]: +v } })}
           options={Array.from({ length: s.shield.gens + 1 }, (_, n) => ({ value: String(n), label: !s.shield.gens ? "No generators" : n === 0 ? `None (all ${s.shield.gens} working)` : n === s.shield.gens ? `${n} of ${n} (no shield)` : `${n} of ${s.shield.gens}` }))} />
