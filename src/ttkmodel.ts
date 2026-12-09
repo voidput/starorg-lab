@@ -9,9 +9,9 @@
 // 2. Armour deflection: what reaches the hull at or under `deflection` (per hit, per type) does nothing. Hypothesis
 //    (threshold, not subtraction). The records carry an armorDeflection.healthCurve that would scale it with armour
 //    health, but it is empty on every armour: "fixed" is the data reading, "scale" / "gone" are what-ifs (Opts.deflect).
-//    Opts.path "viewer" follows the community SC Ships Performances Viewer instead (worked example: 683.1 physical,
-//    absorption 45 %, resistance 25 %, armour multiplier 0.70 -> shield 230.5, armour 197.2 = 683.1 x 0.55 x 0.75 x 0.70):
-//    shield resistance also cuts the bleed-through, and the pool takes the armour damage multiplier, not its own.
+//    Opts.bleedResist: shield resistance also cuts the bleed-through. Opts.poolBy: which multipliers the pool takes.
+//    Opts.hullOrder "graded" (page default): while the pool has health the hull takes the hit x the armour damage
+//    multiplier x (25 % + 75 % x the share of armour gone, this hit included). A community formula, not in the records.
 //    Opts.hullOrder "together": while the pool has health the hull ALSO takes the hit x the armour damage multiplier.
 // 3. Armour pool (`armor.hp`) takes the hit x the pool resistance (durability.resistances: physical 0.81,
 //    energy 1.21 on the Gladius) until it is empty. Hypothesis: the split between armour pool and hull is
@@ -94,25 +94,21 @@ export interface Opts {
   hull?: number;
   /** Quadrant shields: fight one face (pool and regen ÷ faces). */
   oneFace?: boolean;
-  /** Which end of absorption / resistance applies. */
-  absorb?: "max" | "scale";
+  /** Which end of absorption / resistance applies. "max": the top of both. "scale": both follow the shield's health.
+   *  "share": absorption follows the shield's health, resistance stays at its top. */
+  absorb?: "max" | "scale" | "share";
   /** Shield regen on. */
   regen?: boolean;
   /** Armour deflection as the armour pool wears down. "fixed": always the full value (the records author no health
    *  curve). "scale": x the pool's health fraction, so smaller rounds start to bite as it weakens. "gone": full until
    *  the pool is empty, then none. */
   deflect?: "fixed" | "scale" | "gone";
-  /** How a hit is split between shield and armour. "records" (when unset): shield resistance cuts only what the
-   *  shield absorbs, and the armour pool takes damage x its own health-pool resistances. "viewer": the reading of
-   *  the community SC Ships Performances Viewer: shield resistance also cuts what bleeds through a standing
-   *  shield, and the armour pool takes damage x the armour damage multiplier (the one the hull takes too). */
-  path?: "records" | "viewer";
-  /** The two halves of `path`, set one by one (each wins over `path`). bleedResist: shield resistance also cuts
+  /** bleedResist: shield resistance also cuts
    *  what bleeds through a standing shield. poolBy: the armour pool takes damage x its own health-pool resistances
    *  ("pool": 4.10 notes, "damage dealt to the armor itself also now runs through the health component's own
-   *  resistance") or x the armour damage multiplier ("mult"). */
+   *  resistance") or x the armour damage multiplier ("mult"), or x both ("both"). */
   bleedResist?: boolean;
-  poolBy?: "pool" | "mult";
+  poolBy?: "pool" | "mult" | "both";
   /** Hull behind an empty armour pool takes the full hit (4.10 notes: "Destroyed armor no longer mitigates
    *  damage"). Unset / false: it is still cut by the armour damage multiplier (the older reading). */
   hullBare?: boolean;
@@ -123,8 +119,9 @@ export interface Opts {
   gensOff?: number;
   /** While the armour pool has health: "together" = the hull takes the hit x the armour damage multiplier at the
    *  same time as the pool drains (4.10 notes: the reduction "only applies while armor health is above zero", 4.9 Hull
-   *  Hit marker); "pool" (unset) = the hull takes nothing until the pool is empty. */
-  hullOrder?: "together" | "pool";
+   *  Hit marker); "pool" (unset) = the hull takes nothing until the pool is empty; "graded" = like
+   *  "together", but only HULL_MIN of that at full armour, rising in step with the share of armour gone. */
+  hullOrder?: "together" | "pool" | "graded";
   /** Damage multiplier on every hit (e.g. 1.4: the 5.0 test builds' bonus against AI-flown ships). */
   dmgMult?: number;
 }
@@ -166,7 +163,15 @@ export function fresh(s: TtkShip, o: Opts = {}): State {
   return { shield: shieldMax(s, o), armor: s.armor.hp, hull: o.hull ?? 0, t: 0, lastHit: -Infinity, downAt: null };
 }
 
-function span(sp: [number, number] | undefined, frac: number, mode: "max" | "scale"): number {
+/** "graded" hull damage: the share that reaches the hull through full armour. */
+export const HULL_MIN = 0.25;
+/** What the armour pool takes of a hit that got through to it. */
+function poolMult(s: TtkShip, t: DmgType, o: Opts): number {
+  const by = o.poolBy ?? "pool", m = s.armor.mult[t] ?? 1, p = s.armor.pool[t] ?? 1;
+  return by === "both" ? m * p : by === "mult" ? m : p;
+}
+
+function span(sp: [number, number] | undefined, frac: number, mode: "max" | "scale" | "share"): number {
   if (!sp) return 0;
   return mode === "max" ? sp[1] : sp[0] + (sp[1] - sp[0]) * Math.max(0, Math.min(1, frac));
 }
@@ -200,10 +205,10 @@ export function hit(s: TtkShip, rules: ShieldRules, st: State, d0: Dmg, o: Opts 
     let pass = v;
     if (st.shield > 0) {
       const ab = span(rules.absorption[t], frac, mode);
-      const rs = span(rules.resistance[t], frac, mode);
+      const rs = span(rules.resistance[t], frac, mode === "share" ? "max" : mode);
       const absorbed = v * ab;
       const take = absorbed * (1 - rs);
-      pass = (v - absorbed) * ((o.bleedResist ?? o.path === "viewer") ? 1 - rs : 1);
+      pass = (v - absorbed) * (o.bleedResist ? 1 - rs : 1);
       if (take >= st.shield && take > 0) {
         // the pool runs out part way: the unspent share of the absorbed part carries on
         const used = st.shield / take;
@@ -214,8 +219,8 @@ export function hit(s: TtkShip, rules: ShieldRules, st: State, d0: Dmg, o: Opts 
       } else {
         st.shield -= take;
         out.shield += take;
-        // "scale": absorption shrinks with the pool, so it would never quite reach zero; under 0.1 % it is down
-        if (mode === "scale" && st.shield < max * 1e-3) { st.shield = 0; st.downAt = st.t; }
+        // "scale" / "share": absorption shrinks with the pool, so it would never quite reach zero; under 0.1 % it is down
+        if (mode !== "max" && st.shield < max * 1e-3) { st.shield = 0; st.downAt = st.t; }
       }
     }
     if (pass <= 0 || !HEALTH_TYPES.has(t)) continue;
@@ -223,24 +228,27 @@ export function hit(s: TtkShip, rules: ShieldRules, st: State, d0: Dmg, o: Opts 
     const dv = deflectionAt(s, t, st.armor, o);
     if (dv > 0 && pass <= dv) { out.deflected += pass; continue; }
     if (past) past[t] = (past[t] ?? 0) + pass;
-    if (st.armor > 0 && o.hullOrder === "together") {
+    if (st.armor > 0 && (o.hullOrder === "together" || o.hullOrder === "graded")) {
       // armour and hull drain together: the pool takes the hit x its multiplier, and the hull the hit x the armour
       // damage multiplier, until the pool is empty
-      const pr = ((o.poolBy ?? (o.path === "viewer" ? "mult" : "pool")) === "mult" ? s.armor.mult[t] : s.armor.pool[t]) ?? 1;
+      const pr = poolMult(s, t, o);
       const want = pass * pr, take = Math.min(st.armor, want);
       // the pool runs out part way: only that share of the hit is cut by the armour multiplier, the rest meets bare hull
       const used = want > 0 ? take / want : 1, am = s.armor.mult[t] ?? 1;
       st.armor -= take;
       out.armor += take;
       if (st.hull > 0) {
-        const h = Math.min(st.hull, pass * (used * am + (1 - used) * (o.hullBare ? 1 : am)));
+        const bare = o.hullBare ? 1 : am;
+        // "graded": the share through standing armour grows with the armour gone, this hit included
+        const thru = o.hullOrder === "graded" ? HULL_MIN + (1 - HULL_MIN) * (1 - st.armor / s.armor.hp) : 1;
+        const h = Math.min(st.hull, pass * (used * am * thru + (1 - used) * bare));
         st.hull -= h;
         out.hull += h;
       }
       continue;
     }
     if (st.armor > 0) {
-      const pr = ((o.poolBy ?? (o.path === "viewer" ? "mult" : "pool")) === "mult" ? s.armor.mult[t] : s.armor.pool[t]) ?? 1;
+      const pr = poolMult(s, t, o);
       const take = pass * pr;
       if (take >= st.armor && pr > 0) {
         out.armor += st.armor;
@@ -511,8 +519,10 @@ export function partTtk(s: TtkShip, rules: ShieldRules, volleys: Volley[], p: Tt
     for (let c = 0; c < v.count; c++) {
       hits++;
       for (let q = 0; q < pn; q++) {
-        const past: Dmg = {};
+        const past: Dmg = {}, armoured = st.armor > 0;
         hit(s, rules, st, pd, o, past);
+        // "graded": armour that still stands cuts what reaches the components by its damage multiplier too
+        if (armoured && o.hullOrder === "graded" && o.pen !== "ignore") for (const ty of PART_TYPES) if (past[ty]) past[ty]! *= s.armor.mult[ty] ?? 1;
         // armour health after this hit: the round that strips armour is the first to start getting through
         const f = penFactor(s, st.armor, o);
         if (reaches(v.gun, o.depth, f)) hp -= partDamage(s, p, past) * f;

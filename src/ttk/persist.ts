@@ -5,10 +5,10 @@ import { cleanGensOff, cleanGunAcc, MAXB, normalize, shipIn, shipNameIn, stockRo
 
 export const SKEY = "mcsim:ttk:v2";
 /** Bumped when the damage-model defaults change, so an older saved choice does not hide the new default. */
-export const SETTINGS_REV = 3;
+export const SETTINGS_REV = 4;
 export interface Saved {
   rev?: number; bleed?: string; pool?: string; hullBare?: string; hullOrder?: string; aiTarget?: boolean; regen2?: boolean;
-  channel?: string; ship?: string; hull?: Record<string, number>; oneFace?: boolean; absorb?: string; deflect?: string; path?: string; regen?: boolean; fire?: string; acc?: string; gunAcc?: Record<string, number>; gensOff?: Record<string, number>; mSize?: string; mName?: string; builds?: Build[];
+  channel?: string; ship?: string; hull?: Record<string, number>; oneFace?: boolean; absorb?: string; deflect?: string; regen?: boolean; fire?: string; acc?: string; gunAcc?: Record<string, number>; gensOff?: Record<string, number>; mSize?: string; mName?: string; builds?: Build[];
   gSize?: string; gName?: string; gN?: string; gKill?: boolean; gGet?: boolean; pDepth?: string; pPen?: string; gBase?: string; sSize?: string; sName?: string; sArmed?: boolean;
   sort?: Record<string, { k: string; dir: 1 | -1 }>;
 }
@@ -86,16 +86,16 @@ export function initialState(DS: DataSets): { st: St; shared: boolean } {
     const s = shipIn(D, ship) ?? D.ships[0];
     st.builds = [{ ch: channel, stock: s.name, rows: stockRows(D, s), salvo: 0 }];
   }
-  if (typeof saved.oneFace === "boolean") st.oneFace = saved.oneFace;
-  if (saved.absorb === "max" || saved.absorb === "scale") st.absorb = saved.absorb;
-  // damage-model choices saved before the defaults moved to the patch-note readings are not carried over
+  // damage-model choices saved before the defaults last changed are not carried over
   if (saved.rev === SETTINGS_REV) {
+    if (typeof saved.oneFace === "boolean") st.oneFace = saved.oneFace;
+    if (saved.absorb === "share" || saved.absorb === "max" || saved.absorb === "scale") st.absorb = saved.absorb;
     if (saved.deflect === "fixed" || saved.deflect === "scale" || saved.deflect === "gone") st.deflect = saved.deflect;
     if (saved.bleed === "on" || saved.bleed === "off") st.bleed = saved.bleed;
-    if (saved.pool === "pool" || saved.pool === "mult") st.pool = saved.pool;
+    if (saved.pool === "both" || saved.pool === "pool" || saved.pool === "mult") st.pool = saved.pool;
     if (saved.hullBare === "on" || saved.hullBare === "off") st.hullBare = saved.hullBare;
     if (typeof saved.regen2 === "boolean") st.regen2 = saved.regen2;
-    if (saved.hullOrder === "together" || saved.hullOrder === "pool") st.hullOrder = saved.hullOrder;
+    if (saved.hullOrder === "graded" || saved.hullOrder === "together" || saved.hullOrder === "pool") st.hullOrder = saved.hullOrder;
   }
   if (typeof saved.aiTarget === "boolean") st.aiTarget = saved.aiTarget;
   if (typeof saved.regen === "boolean") st.regen = saved.regen;

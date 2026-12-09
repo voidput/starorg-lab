@@ -21,12 +21,12 @@ export interface Row {
 export interface Build { ch: string; stock: string; rows: Row[]; salvo: number; n?: number; gunners?: number; pilot?: boolean }
 
 export type Fire = "burst" | "cycle" | "sustained";
-export type Absorb = "max" | "scale";
+export type Absorb = "share" | "max" | "scale";
 export type Deflect = "fixed" | "scale" | "gone";
 export type Bleed = "off" | "on";
-export type PoolBy = "pool" | "mult";
+export type PoolBy = "both" | "pool" | "mult";
 export type HullBare = "on" | "off";
-export type HullOrder = "together" | "pool";
+export type HullOrder = "graded" | "together" | "pool";
 export type PartPen = "armor" | "ignore";
 export interface TabSort { k: string; dir: 1 | -1 }
 
@@ -45,7 +45,7 @@ export interface St {
 }
 
 export const ST_DEFAULT: Omit<St, "channel" | "ship" | "builds"> = {
-  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100", gunAcc: {}, gensOff: {},
+  hull: {}, oneFace: true, absorb: "share", deflect: "scale", bleed: "on", pool: "both", hullBare: "on", hullOrder: "graded", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100", gunAcc: {}, gensOff: {},
   mSize: "", mName: "", gSize: "", gName: "", gN: "1", gKill: false, gGet: true, pDepth: "0", pPen: "armor", gBase: "auto",
   sSize: "", sName: "", sArmed: true,
   sort: { guns: { k: "goal", dir: 1 }, ships: { k: "off", dir: 1 } },
@@ -62,13 +62,13 @@ export const BUILD_COLORS = BUILD_HEX;
 export const TAB_MAX = 300;
 
 export const FIRE_LABEL: Record<Fire, string> = { burst: "Burst (listed DPS, never stops)", cycle: "Cycle (burst, then recover)", sustained: "Sustained (even average)" };
-export const ABSORB_LABEL: Record<Absorb, string> = { max: "Max (full strength)", scale: "Scale with shield health" };
+export const ABSORB_LABEL: Record<Absorb, string> = { share: "Absorb falls with shield health", max: "Max (full strength)", scale: "Absorb + resist fall with health" };
 // key order = the order the options are listed in (the default first)
 export const DEFLECT_LABEL: Record<Deflect, string> = { scale: "Weakens with armour health (4.7)", gone: "Gone only when armour is empty", fixed: "Always on (even with no armour left)" };
-export const BLEED_LABEL: Record<Bleed, string> = { off: "not cut by shield resistance", on: "cut by shield resistance too" };
-export const POOL_LABEL: Record<PoolBy, string> = { pool: "× its own resistances (4.10)", mult: "× the armour damage multiplier" };
+export const BLEED_LABEL: Record<Bleed, string> = { on: "cut by shield resistance too", off: "not cut by shield resistance" };
+export const POOL_LABEL: Record<PoolBy, string> = { both: "× resistances × multiplier", pool: "× its own resistances (4.10)", mult: "× the armour damage multiplier" };
 export const HULLBARE_LABEL: Record<HullBare, string> = { on: "full damage (4.10)", off: "still × armour multiplier" };
-export const HULLORDER_LABEL: Record<HullOrder, string> = { together: "× armour multiplier (4.10)", pool: "nothing until armour is gone" };
+export const HULLORDER_LABEL: Record<HullOrder, string> = { graded: "25 % up to 100 % as armour goes", together: "× armour multiplier (4.10)", pool: "nothing until armour is gone" };
 /** 5.0 test builds: +40 % damage against AI-flown ships (Tech Preview 3 notes, as reported) */
 export const AI_BONUS = 1.4;
 export const PEN_LABEL: Record<PartPen, string> = { armor: "grows as armour is lost (4.5 notes)", ignore: "ignores armour" };

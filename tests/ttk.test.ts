@@ -165,15 +165,15 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
     ok(small.shield > 0 && small.bounces && small.armor === 0 && small.hull === 0 && small.armorUp === 0, `${file}: 50 energy on an Idris-P: shield only, bounces off the armour`);
   }
 
-  // damage path "viewer": the SC Ships Performances Viewer's worked example. 683.1 physical, absorption 45 %, shield
+  // resistance on the bleed-through + pool by multiplier, a worked example: 683.1 physical, absorption 45 %, shield
   // resistance 25 %, armour multiplier 0.70 (pool resistance 0.68 is NOT what its 197.2 uses), deflection 32
   {
     const ex: typeof g = { ...g, shield: { ...g.shield, hp: 29920, faces: 1 }, armor: { hp: 12150, deflection: { physical: 32, energy: 39 }, mult: { physical: 0.7, energy: 0.5 }, pool: { physical: 0.68, energy: 1.28 } } };
     const VR = { absorption: { physical: [0.45, 0.45] as [number, number], energy: [1, 1] as [number, number] }, resistance: { physical: [0.25, 0.25] as [number, number], energy: [0, 0] as [number, number] } };
-    const v = hitChain(ex, VR, { physical: 683.1 }, { path: "viewer" }), rec = hitChain(ex, VR, { physical: 683.1 }, { path: "records" });
+    const v = hitChain(ex, VR, { physical: 683.1 }, { bleedResist: true, poolBy: "mult" }), rec = hitChain(ex, VR, { physical: 683.1 }, {});
     ok(Math.abs(v.shield - 230.5) < 0.06 && Math.abs(v.armorUp - 197.2) < 0.06 && v.hullUp > 0 && Math.abs(rec.shield - 230.5) < 0.06 && near(rec.armorUp, 683.1 * 0.55 * 0.68),
-      `${file}: viewer path reproduces 683.1 -> shield ${v.shield.toFixed(1)}, armour ${v.armorUp.toFixed(1)} (records path: ${rec.armorUp.toFixed(1)})`);
-    const stv = fresh(ex, { hull: 1000 }); const hv = hit(ex, VR, stv, { physical: 683.1 }, { hull: 1000, path: "viewer" });
+      `${file}: bleedResist + mult reproduces 683.1 -> shield ${v.shield.toFixed(1)}, armour ${v.armorUp.toFixed(1)} (defaults: ${rec.armorUp.toFixed(1)})`);
+    const stv = fresh(ex, { hull: 1000 }); const hv = hit(ex, VR, stv, { physical: 683.1 }, { hull: 1000, bleedResist: true, poolBy: "mult" });
     ok(hv.hull === 0 && stv.hull === 1000, `${file}: hull takes nothing while the armour pool has health`);
   }
 
@@ -297,4 +297,25 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
   const r1 = four.shield.regen / 4, at = (gensOff: number, regen2: boolean) => shieldRegen(four, { gensOff, regen2 }) / r1;
   ok(near(at(0, true), 2) && near(at(1, true), 2) && near(at(2, true), 2) && near(at(3, true), 1) && near(at(4, true), 0) && near(at(1, false), 3), "regen counts working generators, at most 2");
   ok(shieldMax(none, { gensOff: 1 }) === 0 && shieldRegen(none, { gensOff: 1 }) === none.shield.regen, "ships with no generators are untouched");
+}
+// page defaults ("graded" hull, pool x both multipliers, absorption following shield health, one face): reference hits and kills
+{
+  const N = { oneFace: true, absorb: "share", deflect: "scale", bleedResist: true, poolBy: "both", hullBare: true, hullOrder: "graded" } as const;
+  const load = (f: string): TtkData => JSON.parse(readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"));
+  const live = load("ttk.json"), ptu = load("ttk-ptu.json");
+  const one = (d: TtkData, shield: boolean, armour: number) => {
+    const s = d.ships.find((x) => x.id === "RSI_Perseus")!, g = d.guns.find((x) => x.name === "RSI Medusa Cannon")!, st = fresh(s, { ...N, hull: s.hull });
+    if (!shield) st.shield = 0;
+    st.armor = armour * s.armor.hp;
+    return hit(s, d.shieldRules, st, g.dmg, { ...N, hull: s.hull });
+  };
+  const is = (r: { armor: number; hull: number }, a: number, h: number) => Math.abs(r.armor - a) < 0.1 && Math.abs(r.hull - h) < 0.1;
+  ok(is(one(live, true, 1), 1263, 420.2) && is(one(live, false, 1), 3061.8, 1123.3) && is(one(live, false, 0.49), 3061.8, 2569.2) && is(one(live, false, 0.03), 1460.2, 4627.4) && is(one(live, false, 0), 0, 5400) && is(one(ptu, true, 1), 661.3, 204.8),
+    "graded: one Medusa hit on a Perseus, from full shield and armour to bare hull");
+  const kill = (d: TtkData, gun: string, gensOff = 0) => {
+    const s = d.ships.find((x) => x.id === "RSI_Perseus")!;
+    return gunTtk(s, d.shieldRules, [{ gun: d.guns.find((x) => x.name === gun)!, count: 1 }], { ...N, hull: s.hull, gensOff, fire: "burst", regen: false, maxTime: 5000 }).shots.hull!;
+  };
+  const got = [kill(live, "RSI Medusa Cannon"), kill(live, "RSI Medusa Cannon", 1), kill(live, "RSI Medusa Cannon", 2), kill(live, "M6A Cannon"), kill(live, "M7A Cannon"), kill(ptu, "RSI Medusa Cannon")], want = [46, 42, 26, 325, 217, 72];
+  ok(got.every((x, i) => Math.abs(x - want[i]) <= 1), `graded: hits to kill a Perseus ${got.join(" / ")} (reference ${want.join(" / ")}, within 1)`);
 }

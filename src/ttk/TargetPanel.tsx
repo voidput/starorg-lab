@@ -93,7 +93,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
         label={<>One face only <span className="text-muted">{faces ? `(quadrant: ${k(s.shield.hp / s.shield.faces)} per face)` : "(bubble shield)"}</span></>}
         checked={st.oneFace} disabled={!faces} onCheckedChange={(v) => set({ oneFace: v })}
       />
-      <Note>Quadrant shields: hit a single face (pool and regen ÷ 4). Off = the whole pool, as if it all moved to the face you hit.</Note>
+      <Note>Quadrant shields: hit a single face (pool and regen ÷ 4). Off = the whole pool, as if it all moved to the face you hit. Default: on.</Note>
       <FieldRow label="Absorb" htmlFor="ttk-absorb" help="The records give each absorption / resistance as a min-max range; which end applies is not in them." className="mt-2">
         <Select id="ttk-absorb" size="sm" value={st.absorb} onValueChange={(v) => set({ absorb: v as Absorb })}
           options={(Object.keys(ABSORB_LABEL) as Absorb[]).map((v) => ({ value: v, label: ABSORB_LABEL[v] }))} />
