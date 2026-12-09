@@ -28,7 +28,7 @@ export const MissilesTable = memo(function MissilesTable({ DS, chans, st: ui, ts
   const goal: keyof Stage = wantHull ? "hull" : "armor";
   const label = (ch: string) => chLabel(chans, ch);
   const tag = (b: Build) => `${b.stock} · ${label(b.ch)}`;
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, mSize, q, st.builds]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.gensOff, mSize, q, st.builds]);
   const body = useMemo(() => {
     const o = opts(DS, st);
     const stock = new Set(st.builds.flatMap((b) => (shipIn(DS[b.ch], b.stock)?.missiles ?? []).map((m) => m.id)));

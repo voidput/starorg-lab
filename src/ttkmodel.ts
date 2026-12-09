@@ -118,6 +118,9 @@ export interface Opts {
   hullBare?: boolean;
   /** At most two shield generators regen at once (4.5 notes): a ship with more gets 2 / n of its summed regen. */
   regen2?: boolean;
+  /** Shield generators out of action: each takes its share of the pool and of the regen with it (the generators on a
+   *  ship are the same model). Assumed: absorption and resistance stay as they are. */
+  gensOff?: number;
   /** While the armour pool has health: "together" = the hull takes the hit x the armour damage multiplier at the
    *  same time as the pool drains (4.10 notes: the reduction "only applies while armor health is above zero", 4.9 Hull
    *  Hit marker); "pool" (unset) = the hull takes nothing until the pool is empty. */
@@ -149,11 +152,15 @@ export const pelletDmg = (g: Pick<TtkGun, "dmg" | "pellets">): Dmg => {
 };
 export const mainType = (d: Dmg): DmgType => TYPES.reduce((b, t) => ((d[t] ?? 0) > (d[b] ?? 0) ? t : b), "physical" as DmgType);
 
-export const shieldMax = (s: TtkShip, o: Opts = {}) => (o.oneFace && s.shield.faces > 1 ? s.shield.hp / s.shield.faces : s.shield.hp);
+/** Shield generators still working. */
+export const gensOn = (s: TtkShip, o: Opts = {}) => Math.max(0, s.shield.gens - Math.max(0, o.gensOff ?? 0));
+export const shieldMax = (s: TtkShip, o: Opts = {}) =>
+  (o.oneFace && s.shield.faces > 1 ? s.shield.hp / s.shield.faces : s.shield.hp) * (o.gensOff && s.shield.gens ? gensOn(s, o) / s.shield.gens : 1);
 /** Shield regen per second. `shield.regen` is every generator's regen added up; with regen2 only two of them count
- *  (the generators on a ship are the same model, so 2 / n of the sum). */
+ *  (the generators on a ship are the same model, so 2 / n of the sum). Generators out of action (gensOff) add nothing. */
 export const shieldRegen = (s: TtkShip, o: Opts = {}) =>
-  (o.oneFace && s.shield.faces > 1 ? s.shield.regen / s.shield.faces : s.shield.regen) * (o.regen2 && s.shield.gens > 2 ? 2 / s.shield.gens : 1);
+  (o.oneFace && s.shield.faces > 1 ? s.shield.regen / s.shield.faces : s.shield.regen)
+  * (s.shield.gens ? Math.min(gensOn(s, o), o.regen2 ? 2 : Infinity) / s.shield.gens : 1);
 
 export function fresh(s: TtkShip, o: Opts = {}): State {
   return { shield: shieldMax(s, o), armor: s.armor.hp, hull: o.hull ?? 0, t: 0, lastHit: -Infinity, downAt: null };

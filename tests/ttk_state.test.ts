@@ -1,5 +1,5 @@
 // TTK state helpers: id-based ship resolution, build-base re-indexing, verdict time, link channel. Run: node --no-warnings tests/ttk_state.test.ts
-import { accText, cleanGunAcc, gBaseAfter, setBuildChannel, shipNameIn, ST_DEFAULT, type DataSets, type St } from "../src/ttk/state.ts";
+import { accText, cleanGensOff, cleanGunAcc, gensText, gBaseAfter, setBuildChannel, shipNameIn, ST_DEFAULT, type DataSets, type St } from "../src/ttk/state.ts";
 import { rankTime, totalOf } from "../src/ttk/calc.ts";
 import { applyBuildAct } from "../src/ttk/actions.ts";
 import type { GunResult } from "../src/ttkmodel.ts";
@@ -33,3 +33,8 @@ ok(rankTime(null, true) === null && rankTime(r, true) === null, "no result / hul
 }
 ok(JSON.stringify(cleanGunAcc({ a: 82.4, b: 0, c: 300, d: "9", e: null })) === '{"a":82}' && JSON.stringify(cleanGunAcc("x")) === "{}", "saved per-gun accuracy is cleaned");
 ok(accText({ acc: "90", gunAcc: {} }) === "90% accuracy" && accText({ acc: "90", gunAcc: { a: 50 } }) === "90% accuracy (1 gun set apart)", "accuracy caption");
+ok(JSON.stringify(cleanGensOff({ a: 1, b: 0, c: 1.5, d: "1", e: null })) === '{"a":1}' && JSON.stringify(cleanGensOff(null)) === "{}", "saved generators disabled are cleaned");
+{
+  const s = { shield: { gens: 2 } } as never;
+  ok(gensText(s, {}) === "" && gensText(s, { gensOff: 1 }) === " (1 of 2 generators disabled)" && gensText(s, { gensOff: 9 }) === " (2 of 2 generators disabled)", "generators caption");
+}

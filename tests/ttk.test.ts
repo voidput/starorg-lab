@@ -1,6 +1,6 @@
 // Time-to-kill model checks. Run: node --no-warnings tests/ttk.test.ts
 import { readFileSync } from "node:fs";
-import { fresh, hit, advance, deflectionAt, hitChain, cycleOf, gunTtk, partTtk, partDamage, penFactor, reaches, attainable, missileTtk, shieldMax, launchLimits, impactTime, carries, onShip, weaponPower, DEFAULT_CONTROLLER, type TtkData } from "../src/ttkmodel.ts";
+import { fresh, hit, advance, deflectionAt, hitChain, cycleOf, gunTtk, partTtk, partDamage, penFactor, reaches, attainable, missileTtk, shieldMax, shieldRegen, launchLimits, impactTime, carries, onShip, weaponPower, DEFAULT_CONTROLLER, type TtkData } from "../src/ttkmodel.ts";
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
 const exoOf = (d: TtkData) => d.guns.find((x) => x.name === "Exodus-10 Laser Beam")!;
 const sum1 = (x: { dmg: Record<string, number | undefined> }) => Object.values(x.dmg).reduce((a: number, v) => a + (v ?? 0), 0);
@@ -287,4 +287,14 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
   // Constellation Mk V, the published check: 4 pips, draw 12.2, x9 capacitors, 75-shot gun = 221 shots
   const g = { ...m5, power: 12.2, cap: { shots: 75, regen: 15, cool: 1 } }, mk5 = { ...per, guns: [], wpn: { pips: 4, ammoLoad: 9 } };
   ok(onShip(mk5, [], [{ gun: g, count: 1 }])[0].gun.burst!.shots === 221, "Constellation Mk V: 221 shots at 4 pips");
+}
+// generators disabled: each takes its share of pool and regen; the 2-generator regen cap counts working ones
+{
+  const d: TtkData = JSON.parse(readFileSync(new URL("../public/ttk.json", import.meta.url), "utf8"));
+  const per = d.ships.find((s) => s.id === "RSI_Perseus")!, four = d.ships.find((s) => s.shield.gens === 4)!, none = d.ships.find((s) => !s.shield.gens)!;
+  const q = per.shield.hp / per.shield.gens;
+  ok(shieldMax(per, { gensOff: 1 }) === q && shieldMax(per, { gensOff: 2 }) === 0 && shieldMax(per, { gensOff: 9 }) === 0 && shieldMax(per, { gensOff: 1, oneFace: true }) === q / per.shield.faces, `Perseus with 1 generator: ${q} shield`);
+  const r1 = four.shield.regen / 4, at = (gensOff: number, regen2: boolean) => shieldRegen(four, { gensOff, regen2 }) / r1;
+  ok(near(at(0, true), 2) && near(at(1, true), 2) && near(at(2, true), 2) && near(at(3, true), 1) && near(at(4, true), 0) && near(at(1, false), 3), "regen counts working generators, at most 2");
+  ok(shieldMax(none, { gensOff: 1 }) === 0 && shieldRegen(none, { gensOff: 1 }) === none.shield.regen, "ships with no generators are untouched");
 }

@@ -25,7 +25,7 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
   const wantHull = hullHp(DS, st) > 0, goal: keyof Stage = wantHull ? "hull" : "armor";
   const q = st.sName.trim().toLowerCase();
   const a = st.builds[0];
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, st.gunAcc, sSize, q, st.sArmed, a]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.gensOff, st.fire, st.acc, st.gunAcc, sSize, q, st.sArmed, a]);
   const rows = useMemo(() => {
     const o: GunOpts = { ...gunOpts(DS, st), maxTime: TAB_MAX };
     const aVs = a ? volleys(DS, a) : [];
@@ -38,7 +38,7 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
         // Build A fights in its own game version: this ship as it is there, with that version's AI bonus
         const ad = DS[a?.ch ?? st.channel] ?? d, sa = shipIn(ad, s.name);
         const hp = hullOf(st, ad, s.name);
-        const def = aVs.length && sa ? gunTtk(sa, ad.shieldRules, aVs, { ...o, hull: hp, dmgMult: aiMult(st, a?.ch ?? st.channel) }) : null;
+        const def = aVs.length && sa ? gunTtk(sa, ad.shieldRules, aVs, { ...o, hull: hp, gensOff: st.gensOff[s.name] ?? 0, dmgMult: aiMult(st, a?.ch ?? st.channel) }) : null;
         const offT = off?.time[goal] ?? null, defT = def?.time[hp > 0 ? "hull" : "armor"] ?? null;
         return {
           s, vs, off, def, offT, defT,

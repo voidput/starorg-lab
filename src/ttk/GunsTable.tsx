@@ -78,7 +78,7 @@ export const GunsTable = memo(function GunsTable({ DS, chans, st: ui, tst: st, s
   const o: GunOpts = { ...gunOpts(DS, st), maxTime: TAB_MAX };
   const q = st.gName.trim().toLowerCase();
   // o and bvs are rebuilt from st on every render: key the simulations on the inputs they read (a sort click reruns none)
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull[st.ship], st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, st.gunAcc, gSize, q, st.gGet, st.gKill, n, gBase, st.builds]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull[st.ship], st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.gensOff[st.ship], st.fire, st.acc, st.gunAcc, gSize, q, st.gGet, st.gKill, n, gBase, st.builds]);
   const rows = useMemo(() => {
     const mine = new Set(st.builds.flatMap((b) => b.rows.filter((r) => r.count > 0).map((r) => r.gun)));
     return d.guns

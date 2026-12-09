@@ -18,7 +18,7 @@ const td = (x?: string) => cn(TABLE_CLS.td, x);
 export const ComponentsTable = memo(function ComponentsTable({ DS, chans, st: ui, tst: st, set }: { DS: DataSets; chans: Channel[]; st: St; tst: St; set: (p: Partial<St>) => void }) {
   const depth = Math.max(0, +st.pDepth || 0);
   const tgt = target(DS, st);
-  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.fire, st.acc, st.gunAcc, depth, st.pPen, st.builds]);
+  const simKey = JSON.stringify([st.channel, st.ship, st.hull, st.oneFace, st.absorb, st.regen, st.deflect, st.bleed, st.pool, st.hullBare, st.hullOrder, st.aiTarget, st.regen2, st.gensOff, st.fire, st.acc, st.gunAcc, depth, st.pPen, st.builds]);
   const { per, rows } = useMemo(() => {
     const o = { ...gunOpts(DS, st), maxTime: TAB_MAX, depth, pen: st.pPen };
     const per = st.builds.map((b) => {

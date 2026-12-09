@@ -2,7 +2,7 @@
 // Builds store ship / gun names, not record ids, so one survives a game-version switch.
 // All maths is in ../ttkmodel.ts; these helpers only pick inputs for it.
 import {
-  attainable, dmgTotal, onShip, type GunOpts, type Opts, type TtkData, type TtkGun, type TtkShip, type Volley,
+  attainable, dmgTotal, gensOn, onShip, type GunOpts, type Opts, type TtkData, type TtkGun, type TtkShip, type Volley,
 } from "../ttkmodel.ts";
 import type { Channel } from "../shared/channels.ts";
 
@@ -36,6 +36,8 @@ export interface St {
   oneFace: boolean; absorb: Absorb; deflect: Deflect; bleed: Bleed; pool: PoolBy; hullBare: HullBare; hullOrder: HullOrder; aiTarget: boolean; regen2: boolean; regen: boolean; fire: Fire; acc: string;
   /** accuracy of single guns in %, by gun name; the rest follow `acc` */
   gunAcc: Record<string, number>;
+  /** shield generators out of action, by ship name (like `hull`) */
+  gensOff: Record<string, number>;
   mSize: string; mName: string;
   gSize: string; gName: string; gN: string; gKill: boolean; gGet: boolean; pDepth: string; pPen: PartPen; gBase: string;
   sSize: string; sName: string; sArmed: boolean;
@@ -43,7 +45,7 @@ export interface St {
 }
 
 export const ST_DEFAULT: Omit<St, "channel" | "ship" | "builds"> = {
-  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100", gunAcc: {},
+  hull: {}, oneFace: false, absorb: "max", deflect: "scale", bleed: "off", pool: "pool", hullBare: "on", hullOrder: "together", aiTarget: false, regen2: true, regen: true, fire: "cycle", acc: "100", gunAcc: {}, gensOff: {},
   mSize: "", mName: "", gSize: "", gName: "", gN: "1", gKill: false, gGet: true, pDepth: "0", pPen: "armor", gBase: "auto",
   sSize: "", sName: "", sArmed: true,
   sort: { guns: { k: "goal", dir: 1 }, ships: { k: "off", dir: 1 } },
@@ -106,7 +108,7 @@ export function opts(DS: DataSets, st: St): Opts {
   return {
     hull: hullHp(DS, st), oneFace: st.oneFace, absorb: st.absorb, regen: st.regen, deflect: st.deflect,
     bleedResist: st.bleed === "on", poolBy: st.pool, hullBare: st.hullBare === "on", regen2: st.regen2, hullOrder: st.hullOrder,
-    dmgMult: aiMult(st, st.channel),
+    dmgMult: aiMult(st, st.channel), gensOff: st.gensOff[st.ship] ?? 0,
   };
 }
 export function gunOpts(DS: DataSets, st: St): GunOpts {
@@ -116,6 +118,16 @@ export function gunOpts(DS: DataSets, st: St): GunOpts {
 export function cleanGunAcc(v: unknown): Record<string, number> {
   if (!v || typeof v !== "object") return {};
   return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "number" && x >= 1 && x <= 100).map(([n, x]) => [n, Math.round(x as number)]));
+}
+/** Saved generators out of action, cleaned: whole numbers above 0. */
+export function cleanGensOff(v: unknown): Record<string, number> {
+  if (!v || typeof v !== "object") return {};
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => Number.isInteger(x) && x > 0 && x < 100));
+}
+/** " (1 of 2 generators disabled)", or nothing when all of them work. */
+export function gensText(s: TtkShip, o: Opts): string {
+  const off = s.shield.gens - gensOn(s, o);
+  return off ? ` (${off} of ${s.shield.gens} generator${s.shield.gens > 1 ? "s" : ""} disabled)` : "";
 }
 /** "85% accuracy", plus how many guns of the list have their own. */
 export function accText(st: Pick<St, "acc" | "gunAcc">): string {

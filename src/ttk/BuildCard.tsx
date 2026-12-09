@@ -24,7 +24,7 @@ import type { BuildAct } from "./actions.ts";
 import { IntField, Ink, Tile, uniq } from "./bits.tsx";
 import { salvoFor, totalOf } from "./calc.ts";
 import {
-  BUILD_COLORS, chLabel, gkey, groupsOf, gunnersOf, headsOf, headsText, MAXB, missingGuns, multOf, NAMES, optionsFor, rowOn,
+  BUILD_COLORS, chLabel, gensText, gkey, groupsOf, gunnersOf, headsOf, headsText, MAXB, missingGuns, multOf, NAMES, optionsFor, rowOn,
   fittedGuns, seatsOf, shipIn, shipsOf, volleys, type Build, type DataSets, type Row,
 } from "./state.ts";
 
@@ -337,7 +337,7 @@ export const BuildCard = memo(function BuildCard({ DS, chans, b, i, count, chann
       </div>
       {r && s && (
         <p className="mt-2 mb-0 text-xs text-muted [&_b]:font-normal [&_b]:text-fg">
-          vs <b>{s.name}</b> as it is on <b>{chLabel(chans, b.ch)}</b> {d.build}: shield {k(shieldMax(s, o))} · armour {k(s.armor.hp)} · hull {hull ? k(hull) : "—"}
+          vs <b>{s.name}</b> as it is on <b>{chLabel(chans, b.ch)}</b> {d.build}: shield {k(shieldMax(s, o))}{gensText(s, o)} · armour {k(s.armor.hp)} · hull {hull ? k(hull) : "—"}
           {b.ch !== channel && <> <Tooltip content={`This build and its target use ${chLabel(chans, b.ch)} data while the page (target panel and tables) is on ${chLabel(chans, channel)}. That is how you compare patches; pick a game version in the header to put everything on one.`}>
             <span tabIndex={0} className="cursor-help text-warning-ink">≠ page {chLabel(chans, channel)}</span>
           </Tooltip></>}

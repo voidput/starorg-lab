@@ -73,6 +73,7 @@ export function App() {
     const from = d.channel, was = d.ship;
     // the target keeps its identity across a rename (by id), else the first ship
     d.ship = shipNameIn(ds, from, was, ch) ?? ds[ch].ships[0].name;
+    if (d.ship !== was && d.gensOff[was] != null && d.gensOff[d.ship] == null) d.gensOff[d.ship] = d.gensOff[was];
     if (d.ship !== was && d.hull[was] != null && d.hull[d.ship] == null) d.hull[d.ship] = d.hull[was];
     d.channel = ch;
     for (const x of d.builds) setBuildChannel(ds, d, x, ch);

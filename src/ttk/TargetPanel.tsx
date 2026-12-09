@@ -2,7 +2,7 @@
 // unmounts while the phone sheet is closed).
 import { RotateCcw } from "lucide-react";
 import { memo } from "react";
-import { shieldMax, shieldRegen, type TtkData } from "../ttkmodel.ts";
+import { gensOn, shieldMax, shieldRegen, type TtkData } from "../ttkmodel.ts";
 import { k, pct } from "../shared/format.ts";
 import type { Channel } from "../shared/channels.ts";
 import { Button } from "../ui/Button.tsx";
@@ -16,7 +16,7 @@ import { Select } from "../ui/Select.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { Ink } from "./bits.tsx";
 import {
-  ABSORB_LABEL, BLEED_LABEL, chLabel, DEFLECT_LABEL, HULLBARE_LABEL, HULLORDER_LABEL, opts, optionsFor, POOL_LABEL, shipIn, target,
+  ABSORB_LABEL, BLEED_LABEL, chLabel, DEFLECT_LABEL, gensText, HULLBARE_LABEL, HULLORDER_LABEL, opts, optionsFor, POOL_LABEL, shipIn, target,
   type Absorb, type Bleed, type DataSets, type Deflect, type HullBare, type HullOrder, type PoolBy, type St,
 } from "./state.ts";
 
@@ -40,7 +40,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
     const t = shipIn(x, s.name);
     if (!t) return <><b>{c.label}</b>: not in this channel</>;
     const defl = Object.entries(t.armor.deflection).map(([ty, v]) => `${v} ${ty}`).join(", ") || "none";
-    return <><b>{c.label}</b> · shield <b>{k(shieldMax(t, o))}</b>{o.oneFace && faces ? " (one face)" : ""}, regen {k(shieldRegen(t, o))}/s after {t.shield.damagedDelay} s (downed {t.shield.downedDelay} s) · armour <b>{k(t.armor.hp)}</b>, deflects ≤ {defl}</>;
+    return <><b>{c.label}</b> · shield <b>{k(shieldMax(t, o))}</b>{o.oneFace && faces ? " (one face)" : ""}{gensText(t, o)}, regen {k(shieldRegen(t, o))}/s after {t.shield.damagedDelay} s (downed {t.shield.downedDelay} s) · armour <b>{k(t.armor.hp)}</b>, deflects ≤ {defl}</>;
   };
   const hullData = loaded.map((c) => {
     const x = shipIn(DS[c.id], s.name);
@@ -84,6 +84,11 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
       </Tooltip>
 
       <SectionHeading className={group}>Shield model</SectionHeading>
+      <FieldRow label="Generators disabled" htmlFor="ttk-gensoff" help="Shield generators of the target that are shot out, switched off or not fitted. Each one takes its share of the shield pool and regen with it. How much of a hit the shield absorbs stays the same (not known if the game changes that too).">
+        <Select id="ttk-gensoff" size="sm" value={String(s.shield.gens - gensOn(s, o))} disabled={!s.shield.gens}
+          onValueChange={(v) => set({ gensOff: { ...st.gensOff, [s.name]: +v } })}
+          options={Array.from({ length: s.shield.gens + 1 }, (_, n) => ({ value: String(n), label: !s.shield.gens ? "No generators" : n === 0 ? `None (all ${s.shield.gens} working)` : n === s.shield.gens ? `${n} of ${n} (no shield)` : `${n} of ${s.shield.gens}` }))} />
+      </FieldRow>
       <Switch
         label={<>One face only <span className="text-muted">{faces ? `(quadrant: ${k(s.shield.hp / s.shield.faces)} per face)` : "(bubble shield)"}</span></>}
         checked={st.oneFace} disabled={!faces} onCheckedChange={(v) => set({ oneFace: v })}
@@ -141,7 +146,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
       </FieldRow>
       <Note>
         On {s.name} ({chLabel(chans, st.channel)}): shield resistance {pct(D.shieldRules.resistance.physical?.[0] ?? 0)}–{pct(D.shieldRules.resistance.physical?.[1] ?? 0)} physical; armour's own resistances <b>{s.armor.pool.physical ?? 1}</b> physical / <b>{s.armor.pool.energy ?? 1}</b> energy; armour damage multiplier {s.armor.mult.physical ?? 1} / {s.armor.mult.energy ?? 1}.
-        {s.shield.gens > 2 ? ` ${s.shield.gens} shield generators: regen counted as ${st.regen2 ? "2 of them" : `all ${s.shield.gens}`} (${k(shieldRegen(s, o))}/s).` : ""}
+        {s.shield.gens > 2 ? ` ${s.shield.gens} shield generators: regen counted as ${st.regen2 && gensOn(s, o) > 2 ? "2 of them" : `${gensOn(s, o)} of them`} (${k(shieldRegen(s, o))}/s).` : ""}
         {" "}The numbers are game data; these choices are how they are applied, taken from patch notes where marked and unproven where not.
       </Note>
       <Note className="mt-3">
