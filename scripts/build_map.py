@@ -73,7 +73,7 @@ def kind_of(x: dict) -> str | None:
         return "lz"
     if t.startswith("Manmade"):
         return "comm" if COMM.search(rid) else "station"
-    if t.startswith("Asteroid"):
+    if t.startswith("Asteroid") or t == "LagrangePoint":  # LagrangePoint: its own type since PTU 5.0.204.23110, was Asteroid
         if LPOINT.search(rid):
             return "lagrange"
         if LPOCKET.search(rid):
