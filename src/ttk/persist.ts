@@ -1,6 +1,10 @@
 // Time to kill: saved settings (localStorage mcsim:ttk:v2, same shape as before the UI pass), the share
 // link (?s=, base64url JSON) and the ?ship= / ?channel= URL sync.
+import { b64u, readB64uJson } from "../shared/b64u.ts";
 import { cancelSave, loadJson, removeJson, saveJsonDebounced } from "../shared/persist.ts";
+import { readBuilds } from "../build/codec.ts";
+import type { LoadoutData } from "../build/schema.ts";
+import { toTtkBuildNoted } from "../build/ttk.ts";
 import { cleanGensOff, cleanGunAcc, MAXB, normalize, shipIn, shipNameIn, stockRows, ST_DEFAULT, validBuild, type Build, type DataSets, type St } from "./state.ts";
 
 export const SKEY = "mcsim:ttk:v2";
@@ -35,21 +39,15 @@ export function shareState(st: St): Saved {
     fire: st.fire, acc: st.acc, gunAcc: st.gunAcc, gensOff: st.gensOff[st.ship] ? { [st.ship]: st.gensOff[st.ship] } : {}, builds: st.builds,
   };
 }
-const b64u = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-export function readShare(v: string | null): Saved | null {
-  if (!v) return null;
-  try {
-    const bin = atob(v.replace(/-/g, "+").replace(/_/g, "/"));
-    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
-    return o && typeof o === "object" ? o as Saved : null;
-  } catch { return null; }
-}
+/** ?s= payload (base64url JSON, codec shared with the build's ?b= in src/shared/b64u.ts) */
+export const readShare = (v: string | null): Saved | null => readB64uJson(v) as Saved | null;
 export const shareUrl = (st: St) => `${location.origin}${location.pathname}?s=${b64u(JSON.stringify(shareState(st)))}`;
 
 /** a shared link is applied once: after that the page's own state rules */
 export function setUrl(ship: string, channel: string) {
   const q = new URLSearchParams(location.search);
   q.delete("s");
+  q.delete("b");
   q.set("ship", ship);
   if (channel === "live") q.delete("channel"); else q.set("channel", channel);
   history.replaceState(null, "", `${location.pathname}?${q}${location.hash}`);
@@ -61,13 +59,19 @@ export function resetAll() {
   location.href = location.pathname;
 }
 
-/** First page state once the data is in: a shared link (?s=) wins over what this browser saved; ?ship= and ?channel= win over both. */
-export function initialState(DS: DataSets): { st: St; shared: boolean } {
+/** First page state once the data is in: a shared link (?s=) wins over what this browser saved; ?ship= and ?channel= win over both.
+ *  Shared builds (?b=, repeatable, src/build/) replace the builds: with ?s= beside them, ?s= gives the settings and b the
+ *  builds. `LD` = loadout data per channel, needed only for builds that change guns. */
+export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | undefined>): { st: St; shared: boolean; dropped: number; notes: string[] } {
   const q = new URLSearchParams(location.search);
   const shared = readShare(q.get("s"));
+  const bs = readBuilds(q, MAXB);
+  const conv = bs.map((b) => toTtkBuildNoted(DS, b, LD));
+  const fromB = conv.map((x) => x.build).filter((b): b is Build => !!b);
+  const notes = conv.flatMap((x) => (x.build ? x.notes : []));
   const saved = shared ?? loadSaved();
   // a link that carries a target but no ?channel= means LIVE (setUrl drops it there); the saved channel only rules a bare URL
-  const want = q.get("channel") ?? (shared ? shared.channel : q.get("ship") !== null ? "live" : saved.channel) ?? "live";
+  const want = q.get("channel") ?? (shared ? shared.channel : q.get("ship") !== null ? "live" : fromB.length ? fromB[0].ch : saved.channel) ?? "live";
   const channel = DS[want] ? want : DS.live ? "live" : Object.keys(DS)[0];
   const D = DS[channel];
   const byId = (id?: string | null) => (id ? D.ships.find((x) => x.id === id)?.name : undefined);
@@ -78,7 +82,10 @@ export function initialState(DS: DataSets): { st: St; shared: boolean } {
   const st: St = { ...ST_DEFAULT, hull: {}, sort: { ...ST_DEFAULT.sort }, channel, ship, builds: [] };
   for (const [n, hp] of Object.entries(saved.hull ?? {})) if (typeof hp === "number" && hp >= 0) st.hull[n] = hp;
   const sb = Array.isArray(saved.builds) ? saved.builds.filter((b) => validBuild(DS, b)).slice(0, MAXB) : [];
-  if (sb.length) {
+  if (fromB.length) {
+    st.builds = fromB;
+    st.builds.forEach(normalize);
+  } else if (sb.length) {
     st.builds = sb.map((b) => ({ ...b, stock: shipNameIn(DS, b.ch, b.stock, b.ch) ?? b.stock, rows: b.rows.map((r) => ({ ...r })), salvo: Math.max(0, Math.min(16, Math.round(b.salvo || 0))) }));
     st.builds.forEach(normalize);
   } else {
@@ -118,5 +125,5 @@ export function initialState(DS: DataSets): { st: St; shared: boolean } {
   for (const id of ["guns", "ships"] as const) { const v = saved.sort?.[id]; if (v && typeof v.k === "string" && (v.dir === 1 || v.dir === -1)) st.sort[id] = { k: v.k, dir: v.dir }; }
   if (saved.gSize != null) st.gSize = String(saved.gSize);
   if (saved.sSize != null) st.sSize = String(saved.sSize);
-  return { st, shared: !!shared };
+  return { st, shared: !!shared || bs.length > 0, dropped: q.getAll("b").length - fromB.length, notes };
 }

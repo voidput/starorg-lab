@@ -3,6 +3,8 @@
 import { ImageDown, Link2, RotateCcw } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { TtkData } from "../ttkmodel.ts";
+import { isStock, readBuilds } from "../build/codec.ts";
+import type { LoadoutData } from "../build/schema.ts";
 import { secs } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
@@ -20,41 +22,59 @@ import { HowCounted } from "./HowCounted.tsx";
 import { MissilesTable, SIZES } from "./MissilesTable.tsx";
 import { initialState, resetAll, saveSoon, setUrl, shareUrl, toSaved } from "./persist.ts";
 import { ShipsTable } from "./ShipsTable.tsx";
-import { BUILD_COLORS, chLabel, NAMES, setBuildChannel, shipNameIn, sizeOrAll, sizesOf, type DataSets, type St } from "./state.ts";
+import { BUILD_COLORS, chLabel, MAXB, NAMES, setBuildChannel, shipNameIn, sizeOrAll, sizesOf, type DataSets, type St } from "./state.ts";
 import { TargetPanel } from "./TargetPanel.tsx";
 
 const SECTIONS = [["s-guns", "Builds"], ["s-guntab", "Guns"], ["s-parts", "Components"], ["s-ships", "Ships"], ["s-missiles", "Missiles"], ["s-gloss", "How it's counted"]] as const;
 
 export function App() {
   const { list: chanList, ready } = useChannels("ttk");
+  const { list: loadList, ready: loadReady } = useChannels("loadout");
   const [DS, setDS] = useState<DataSets | null>(null);
   const [err, setErr] = useState("");
   const [st, setSt] = useState<St | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [droppedB, setDroppedB] = useState(0);
+  const [bNotes, setBNotes] = useState<string[]>([]);
 
   // load every game version once the channel index is in
   const chanKey = chanList.map((c) => `${c.id}:${c.file}`).join(",");
+  // shared builds (?b=) that change guns also need the loadout bake of their channel (slot keys -> stations)
+  // read once: the URL loses ?b= as soon as the link is applied, which must not re-run the load
+  const [bChans] = useState(() => [...new Set(readBuilds(location.search, MAXB).filter((b) => !isStock(b)).map((b) => b.ch))].sort().join(","));
+  const loadKey = bChans ? loadList.map((c) => `${c.id}:${c.file}`).join(",") : "";
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || (bChans && !loadReady)) return;
     const ctl = new AbortController();
+    const loadouts = Promise.all(loadList.filter((c) => bChans.split(",").includes(c.id)).map(async (c) => {
+      try {
+        const r = await fetch(`${import.meta.env.BASE_URL}${c.file}`, { signal: ctl.signal });
+        const d = r.ok ? (await r.json()) as LoadoutData : null;
+        return d && Array.isArray(d.ships) && d.items ? [c.id, d] as const : null;
+      } catch { return null; }
+    }));
     Promise.all(chanList.map(async (c) => {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}${c.file}`, { signal: ctl.signal });
         const d = r.ok ? (await r.json()) as TtkData : null;
         return d && Array.isArray(d.ships) && Array.isArray(d.guns) && Array.isArray(d.missiles) && d.shieldRules ? [c.id, d] as const : null;
       } catch (e) { if ((e as Error).name === "AbortError") throw e; return null; }
-    })).then((loaded) => {
+    })).then(async (loaded) => {
       const ds: DataSets = {};
       for (const x of loaded) if (x) ds[x[0]] = x[1];
       if (!Object.keys(ds).length) { setErr("Error: no ttk data"); return; }
-      const init = initialState(ds);
+      const ld: Record<string, LoadoutData> = {};
+      for (const x of await loadouts) if (x) ld[x[0]] = x[1];
+      const init = initialState(ds, ld);
       setDS(ds);
       setSt(init.st);
+      setDroppedB(init.dropped);
+      setBNotes(Array.isArray(init.notes) ? init.notes : []);
       if (init.shared) setUrl(init.st.ship, init.st.channel);
     }).catch((e) => { if ((e as Error).name !== "AbortError") setErr(String(e)); });
     return () => ctl.abort();
-  }, [ready, chanKey]);
+  }, [ready, chanKey, loadReady, loadKey, bChans]);
 
   const chans = useMemo(() => (DS ? chanList.filter((c) => DS[c.id]) : []), [DS, chanList]);
   const dsRef = useRef(DS); dsRef.current = DS;
@@ -144,7 +164,13 @@ export function App() {
         </>}
       />
       {ok ? (
-        <PageShell rail={<TargetPanel DS={DS} chans={chans} st={st} set={set} setShip={setShip} setHull={setHull} />}>
+        <PageShell rail={<TargetPanel DS={DS} chans={chans} st={st} set={set} setShip={setShip} setHull={setHull} />}
+          banner={droppedB > 0 || bNotes.length > 0 ? (
+            <Alert tone="warning" title={droppedB > 0 ? "Some shared builds were left out" : "Some gun changes in the shared builds were not applied"}>
+              {droppedB > 0 && <>{droppedB} of the link's builds could not be read or name a ship this game data lacks (at most {MAXB} builds).</>}
+              {bNotes.length > 0 && <ul className="mt-1 list-disc pl-5">{bNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            </Alert>
+          ) : undefined}>
           <BuildsSection DS={DS} chans={chans} st={st} results={results} set={set} act={act} addBuild={newBuild} />
           <GunsTable DS={DS} chans={chans} st={st} tst={tst} set={set} />
           <ComponentsTable DS={DS} chans={chans} st={st} tst={tst} set={set} />

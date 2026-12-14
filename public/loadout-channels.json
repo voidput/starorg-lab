@@ -1,0 +1,14 @@
+[
+ {
+  "id": "live",
+  "label": "LIVE",
+  "file": "loadout.json",
+  "build": "4.10.201.48085"
+ },
+ {
+  "id": "ptu",
+  "label": "PTU",
+  "file": "loadout-ptu.json",
+  "build": "5.0.204.35660"
+ }
+]
