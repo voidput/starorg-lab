@@ -53,5 +53,5 @@ describe("nearestSpots", () => {
     expect(two.list.map((x) => x.candidate.destId)).toEqual(one.list.map((x) => x.candidate.destId));
     for (let i = 1; i < one.list.length; i++) expect(one.list[i - 1].rank).toBeGreaterThanOrEqual(one.list[i].rank);
     for (const x of one.list) expect(obstructions(from, x.candidate.spot!, bodies, new Set())).toHaveLength(0);
-  });
+  }, 30_000); // 25 real solves take about 5 s: over the default limit on a slow runner
 });
