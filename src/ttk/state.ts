@@ -5,6 +5,7 @@ import {
   attainable, dmgTotal, gensOn, onShip, type GunOpts, type Opts, type TtkData, type TtkGun, type TtkShip, type Volley,
 } from "../ttkmodel.ts";
 import type { Channel } from "../shared/channels.ts";
+import type { BuildV1 } from "../build/schema.ts";
 
 /** lock: this gun also fires next to every gun of the Guns table.
  *  who: the pilot's hull guns, a gunner seat (seat 1 = the hardest-hitting turret), or an AI / point-defence turret that
@@ -18,7 +19,11 @@ export interface Row {
 }
 /** ship / gun by display name; salvo = missiles per salvo (0 = the controller's max armed);
  *  n = how many of this ship, gunners = manned seats (-1 = all), pilot = pilot guns fire */
-export interface Build { ch: string; stock: string; rows: Row[]; salvo: number; n?: number; gunners?: number; pilot?: boolean }
+export interface Build {
+  ch: string; stock: string; rows: Row[]; salvo: number; n?: number; gunners?: number; pilot?: boolean;
+  /** the shared build this one came from (?b=, src/build/), kept as is; rows stay the page's own */
+  ref?: BuildV1;
+}
 
 export type Fire = "burst" | "cycle" | "sustained";
 export type Absorb = "share" | "max" | "scale";
@@ -135,6 +140,27 @@ export function accText(st: Pick<St, "acc" | "gunAcc">): string {
   return `${st.acc}% accuracy${n ? ` (${n} gun${n > 1 ? "s" : ""} set apart)` : ""}`;
 }
 
+type Stn = NonNullable<TtkShip["stations"]>[number];
+/** A station nobody sits at: AI or point-defence turret. */
+export const stationAuto = (x: Stn) => x.control === "ai" || x.control === "pdc";
+/** Who fires a station: the seat the ship's own definition ties it to when there is one (pilot seat = pilot guns,
+ *  any other seat = that gunner), else the turret type (manned / remote = a gunner, the rest the pilot's). */
+export const stationPilot = (x: Stn) => !stationAuto(x) && (x.seat ? !!x.pilot : x.control === "pilot");
+
+/** Which stock guns fire: the pilot's, every crewed station (pilot + gunners, a full crew), or those plus AI turrets. */
+export type GunSet = "pilot" | "crewed" | "all";
+/** A ship's stock guns of one set as volleys on that ship (onShip: its weapon power, shared by every gun fitted).
+ *  "all" is the TTK Ships table's list as is (ship.guns); a ship with no station data fires every gun from the pilot seat. */
+export function stockVolleys(d: TtkData, s: TtkShip, set: GunSet = "all"): Volley[] {
+  const toVs = (gs: { id: string; count: number }[]) => gs.map((g) => ({ gun: d.guns.find((x) => x.id === g.id)!, count: g.count })).filter((v) => v.gun && v.count > 0);
+  const all = toVs(s.guns);
+  if (set === "all" || !s.stations?.length) return onShip(s, d.guns, all);
+  const keep = set === "pilot" ? stationPilot : (x: Stn) => !stationAuto(x);
+  const by = new Map<string, number>();
+  for (const g of s.stations.filter(keep).flatMap((x) => x.guns)) by.set(g.id, (by.get(g.id) ?? 0) + g.count);
+  return onShip(s, d.guns, toVs([...by].map(([id, count]) => ({ id, count }))), all);
+}
+
 /** Stock guns as rows, per station: pilot guns first, then gunner seats by raw DPS (seat 1 = the biggest turret), then AI turrets. */
 export function stockRows(d: TtkData, s?: TtkShip): Row[] {
   const gun = (id: string) => d.guns.find((x) => x.id === id);
@@ -149,11 +175,7 @@ export function stockRows(d: TtkData, s?: TtkShip): Row[] {
       if (have) have.count += g.count; else rows.push({ gun: name, count: g.count, who, seat, at });
     }
   };
-  // Who fires a station: the seat the ship's own definition ties it to when there is one (pilot seat = pilot guns,
-  // any other seat = that gunner), else the turret type (manned / remote = a gunner, the rest the pilot's).
-  type Stn = NonNullable<TtkShip["stations"]>[number];
-  const auto = (x: Stn) => x.control === "ai" || x.control === "pdc";
-  const pilots = (x: Stn) => !auto(x) && (x.seat ? !!x.pilot : x.control === "pilot");
+  const auto = stationAuto, pilots = stationPilot;
   const seatName = (x: Stn) => (x.seat ?? "").replace(/^hardpoint_/, "").replace(/_/g, " ").replace(/\bseat\b/g, "").replace(/\s+/g, " ").trim();
   for (const x of s.stations.filter(pilots)) add("pilot", undefined, "pilot guns", x.guns);
   // turrets with the same guns share one group: one gunner each, so the group's gunners = how many turrets it stands for

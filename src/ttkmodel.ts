@@ -381,6 +381,11 @@ export function gunOnShip(g: TtkGun, s: TtkShip, share: number): TtkGun {
   return { ...g, burst: { ...b, shots, seconds }, sustained: (g.dps * seconds) / (seconds + g.cap.cool + shots / regen) };
 }
 
+/** Raw burst DPS of volleys: damage per shot x count x listed rate. TTK Ships table and the ranking page share it. */
+export const burstDps = (vs: Volley[]) => vs.reduce((x, v) => x + (dmgTotal(v.gun.dmg) * v.count * v.gun.rate) / 60, 0);
+/** Sustained DPS of volleys: each gun's sustained DPS (its listed DPS when it has none) x count. Same sharing. */
+export const sustainedDps = (vs: Volley[]) => vs.reduce((x, v) => x + (v.gun.sustained ?? v.gun.dps ?? 0) * v.count, 0);
+
 /** `vs` as they fire from ship `s`; `fitted` = every gun on board (default: the same list). No ship = the listed guns. */
 export function onShip(s: TtkShip | undefined, guns: TtkGun[], vs: Volley[], fitted: Volley[] = vs): Volley[] {
   if (!s?.wpn) return vs;
