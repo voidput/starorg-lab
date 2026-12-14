@@ -1,0 +1,172 @@
+// FPS kit page (kit.html), phase 1: the armour sheet. One channel's data at a time (public/kit*.json, fetched on
+// demand and kept); the kit is resolved on that channel whenever it changes (ids it lacks are dropped and listed).
+// Maths: ../kitmodel.ts; kit object and link codec: ./schema.ts.
+import { Link2, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { decodeKitData, environment, massBreakdown, protection, SLOT_LABEL, type KitData, type KitDb } from "../kitmodel.ts";
+import { KNOWN_CHANNELS, useChannels } from "../shared/channels.ts";
+import { Alert } from "../ui/Alert.tsx";
+import { ActionButton, AppBar } from "../ui/AppBar.tsx";
+import { Card } from "../ui/Card.tsx";
+import { PageShell } from "../ui/PageShell.tsx";
+import { TooltipProvider } from "../ui/Tooltip.tsx";
+import { EnvironmentPanel } from "./Environment.tsx";
+import { HowCounted } from "./HowCounted.tsx";
+import { KitCard } from "./KitCard.tsx";
+import { loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
+import { ProtectionPanel } from "./Protection.tsx";
+import { resolveKit, type Dropped, type KitV1 } from "./schema.ts";
+import { gunsOf, initialState, lookupOf, wornOf, type Settings, type St } from "./state.ts";
+import { TtkPanel, WeightPanel } from "./Weight.tsx";
+
+const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
+
+export function App() {
+  const { list: chanList, ready } = useChannels("kit");
+  const [st, setSt] = useState<St | null>(null);
+  const [dbs, setDbs] = useState<Record<string, KitDb>>({});
+  // a load error belongs to the channel that failed: switching to a channel already in clears it from view,
+  // and switching back to the failed one fetches it again (it is not in dbs)
+  const [loadErr, setLoadErr] = useState<{ ch: string; msg: string } | null>(null);
+  const [dropped, setDropped] = useState<{ ch: string; list: Dropped[] } | null>(null);
+  const [linked, setLinked] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const resolvedOn = useRef("");
+  const inited = useRef(false);
+
+  // first state once the channel index is in (a missing index = LIVE only)
+  const chanIds = chanList.map((c) => c.id).join(",");
+  useEffect(() => {
+    if (!ready || inited.current) return;
+    inited.current = true;
+    const init = initialState(location.search, loadSaved(), chanIds.split(","));
+    setLinked(init.linked);
+    setSt(init.st);
+  }, [ready, chanIds]);
+
+  // the page channel's data, fetched once per channel
+  const channel = st?.channel ?? "";
+  const file = chanList.find((c) => c.id === channel)?.file ?? "";
+  const have = !!dbs[channel];
+  const err = loadErr && loadErr.ch === channel ? loadErr.msg : "";
+  useEffect(() => {
+    if (!channel || !file || have) return;
+    const ctl = new AbortController();
+    setLoadErr(null);
+    fetch(`${import.meta.env.BASE_URL}${file}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${file}: HTTP ${r.status}`))))
+      .then((d: KitData) => {
+        if (!d || !Array.isArray(d.armor) || !Array.isArray(d.weapons) || !Array.isArray(d.profiles)) throw new Error(`${file} is not kit data`);
+        setDbs((m) => ({ ...m, [channel]: decodeKitData(d) }));
+      })
+      .catch((e: Error) => { if (e.name !== "AbortError") setLoadErr({ ch: channel, msg: e.message || String(e) }); });
+    return () => ctl.abort();
+  }, [channel, file, have]);
+
+  // resolve the kit on the channel once its data is in: first load, a kit link, a channel switch
+  useEffect(() => {
+    if (!st || !have || resolvedOn.current === st.channel) return;
+    resolvedOn.current = st.channel;
+    const r = resolveKit(st.kit, st.channel, lookupOf(dbs[st.channel]));
+    setDropped(r.dropped.length ? { ch: st.channel, list: r.dropped } : null);
+    setSt((s) => (s ? { ...s, kit: r.kit } : s));
+  }, [st?.channel, have]);
+
+  const resolved = !!st && have && resolvedOn.current === st.channel;
+  // address bar and storage follow the page once the kit is resolved
+  useEffect(() => { if (st && resolved) { setUrl(st); saveSoon(st); } }, [st, resolved]);
+
+  const setKit = useCallback((k: KitV1) => setSt((s) => (s ? { ...s, kit: { ...k, ch: s.channel } } : s)), []);
+  const dbsRef = useRef(dbs); dbsRef.current = dbs;
+  const chRef = useRef(channel); chRef.current = channel;
+  const loadKit = useCallback((k: KitV1) => {
+    const ch = chRef.current, d = dbsRef.current[ch];
+    if (!d) return;
+    const r = resolveKit(k, ch, lookupOf(d));
+    setDropped(r.dropped.length ? { ch, list: r.dropped } : null);
+    setSt((s) => (s && s.channel === ch ? { ...s, kit: r.kit } : s));
+  }, []);
+  const setSettings = useCallback((p: Partial<Settings>) => setSt((s) => (s ? { ...s, settings: { ...s.settings, ...p } } : s)), []);
+  const setSaved = useCallback((saved: St["saved"]) => setSt((s) => (s ? { ...s, saved } : s)), []);
+  const setChannel = useCallback((ch: string) => setSt((s) => (s && s.channel !== ch ? { ...s, channel: ch } : s)), []);
+
+  const db = st ? dbs[st.channel] : undefined;
+  const worn = useMemo(() => (db && st ? wornOf(db, st.kit) : {}), [db, st?.kit]);
+  const guns = useMemo(() => (db && st ? gunsOf(db, st.kit) : {}), [db, st?.kit]);
+  const prot = useMemo(() => protection(worn, st?.settings.layer), [worn, st?.settings.layer]);
+  const env = useMemo(() => environment(worn, st?.settings.temp), [worn, st?.settings.temp]);
+  const mass = useMemo(() => massBreakdown(worn, guns, st?.kit.extra ?? 0), [worn, guns, st?.kit.extra]);
+
+  const share = useCallback(async () => {
+    if (!st) return;
+    const url = shareUrl(st);
+    try { await navigator.clipboard.writeText(url); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }
+    catch { window.prompt("Copy this link", url); }
+  }, [st]);
+
+  const ok = st && db && resolved;
+  const chans = chanList;
+  const version = st ? {
+    value: st.channel, onChange: setChannel,
+    hint: "Game data for the whole page. The kit stays: pieces the other version lacks are dropped and listed.",
+    options: [...KNOWN_CHANNELS, ...chans.filter((c) => !KNOWN_CHANNELS.some((x) => x.id === c.id))].map((c) => {
+      const h = chans.find((x) => x.id === c.id);
+      return { id: c.id, label: h?.label ?? c.label, disabled: !h, title: h ? `${h.label} game data ${h.build ?? ""}` : `${c.label}: not baked yet` };
+    }),
+    note: <span title="game data build">{db?.build ?? chans.find((c) => c.id === st.channel)?.build ?? ""}{!db && !err ? " · loading…" : ""}</span>,
+  } : undefined;
+  const summary = ok ? (
+    <span className="whitespace-nowrap">
+      <span className="text-muted">mass</span> <span className="text-fg">{+mass.total.toFixed(2)}</span>
+      {copied && <span className="sr-only">Link copied</span>}
+    </span>
+  ) : null;
+
+  const nameOf = (d: Dropped) => {
+    // the piece may exist on another channel already loaded: name it from there
+    for (const x of Object.values(dbs)) { const n = x.armorById.get(d.id)?.name ?? x.weaponById.get(d.id)?.name; if (n) return n; }
+    return d.id;
+  };
+  const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : ok && (dropped || linked > 1) ? (
+    <div className="flex flex-col gap-2">
+      {dropped && dropped.ch === st.channel && (
+        <Alert tone="warning" title={`Not on ${chans.find((c) => c.id === st.channel)?.label ?? st.channel}: ${dropped.list.length} dropped from the kit`}
+          action={<button type="button" className="text-xs text-muted underline hover:text-fg" onClick={() => setDropped(null)}>Dismiss</button>}>
+          <ul className="m-0 list-none p-0">
+            {dropped.list.map((d) => (
+              <li key={`${d.slot}:${d.id}`}>{SLOT_LABEL[d.slot]}: {nameOf(d)} <span className="font-mono text-xs text-muted">{d.id}</span> ({d.why === "slot" ? "not a piece for this slot" : "not in this game version"})</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+      {linked > 1 && (
+        <Alert tone="info" title="This link carries 2 kits">Comparing two kits comes in a later version of this page; the first kit is shown.</Alert>
+      )}
+    </div>
+  ) : undefined;
+
+  return (
+    <TooltipProvider>
+      <AppBar
+        page="kit" title="FPS kit" sections={SECTIONS} summary={summary} version={version}
+        actions={<>
+          <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Share link" hint="Copy a link that opens this page with the same kit, game version and model settings" onClick={share} disabled={!ok} confirm={copied ? "Link copied" : undefined} />
+          <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Clear the current kit and the settings (saved kits stay)" onClick={() => resetAll(st?.saved)} />
+        </>}
+      />
+      {ok ? (
+        <PageShell banner={banner} railTitle="Kit" rail={<KitCard db={db} st={st} setKit={setKit} loadKit={loadKit} setSaved={setSaved} />}>
+          <ProtectionPanel prot={prot} worn={worn} layer={st.settings.layer} />
+          <EnvironmentPanel env={env} worn={worn} temp={st.settings.temp} />
+          <WeightPanel mass={mass} />
+          <TtkPanel />
+          <HowCounted settings={st.settings} setSettings={setSettings} />
+        </PageShell>
+      ) : (
+        <PageShell banner={banner}>
+          {!err && <Card><p className="m-0 text-sm text-muted">Loading game data…</p></Card>}
+        </PageShell>
+      )}
+    </TooltipProvider>
+  );
+}
