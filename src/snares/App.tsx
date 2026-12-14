@@ -17,6 +17,9 @@ import { TabList, TabPanel, type TabDef } from "./components/Tabs";
 import { formatPercent } from "./lib/format";
 import { PickMenu } from "./PickMenu";
 import { PlansTab } from "./panels/PlansTab";
+import { PositionTop } from "./panels/Position";
+import { adoptLinkPosition } from "../shared/position/PositionControl.tsx";
+import { SYSTEM_NAMES } from "../shared/position/parse.ts";
 import { FlyTab, SpotTab, TimingTab, VerifyTab } from "./panels/ResultTabs";
 import { RouteTab } from "./panels/RouteTab";
 import { ScoutTab } from "./panels/ScoutTab";
@@ -60,7 +63,10 @@ const SCROLL = "min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-wid
 
 export function App() {
   const p = usePlanner();
-  const [setupTab, setSetupTab] = useState<SetupTab>("route");
+  // A hand-off from the map ("Plan a snare from here": #…&scout=me) opens Scout; a shared link's #me= sets the position.
+  // Both are read before the planner rewrites the hash.
+  const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URLSearchParams(window.location.hash.slice(1)).get("scout") === "me" ? "scout" : "route"));
+  useState(() => adoptLinkPosition(p.state.system, p.state.channel, SYSTEM_NAMES));
   const [resultTab, setResultTab] = useState<ResultTab>("details");
   const [dockSide, setDockSide] = useState<"setup" | "result">("setup");
   const [about, setAbout] = useState<AboutView>();
@@ -96,10 +102,11 @@ export function App() {
   };
   const actions = (
     <>
+      <PositionTop p={p} />
       <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" confirm={p.copied === "link" ? "Link copied" : undefined}
         hint="Copy a link to this plan: everything you set travels in it" onClick={() => p.copy("link", window.location.href)} />
       <ActionButton icon={<Info aria-hidden className="h-3.5 w-3.5" />} label="About" hint="About Snares, privacy and terms" onClick={() => setAbout("about")} />
-      <Tooltip content="Clear the route, ship, weights, law settings, scan results and pasted position. Saved plans stay.">
+      <Tooltip content="Clear the route, ship, weights, law settings and scan results. Saved plans and your position stay.">
         <Button variant={p.armed === "reset" ? "danger" : "ghost"} onClick={p.resetAll} icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />}
           aria-label={p.armed === "reset" ? "Click again to reset" : "Reset all"}>
           <span className={p.armed === "reset" ? undefined : "hidden sm:inline"}>{p.armed === "reset" ? "Click again to reset" : "Reset all"}</span>

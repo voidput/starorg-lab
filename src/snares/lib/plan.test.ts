@@ -21,7 +21,7 @@ import {
   weightOf,
 } from "./plan";
 import { decodeState, DEFAULT_STATE, encodeState } from "./share";
-import { parseShowLocation } from "./showlocation";
+import { parseShowLocation } from "../../shared/position/parse.ts";
 import type { Body, QuantumDrive, Universe } from "./types";
 import { distance } from "./vec";
 

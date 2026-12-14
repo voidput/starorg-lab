@@ -1,6 +1,6 @@
 // The privacy policy and terms shown from the About panel. Every claim here is about what the
 // code does: change the code, change this. docs/snares/PRIVACY.md and TERMS.md carry the same text.
-export const POLICY_DATE = "6 December 2026";
+export const POLICY_DATE = "13 December 2026";
 
 const ARTICLE = "text-[13px] leading-relaxed text-fg/90 [&_b]:font-semibold [&_b]:text-fg [&_code]:font-mono [&_code]:text-xs [&_code]:text-accent-300 [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:font-orbitron [&_h4]:text-[11px] [&_h4]:font-bold [&_h4]:uppercase [&_h4]:tracking-[0.12em] [&_h4]:text-muted [&_li]:mb-1.5 [&_p]:my-1.5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:pl-4";
 const DATE = "mt-0 font-mono text-xs text-muted";
@@ -31,8 +31,12 @@ export function PrivacyPolicy() {
           and is not uploaded.
         </li>
         <li>
-          <b>Pasted positions.</b> A <code>/showlocation</code> line you paste is used on the page and is not stored or
-          sent.
+          <b>Your position (Map and Snares).</b> A <code>/showlocation</code> line you paste is read in the page and is not
+          sent anywhere; the site has no server to send it to. The position is kept for this tab only (session storage) so
+          the map and the planner share it, and is gone when the tab closes, unless you tick "Remember on this device"
+          (then it stays in this browser's local storage until you clear it). "Copy link with my position" puts it, rounded
+          to 100 m, after the <code>#</code> of a link: anyone with that link sees it. It is never put in the part of the
+          address that is sent to the host.
         </li>
         <li>
           <b>Clipboard.</b> The site writes to your clipboard only when you press a copy button. It never reads it.

@@ -23,11 +23,13 @@ import {
 } from "./lib/plan";
 import { exportPlans, loadPlans, mergePlans, parsePlanFile, storePlans, upsertPlan, type SavedPlan } from "./lib/plans";
 import { decodeState, DEFAULT_STATE, encodeState, MAX_FLEET, type FleetRole, type PlanState } from "./lib/share";
-import { parseShowLocation } from "./lib/showlocation";
 import { snareHits } from "./lib/hits";
+import { nearestSpots } from "./lib/nearest";
 import type { Body, Universe } from "./lib/types";
+import { locate, type Place } from "../shared/position/locate.ts";
+import { useNow, usePosition } from "../shared/position/usePosition.ts";
 import { carrierOf, holdWindow, rotateZ, turned, turnIn, turnSpeed } from "./lib/spin";
-import { add, distance, dot, length, sub } from "./lib/vec";
+import { add, distance, dot, length, sub, type Vec3 } from "./lib/vec";
 
 /** Shown on a first visit, so the page opens on a solved plan rather than a form. */
 const EXAMPLE: Partial<PlanState> = {
@@ -66,7 +68,16 @@ export interface ScanResult {
   watched: boolean;
   /** How to fly out to the spot from its destination: the marker to point at, how far, and how far off that line, metres. */
   reach?: { toward: string; distance: number; miss: number };
+  /** The solved spot itself. */
+  spot?: Vec3;
 }
+
+/** A system's bodies for the shared position maths (src/shared/position/locate.ts). */
+const placesOf = (bodies: Body[]): Place[] =>
+  bodies.map((b) => ({
+    id: b.id, name: b.name, kind: b.kind, pos: [b.pos[0], b.pos[1], b.pos[2]], loc: b.local && b.rides ? [b.local[0], b.local[1], b.local[2]] : undefined, tw: b.rides,
+    radius: b.radius, spin: b.spin, grid: b.grid, q: b.arrival, arm: b.armistice, mon: b.monitored, jam: b.jammer,
+  }));
 
 export const ROLE_LABEL: Record<FleetShip["role"], string> = { lead: "Lead", split: "Split", hold: "Hold", backstop: "Backstop" };
 export const ROLE_OPTIONS: { value: FleetRole; label: string }[] = [
@@ -96,7 +107,6 @@ export function usePlanner() {
   const [universe, setUniverse] = useState<Universe>();
   const [error, setError] = useState<string>();
   const [state, setState] = useState<PlanState>(initialState);
-  const [locationText, setLocationText] = useState("");
   const [startId, setStartId] = useState<string>();
   const [approachIndex, setApproachIndex] = useState(0);
   const [menu, setMenu] = useState<{ body: Body; x: number; y: number }>();
@@ -112,6 +122,8 @@ export function usePlanner() {
     done: number;
     total: number;
     results: ScanResult[];
+    /** Every destination scanned so far, ranked: what "nearest spots from here" picks from. */
+    all: ScanResult[];
   }>();
   /** What a second press will wipe: "reset", or the id of a saved plan. */
   const [armed, setArmed] = useState<string>();
@@ -204,7 +216,16 @@ export function usePlanner() {
   );
   const approach = routesIn[Math.min(approachIndex, routesIn.length - 1)];
 
-  const player = useMemo(() => parseShowLocation(locationText), [locationText]);
+  // Your position, shared with the map (src/shared/position): read in its own system, carried along by a
+  // body's turn when it was taken inside that body's rotating zone.
+  const { fix } = usePosition();
+  const now = useNow(!!fix, 30_000);
+  const fixPlaces = useMemo(() => placesOf(universe?.systems.find((s) => s.name === fix?.sys)?.bodies ?? []), [universe, fix?.sys]);
+  const located = useMemo(() => (fix && fixPlaces.length ? locate(fix.pos, fix.t, now, fixPlaces, {}) : undefined), [fix, fixPlaces, now]);
+  const playerAt = fix && located && fix.sys === system?.name ? located.at : undefined;
+  const playerKey = playerAt ? playerAt.join() : "";
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the coordinates, not the array
+  const player = useMemo<Vec3 | undefined>(() => playerAt, [playerKey]);
   const playerCheck = useMemo(() => {
     if (!player || !leg) return undefined;
     const rel = sub(player, leg.dest.pos);
@@ -339,7 +360,7 @@ export function usePlanner() {
           const line = spot ? flyOut(spot, dest, bodies) : undefined;
           const reach = line ? { toward: line.toward.name, distance: line.distance, miss: line.miss } : undefined;
           const easy = easeFactor(spot ? distance(spot, dest.pos) : Infinity, easeHalf);
-          found.push({ destId: targets[next].id, best, value: best.score * weightOf(targets[next], weights) * penalty * easy, watched, reach });
+          found.push({ destId: targets[next].id, best, value: best.score * weightOf(targets[next], weights) * penalty * easy, watched, reach, spot });
         }
         next++;
       }
@@ -350,11 +371,17 @@ export function usePlanner() {
           b.best.maxDistance - a.best.maxDistance ||
           b.best.margin - a.best.margin,
       );
-      setScan({ key: deviceKey, done: next, total: targets.length, results: found.slice(0, 8) });
+      setScan({ key: deviceKey, done: next, total: targets.length, results: found.slice(0, 8), all: [...found] });
       if (next < targets.length) window.setTimeout(slice, 0);
     };
     slice();
   };
+  // Nearest spots from here: the scan's spots ranked by value / (1 + fly time) with your drive, else the ship's stock one.
+  const hereDrive = myDrive ?? universe?.drives.find((d) => d.id === ship?.drive);
+  const fromHere = useMemo(
+    () => (player && scanned && scanned.done >= scanned.total ? nearestSpots(scanned.all, player, bodies, hereDrive) : undefined),
+    [player, scanned, bodies, hereDrive],
+  );
   const suggestions = catches?.key === catchKey ? catches.list : undefined;
   const findCatches = () => {
     const dest = byId.get(state.destIds[0] ?? "");
@@ -389,7 +416,6 @@ export function usePlanner() {
   const clearWork = () => {
     scanRun.current++;
     setArmed(undefined);
-    setLocationText("");
     setStartId(undefined);
     setApproachIndex(0);
     setShipIndex(0);
@@ -513,9 +539,9 @@ export function usePlanner() {
   return {
     universe, error, state, update, encoded, system, bodies, byId, standoff, legs, activeLeg, baseLeg,
     fleetPlan, ships, focus, focusShip, setShipIndex, leg, fleetOn, others, mapLegs,
-    locationText, setLocationText, start, setStartId, routesIn, approach, approachIndex, setApproachIndex,
+    fix, located, now, start, setStartId, routesIn, approach, approachIndex, setApproachIndex,
     player, playerCheck, origins, dests, carriers, hold, targetDrive, myDrive, monitorReach, ship, dampening, stock,
-    weights, hits, skipGroups, setSkipGroups, ease, setEase, easeHalf, scanned, runScan, suggestions, findCatches, describeCatch,
+    weights, hits, skipGroups, setSkipGroups, ease, setEase, easeHalf, scanned, runScan, fromHere, hereDrive, suggestions, findCatches, describeCatch,
     allChips, setAllChips, menu, setMenu, copied, copy, armed, resetAll,
     plans, planName, setPlanName, planNote, defaultPlanName, savePlan, openPlan, deletePlan, exportAll, importFile,
     pickSystem, pickChannel, map,

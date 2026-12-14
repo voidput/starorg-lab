@@ -81,27 +81,8 @@ export const ChoiceCount = ({ children }: { children: ReactNode }) => (
 
 export const ChoiceList = ({ children }: { children: ReactNode }) => <ol className="m-0 mt-2.5 grid list-none gap-1.5 p-0">{children}</ol>;
 
-/** Text area for pasted /showlocation output. */
-export const PasteBox = ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) => (
-  <textarea
-    rows={2}
-    spellCheck={false}
-    aria-label={label ?? "Pasted /showlocation output"}
-    placeholder="Coordinates: x:… y:… z:…"
-    value={value}
-    onChange={(e) => onChange(e.target.value)}
-    className="mt-2 block w-full min-w-0 resize-y rounded-lg border border-line bg-card/60 px-2.5 py-2 font-mono text-xs text-fg placeholder:text-muted/70 hover:border-accent/50 focus-visible:border-accent focus-visible:shadow-glow-sm focus-visible:outline-none"
-  />
-);
-
-/** Copies `/showlocation` when pressed, and says so. */
-export const ShowLocationCommand = ({ copied, onCopy }: { copied: boolean; onCopy: () => void }) => (
-  <button type="button" title="Copy /showlocation" onClick={onCopy}
-    className="inline-flex cursor-pointer items-baseline gap-1.5 rounded-md border border-line bg-void/60 px-1.5 py-px align-baseline hover:border-accent/60">
-    <code className="font-mono text-xs text-accent-300">/showlocation</code>
-    <span aria-live="polite" className="font-orbitron text-[10px] font-bold uppercase tracking-[0.08em] text-muted">{copied ? "copied" : "copy"}</span>
-  </button>
-);
+// The /showlocation paste box and copy-command button moved to the shared position control
+// (src/shared/position/PositionControl.tsx).
 
 /** Label | control on one row. */
 export function Row({ label, htmlFor, children, className }: { label: ReactNode; htmlFor?: string; children: ReactNode; className?: string }) {

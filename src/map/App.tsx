@@ -1,11 +1,14 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
-import { Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Crosshair, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { indexMap, type Index, type UexItems } from "./data.ts";
+import { indexMap, SYSTEMS, type Index, type UexItems } from "./data.ts";
 import { Controls } from "./Controls.tsx";
 import { Details } from "./Details.tsx";
+import { FromYou } from "./FromYou.tsx";
+import { fmtDist } from "./geo.ts";
+import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
@@ -14,6 +17,10 @@ import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
 import { KNOWN_CHANNELS, useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { locate } from "../shared/position/locate.ts";
+import { adoptLinkPosition, PositionButton } from "../shared/position/PositionControl.tsx";
+import { fmtAge } from "../shared/position/store.ts";
+import { useNow, usePosition } from "../shared/position/usePosition.ts";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { useAppBarSlot } from "../ui/appBarSlot.ts";
 import { Button } from "../ui/Button.tsx";
@@ -28,6 +35,8 @@ export function App() {
   const { list: chans, ready: chansReady } = useChannels("map");
   const [st, setSt] = useState<MapState>(() => mergeState(loadJson<MapState>(SKEY), parseState(location.search)));
   const set = useCallback((p: Partial<MapState>) => setSt((s) => ({ ...s, ...p })), []);
+  // an opt-in share link with a position (#me=x,y,z,<system>): read once, then dropped from the address bar
+  useState(() => adoptLinkPosition(st.sys, st.channel, SYSTEMS));
   const chan = chans.find((c) => c.id === st.channel) ?? chans.find((c) => c.id === "live") ?? chans[0];
   const [loadedChan, setLoadedChan] = useState<Channel | null>(null);
   const shownChan = loadedChan ?? chan;
@@ -98,6 +107,38 @@ export function App() {
     if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(null, "", next);
     saveJsonDebounced(SKEY, st);
   }, [ix, st]);
+
+  // ---- your position (shared with the snare planner) ----
+  const { fix, turns } = usePosition();
+  const now = useNow(!!fix);
+  // rotating-zone radii are not in map.json: read them from the snare planner's file of the same channel
+  const gridFile = fix ? gridFileOf(shownChan.id) : "";
+  const [grids, setGrids] = useState<{ file: string; m: Map<string, number> }>({ file: "", m: new Map() });
+  useEffect(() => {
+    if (!gridFile || grids.file === gridFile) return;
+    const ctl = new AbortController();
+    fetch(`${import.meta.env.BASE_URL}${gridFile}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: unknown) => setGrids({ file: gridFile, m: gridsOf(j) }))
+      .catch((e: Error) => { if (e.name !== "AbortError") setGrids({ file: gridFile, m: new Map() }); });
+    return () => ctl.abort();
+  }, [gridFile, grids.file]);
+  const mePlaces = useMemo(() => (ix && fix ? placesOf(ix, fix.sys, grids.m) : []), [ix, fix?.sys, grids.m]); // eslint-disable-line react-hooks/exhaustive-deps
+  const located = useMemo(() => (fix && mePlaces.length ? locate(fix.pos, fix.t, now, mePlaces, turns) : undefined), [fix, mePlaces, now, turns]);
+  const meHere = fix && located && fix.sys === st.sys ? located : undefined;
+  const meLabel = fix ? `You · ${fmtAge(now - fix.t)}` : "";
+  const meFly = useRef(false);
+  const centreOnMe = useCallback(() => {
+    if (!fix) return;
+    meFly.current = true;
+    setDetailOpen(false);
+    setSt((s) => (s.sys === fix.sys ? s : { ...s, sys: fix.sys as MapState["sys"], surf: "", sel: "" }));
+  }, [fix]);
+  useEffect(() => {
+    if (!meFly.current) return;
+    meFly.current = false;
+    canvas.current?.showMe();
+  });
 
   // ---- derived ----
   const wide = useMediaQuery(RAIL_QUERY);
@@ -183,8 +224,12 @@ export function App() {
     }),
     note: <span title="game data build">{ix?.D.build ?? chan.build ?? ""}{loading && ix ? ` · loading ${chan.label}…` : ""}</span>,
   };
+  const near = located?.nearest[0];
   const actions = (
     <>
+      <PositionButton sys={st.sys} systems={ix ? SYSTEMS.filter((s) => ix.D.systems.some((x) => x.id === s)) : SYSTEMS} channel={shownChan.id}
+        near={near ? { name: near.place.name, d: near.d } : undefined} farOut={located?.farOut}
+        onShowSystem={(sys) => set({ sys: sys as MapState["sys"], sel: "", surf: "" })} />
       <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" onClick={copyLink} confirm={copied ? "Link copied" : undefined} hint="Copy a link to this exact view (system, place, layers, finders)" />
       <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" onClick={() => { setSt({ ...DEFAULT_STATE, channel: shownChan.id }); flyReq.current = ""; canvas.current?.fit(); }} hint="Back to the default view (keeps LIVE / PTU)" />
     </>
@@ -214,11 +259,17 @@ export function App() {
   }
 
   const rail = <Controls ix={ix} st={st} set={set} go={go} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} />;
+  const fromYou = fix && located && ix ? (
+    <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} onSelect={(id) => go(id)} onCentre={centreOnMe} />
+  ) : null;
   const details = selL ? (
     <Details ix={ix} id={selL.id} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} />
   ) : (
     <p className="m-0 text-sm text-muted">Click a place on the map, or search for one, to see what it is, its zones, what you can mine there and its trade terminals.</p>
   );
+  const panel = <div className="flex min-w-0 flex-col gap-3">{fromYou}{details}</div>;
+  // the surface view of the body the player is over
+  const meOver = meHere?.over && surfBody && meHere.over.body.id === surfBody.id ? meHere.over : undefined;
   const unplaced = surfBody ? unplacedUnder(ix, surfBody.id) : [];
   const orbiting = sites.filter((s) => s.orbit);
   const legendHeat = heat && heat.size > 0 && (
@@ -259,14 +310,22 @@ export function App() {
               <Tooltip content="Zoom in"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => canvas.current?.zoom(1.6)}><Plus aria-hidden className="h-4 w-4" /></Button></Tooltip>
               <Tooltip content="Zoom out"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => canvas.current?.zoom(1 / 1.6)}><Minus aria-hidden className="h-4 w-4" /></Button></Tooltip>
               <Tooltip content={surfBody ? "Whole globe" : "Fit the system"}><Button size="icon" variant="ghost" aria-label={surfBody ? "Whole globe" : "Fit the system"} onClick={() => canvas.current?.fit()}><Maximize2 aria-hidden className="h-4 w-4" /></Button></Tooltip>
-              {!wide && selL && <Button ref={detailOpener} size="xs" icon={<Info aria-hidden className="h-3.5 w-3.5" />} onClick={() => setDetailOpen(true)} aria-haspopup="dialog">Details</Button>}
+              {fix && <Tooltip content={`Centre on your position (${fix.sys})`}><Button size="icon" variant="ghost" aria-label="Centre on me" onClick={centreOnMe}><Crosshair aria-hidden className="h-4 w-4 text-chart-5" /></Button></Tooltip>}
+              {!wide && (selL || fix) && <Button ref={detailOpener} size="xs" icon={<Info aria-hidden className="h-3.5 w-3.5" />} onClick={() => setDetailOpen(true)} aria-haspopup="dialog">Details</Button>}
             </div>
           </div>
           {surfBody ? (
-            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} className="min-h-0 flex-1" />
+            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} className="min-h-0 flex-1"
+              me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
           ) : (
             <SystemCanvas ref={canvas} ix={ix} sys={st.sys} scene={scene} zones={zones} tilt={st.tilt} om={layers.has("om")} sel={st.sel} heat={heat} heatColor={heatColor}
+              me={meHere ? { p: meHere.at, label: meLabel, half: Math.max(2e4, Math.min(5e10, (meHere.nearest[0]?.d ?? 1e6) * 1.5)) } : undefined}
               onPick={onPick} onDrill={(id) => onSurface(id)} className="min-h-0 flex-1" />
+          )}
+          {meOver && meOver.lon === undefined && (
+            <p className="m-0 text-xs text-chart-5">
+              Dashed ring: your latitude ({Math.abs(meOver.lat).toFixed(1)}° {meOver.lat >= 0 ? "N" : "S"}). Where on it you are depends on {surfBody!.n}'s turn, which the game files do not give: set the turn by pasting while standing at a known place (From your position).
+            </p>
           )}
           {surfBody && (orbiting.length > 0 || unplaced.length > 0) && (
             <p className="m-0 text-xs text-muted">
@@ -279,13 +338,13 @@ export function App() {
           </p>
         </section>
         {wide && (
-          <aside aria-label="Selected place" className="card min-w-0 overflow-y-auto p-3 xl:sticky xl:top-[calc(var(--hdr,4rem)+1rem)] xl:max-h-[calc(100dvh-var(--hdr,4rem)-2rem)] xl:self-start max-xl:col-span-2 max-xl:col-start-2">{details}</aside>
+          <aside aria-label="Selected place and your position" className="card min-w-0 overflow-y-auto p-3 xl:sticky xl:top-[calc(var(--hdr,4rem)+1rem)] xl:max-h-[calc(100dvh-var(--hdr,4rem)-2rem)] xl:self-start max-xl:col-span-2 max-xl:col-start-2">{panel}</aside>
         )}
       </main>
       {!wide && (
         <>
           <Sheet open={railOpen} onOpenChange={setRailOpen} title="Layers & finders" returnFocus={railOpener}>{rail}</Sheet>
-          <Sheet open={detailOpen && !!selL} onOpenChange={setDetailOpen} title={selL?.n ?? "Place"} side="right" returnFocus={detailOpener}>{details}</Sheet>
+          <Sheet open={detailOpen && (!!selL || !!fix)} onOpenChange={setDetailOpen} title={selL?.n ?? "Your position"} side="right" returnFocus={detailOpener}>{panel}</Sheet>
         </>
       )}
     </TooltipProvider>

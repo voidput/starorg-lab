@@ -6,7 +6,7 @@ import { SliderRow } from "../../ui/Slider.tsx";
 import { Table, TableCaption, TableFrame, TBody, TD, TH, THead, TR } from "../../ui/Table.tsx";
 import { cn, INK } from "../../ui/tokens.ts";
 import type { ReactNode } from "react";
-import { ChoiceDetail, ChoiceList, KindDot, LinkButton, ListChoice, Note, PanelSection, PasteBox, RemoveButton, Row, ShowLocationCommand, Warn } from "../bits";
+import { ChoiceDetail, ChoiceList, KindDot, LinkButton, ListChoice, Note, PanelSection, RemoveButton, Row } from "../bits";
 import { LocationPicker } from "../components/LocationPicker";
 import { formatDistance, formatDuration, formatKm, formatPercent } from "../lib/format";
 import { speedAt, timeToReach } from "../lib/kinematics";
@@ -15,6 +15,7 @@ import { MAX_FLEET } from "../lib/share";
 import type { Universe } from "../lib/types";
 import { distance } from "../lib/vec";
 import { RUN_SPEED, type Ready } from "../usePlanner";
+import { PositionHere } from "./Position";
 
 type Tone = "good" | "warnish" | "bad";
 const LAW_TONE: Record<Tone, string> = {
@@ -294,11 +295,7 @@ export function VerifyTab({ p }: { p: Ready }) {
   if (!leg) return null;
   return (
     <PanelSection title="Check your position">
-      <Note className="mt-0">
-        Type <ShowLocationCommand copied={p.copied === "command"} onCopy={() => p.copy("command", "/showlocation")} /> in game chat and paste the result.
-      </Note>
-      <PasteBox value={p.locationText} onChange={p.setLocationText} />
-      {p.locationText.trim() !== "" && !p.player && <Warn>No coordinates found in that text.</Warn>}
+      <PositionHere p={p} />
       {playerCheck && (
         <div className={cn("mt-2.5 grid gap-1 rounded-lg border px-3 py-2.5 text-[13px]", playerCheck.evaluation.margin >= 0 ? "border-nominal/50 bg-nominal/10" : "border-critical/50 bg-critical/10")}>
           <strong className={playerCheck.evaluation.margin >= 0 ? INK.nominal : INK.critical}>

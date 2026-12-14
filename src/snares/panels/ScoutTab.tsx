@@ -4,12 +4,13 @@ import { NumberField } from "../../ui/NumberField.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { Tag } from "../../ui/Tag.tsx";
 import {
-  ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, ListChoice, Note, PanelSection, PasteBox, RemoveButton, ShowLocationCommand, Warn,
+  ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, ListChoice, Note, PanelSection, RemoveButton, Warn,
 } from "../bits";
 import { LocationPicker } from "../components/LocationPicker";
-import { formatDistance, formatPercent } from "../lib/format";
+import { formatDistance, formatDuration, formatPercent } from "../lib/format";
 import { groupOf, PLACE_GROUPS } from "../lib/plan";
 import { EASE, type Ready } from "../usePlanner";
+import { PositionHere } from "./Position";
 
 export function ScoutTab({ p }: { p: Ready }) {
   const { system, state, update, bodies, byId, dampening, scanned, skipGroups, setSkipGroups, ease, setEase, easeHalf, describeCatch, hits } = p;
@@ -147,12 +148,11 @@ export function ScoutTab({ p }: { p: Ready }) {
         )}
       </PanelSection>
       <PanelSection title="A snare right here">
-        <Note className="mt-0">
-          Type <ShowLocationCommand copied={p.copied === "command"} onCopy={() => p.copy("command", "/showlocation")} /> in game chat and paste the result to see what a{" "}
-          {formatDistance(state.radius)} snare at that spot pulls out of quantum.
+        <Note className="mt-0 mb-2">
+          Your position, shared with the map: see what a {formatDistance(state.radius)} snare there pulls out of quantum, and the nearest good spots.
         </Note>
-        <PasteBox value={p.locationText} onChange={p.setLocationText} />
-        {p.locationText.trim() !== "" && !p.player && <Warn>No coordinates found in that text.</Warn>}
+        <PositionHere p={p} />
+        <NearestFromHere p={p} />
         {hits && hits.length === 0 && (
           <Warn>No route in {system.name} crosses a snare there. Coordinates are read as {system.name}'s; pick the system you are in.</Warn>
         )}
@@ -204,5 +204,49 @@ export function ScoutTab({ p }: { p: Ready }) {
         )}
       </PanelSection>
     </>
+  );
+}
+
+/** "Nearest spots from here": the scan's spots ranked by value / (1 + fly time) from your position. */
+function NearestFromHere({ p }: { p: Ready }) {
+  const { player, scanned, fromHere, hereDrive, byId, system, state, update, dampening } = p;
+  if (!player) return null;
+  const scanning = !!scanned && scanned.done < scanned.total;
+  return (
+    <div className="mt-3">
+      <FieldLabel title="Each spot the scout finds, ranked by its scout value divided by 1 + the fly time to it in seconds (a model choice). The Easy to reach setting above still applies.">
+        Nearest {dampening ? "dampening" : "snare"} spots from here
+      </FieldLabel>
+      {!fromHere ? (
+        <Button size="xs" onClick={p.runScan} disabled={scanning}>
+          {scanning ? `Scanning… ${scanned.done} / ${scanned.total}` : `Scan ${system.name} and rank from here`}
+        </Button>
+      ) : fromHere.list.length === 0 ? (
+        <Warn>No spot the scout found can be reached on a clear straight line from here.</Warn>
+      ) : (
+        <ChoiceList>
+          {fromHere.list.map(({ candidate, distance, flyTime }) => {
+            const dest = byId.get(candidate.destId);
+            if (!dest) return null;
+            const on = state.destIds.length === 1 && state.destIds[0] === candidate.destId;
+            return (
+              <ListChoice key={candidate.destId} on={on} title={`Plan the catch into ${dest.name}`}
+                onClick={() => update({ destIds: [candidate.destId], originIds: candidate.best.originIds, activeLeg: 0 })}
+                line={<><KindDot kind={dest.kind} /> {dest.name}<ChoiceCount>weight {Math.round(candidate.value)}</ChoiceCount></>}>
+                <ChoiceDetail>
+                  <b>{formatDistance(distance)}</b> away{flyTime !== undefined && <> · about <b>{formatDuration(flyTime)}</b> in quantum</>}
+                </ChoiceDetail>
+              </ListChoice>
+            );
+          })}
+        </ChoiceList>
+      )}
+      {fromHere && (
+        <Note>
+          {hereDrive ? `Fly time: one straight jump with ${hereDrive.name} (spool included), an estimate.` : "No drive picked (Fly in → Your drive), so the list is by value alone."}
+          {fromHere.blocked > 0 && ` ${fromHere.blocked} spot${fromHere.blocked === 1 ? "" : "s"} behind a planet, moon or star from here left out.`}
+        </Note>
+      )}
+    </div>
   );
 }

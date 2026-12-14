@@ -9,7 +9,7 @@ import { PRIO } from "./scene.ts";
 import { LAYER_OF, LAYERS, ZONES, type ZoneId } from "./state.ts";
 import { cssColor } from "./colors.ts";
 
-export interface CanvasHandle { fit(): void; zoom(factor: number): void; flyTo(id: string): void }
+export interface CanvasHandle { fit(): void; zoom(factor: number): void; flyTo(id: string): void; /** camera to the player's position */ showMe(): void }
 
 interface Props {
   ix: Index;
@@ -23,6 +23,8 @@ interface Props {
   heat: Map<string, number> | null;
   /** CSS colour variable of the highlight rings */
   heatColor: string;
+  /** the player's position in this system (shared position): point, label, half-width of the view to show around it */
+  me?: { p: Vec3; label: string; half: number };
   onPick(id: string): void;
   onDrill(id: string): void;
   className?: string;
@@ -64,7 +66,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
     const { w, h } = size.current, dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const { ix, scene, zones, sel, heat, heatColor, om } = P.current;
+    const { ix, scene, zones, sel, heat, heatColor, om, me } = P.current;
     const c = cam.current;
     const pr = (p: Vec3) => project(c, w, h, p);
     const fg = cssColor("--color-fg"), muted = cssColor("--color-muted"), accent = cssColor("--color-accent-300");
@@ -275,6 +277,23 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
     }
     drawn.current = out;
 
+    // the player: own shape (a pin in a ring) and colour, not a layer kind; drawn over everything, never picked
+    if (me) {
+      const [x, y] = pr(me.p);
+      if (on(x, y, 20)) {
+        const col = cssColor("--color-chart-5");
+        ctx.save();
+        ctx.lineWidth = 2; ctx.strokeStyle = fg; ctx.globalAlpha = 0.9;
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1; ctx.fillStyle = col;
+        ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y + 4); ctx.lineTo(x - 5, y + 4); ctx.closePath(); ctx.fill();
+        ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 3; ctx.strokeStyle = cssColor("--color-void"); ctx.lineJoin = "round";
+        ctx.strokeText(me.label, x + 13, y - 10); ctx.fillStyle = fg; ctx.fillText(me.label, x + 13, y - 10);
+        ctx.restore();
+      }
+    }
+
     // scale bar: a round distance near 110 px
     const m = 110 / c.ppm, pow = 10 ** Math.floor(Math.log10(m)), step = [1, 2, 5, 10].find((s) => s * pow >= m * 0.6) ?? 1;
     const dist = step * pow;
@@ -332,12 +351,21 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitSystem]);
 
+  const showMe = useCallback(() => {
+    const me = P.current.me;
+    if (!me || size.current.w <= 1) return;
+    const { w, h } = size.current;
+    ease({ ...cam.current, c: me.p, ppm: Math.max(1e-12, (Math.min(w, h) / 2 - 30) / Math.max(2e4, me.half)) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useImperativeHandle(ref, () => ({
     fit: fitSystem,
     zoom: (f: number) => setCam(zoomAt(cam.current, f, 0, 0)),
     flyTo,
+    showMe,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [fitSystem, flyTo]);
+  }), [fitSystem, flyTo, showMe]);
 
   // size to the element at device resolution
   useEffect(() => {

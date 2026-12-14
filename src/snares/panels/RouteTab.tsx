@@ -12,7 +12,7 @@ import { TextInput } from "../../ui/TextInput.tsx";
 import { ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, LinkButton, ListChoice, Note, PanelSection, RemoveButton, Row, Unit, Warn } from "../bits";
 import { LocationPicker } from "../components/LocationPicker";
 import { formatDistance, formatDuration, formatPercent } from "../lib/format";
-import { parseShowLocation } from "../lib/showlocation";
+import { parseShowLocation } from "../../shared/position/parse.ts";
 import { lastStops, turnFrom, turnSpeed } from "../lib/spin";
 import { length } from "../lib/vec";
 import { SPREADS, type Ready } from "../usePlanner";

@@ -15,6 +15,8 @@ interface Props {
   heat: Map<string, number> | null;
   /** CSS colour variable of the highlight rings */
   heatColor: string;
+  /** the player over this body: a point when the turn is known (lon), else a latitude ring */
+  me?: { lat: number; lon?: number; label: string };
   onPick(id: string): void;
   className?: string;
 }
@@ -47,7 +49,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     const { w, h } = size.current, dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const { sites, sel, heat, heatColor } = P.current;
+    const { sites, sel, heat, heatColor, me } = P.current;
     const v = view.current, rad = R(), cx = w / 2, cy = h / 2;
     const fg = cssColor("--color-fg"), accent = cssColor("--color-accent-300");
     const layerColor = new Map(LAYERS.map((l) => [l.id, cssColor(l.color)]));
@@ -127,6 +129,38 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       ctx.restore();
     }
     drawn.current = out;
+
+    // the player: point with the turn known, else the whole circle of latitude it is somewhere on
+    if (me) {
+      const col = cssColor("--color-chart-5");
+      ctx.save();
+      if (me.lon === undefined) {
+        ctx.strokeStyle = col; ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        let pen = false;
+        for (let i = 0; i <= 180; i++) {
+          const q = ortho(me.lat, -180 + i * 2, v.lat0, v.lon0);
+          if (!q.front) { pen = false; continue; }
+          const x = cx + q.x * rad, y = cy - q.y * rad;
+          if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          pen = true;
+        }
+        ctx.stroke();
+      } else {
+        const q = ortho(me.lat, me.lon, v.lat0, v.lon0);
+        if (q.front) {
+          const x = cx + q.x * rad, y = cy - q.y * rad;
+          ctx.lineWidth = 2; ctx.strokeStyle = fg;
+          ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y + 4); ctx.lineTo(x - 5, y + 4); ctx.closePath(); ctx.fill();
+          ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textBaseline = "middle";
+          ctx.lineWidth = 3; ctx.strokeStyle = cssColor("--color-void"); ctx.lineJoin = "round";
+          ctx.strokeText(me.label, x + 13, y - 10); ctx.fillStyle = fg; ctx.fillText(me.label, x + 13, y - 10);
+        }
+      }
+      ctx.restore();
+    }
   };
 
   const centreOn = useCallback((id: string) => {
@@ -136,11 +170,19 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     invalidate();
   }, [invalidate]);
 
+  const showMe = useCallback(() => {
+    const me = P.current.me;
+    if (!me) return;
+    view.current = { ...view.current, lat0: Math.max(-89, Math.min(89, me.lat)), lon0: me.lon ?? view.current.lon0, zoom: me.lon === undefined ? view.current.zoom : Math.max(view.current.zoom, 0.9) };
+    invalidate();
+  }, [invalidate]);
+
   useImperativeHandle(ref, () => ({
+    showMe,
     fit: () => { view.current = { ...view.current, zoom: 0.42 }; invalidate(); },
     zoom: (f: number) => { view.current = { ...view.current, zoom: Math.min(40, Math.max(0.2, view.current.zoom * f)) }; invalidate(); },
     flyTo: centreOn,
-  }), [centreOn, invalidate]);
+  }), [centreOn, invalidate, showMe]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
