@@ -67,7 +67,22 @@
 }
 
 @layer base {
-  html, body { background: var(--color-void); color: var(--color-fg); }
+  /* body stays transparent so the grid layer (body::before, z -1) shows over the html void */
+  html { background: var(--color-void); }
+  html, body { color: var(--color-fg); }
+  /* StarOrg DESIGN.md 4.3: tactical grid on the void, fixed behind the page; fades out down the viewport */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(59, 130, 246, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(59, 130, 246, 0.05) 1px, transparent 1px);
+    background-size: 32px 32px;
+    mask-image: linear-gradient(to bottom, black, transparent 85%);
+  }
   /* sticky header: anchor jumps and focus scrolling both stop below it (WCAG 2.4.11) */
   html { scroll-padding-top: calc(var(--hdr, 4rem) + 0.75rem); }
   body { font-family: var(--font-sans); font-size: 14px; line-height: 1.5; }
@@ -83,6 +98,16 @@
   border-radius: 0.75rem;
   border: 1px solid var(--color-line);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+}
+
+/* a card that is one link (home page): lift and accent glow on hover / focus (StarOrg Card `hoverable`) */
+@utility card-link {
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+  &:hover, &:focus-visible {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
+    box-shadow: var(--shadow-glow-md);
+  }
 }
 
 /* inset panel inside a card (build card, group block, chart box): no shadow */

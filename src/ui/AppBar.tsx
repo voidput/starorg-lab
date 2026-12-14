@@ -1,6 +1,7 @@
 // Sticky top bar for every page: product name, page title (h1), page nav, game-version switch,
 // summary (aria-live) and page actions; section nav as a second row from sm.
 import { useRef, type ReactNode } from "react";
+import logo from "../brand/starorg-logo.webp";
 import { setAppBarSlot } from "./appBarSlot.ts";
 import { NAV_PAGES, type PageId } from "./pages.ts";
 import { SectionNav, type Sections } from "./SectionNav.tsx";
@@ -68,10 +69,13 @@ export function AppBar({ page, title, version, sections, summary, actions }: App
       <div className="mx-auto max-w-[1680px] px-4">
         <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 py-2 sm:gap-x-5">
           {/* under sm the title shrinks (truncates) so the page actions stay on its row */}
-          <div className="flex min-w-0 items-baseline gap-2 font-orbitron text-sm leading-tight font-bold uppercase max-sm:min-w-[5.5rem] max-sm:flex-1 max-sm:basis-0 sm:text-base">
+          <div className="flex min-w-0 items-center gap-3 font-orbitron text-sm leading-tight font-bold uppercase max-sm:min-w-[5.5rem] max-sm:flex-1 max-sm:basis-0 sm:text-base">
             {/* under sm the page nav below carries the home link, so the row keeps room for the page title */}
-            <a href="./" className="shrink-0 tracking-[0.14em] text-muted hover:text-accent-300 max-sm:hidden">StarOrg Lab</a>
-            <h1 className="m-0 min-w-0 truncate text-[length:inherit] tracking-[0.12em] text-fg">{title}</h1>
+            <a href="./" className="group flex shrink-0 items-center gap-2 self-center tracking-[0.14em] text-muted hover:text-accent-300 max-sm:hidden">
+              <img src={logo} alt="" width={28} height={28} className="h-7 w-7 transition-[filter] group-hover:drop-shadow-[0_0_6px_var(--color-accent)]" />
+              <span>StarOrg <span className="text-accent-400">Lab</span></span>
+            </a>
+            <h1 className="m-0 min-w-0 truncate border-line text-[length:inherit] tracking-[0.12em] text-fg sm:border-l sm:pl-3">{title}</h1>
           </div>
           <nav aria-label="Pages" className="no-scrollbar order-last -mx-2 flex w-[calc(100%+1rem)] overflow-x-auto sm:order-none sm:mx-0 sm:w-auto">
             {NAV_PAGES.map((p) => (
