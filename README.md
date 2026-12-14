@@ -7,6 +7,9 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Time to kill (`ttk.html`) | Ship guns and missiles against a ship's shields, armour and hull; up to 8 builds side by side. |
 | Fire targets (`fire.html`) | Which components start fires when destroyed, and the cheapest kill order to set a ship burning. |
 | Missiles & countermeasures (`ordnance.html`) | Will a missile lock, can a decoy pull it, how many flares / noise per salvo. |
+| Loadout (`loadout.html`) | A ship's component and weapon fit: power, cooling, shields and gun totals for the chosen parts; builds shared as `?b=` links and opened in Time to kill. |
+| Ranking (`ranking.html`) | Every ship in one sortable table: stock burst and sustained DPS, shields, hull and effective hit points (model numbers are marked). |
+| FPS kit (`kit.html`) | An on-foot armour kit: share of each damage type let through per body zone, temperature range, radiation, storage and mass; kits shared as `?k=` links. First version: the armour sheet (time to kill, belt and movement come later). |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
 | Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
 
@@ -38,6 +41,9 @@ npm run bake:fire && npm run bake:ordnance && npm run bake:ttk          # LIVE; 
 npm run bake:fire:ptu && npm run bake:ordnance:ptu && npm run bake:ttk:ptu
 npm run bake:snares && npm run bake:snares:ptu   # public/snares/universe*.json
 npm run bake:map && npm run bake:map:ptu         # public/map*.json (+ map-uex.json from the LIVE UEX snapshot)
+npm run bake:kit && npm run bake:kit:ptu         # public/kit*.json (game-armor.json + game-weapons.json)
+npm run test:bake                                # baker checks: fixture always; determinism + committed files only with $SC_GAMEDATA
+                                                 # (says "real datasets NOT checked" without it; KIT_TEST_REQUIRE_DATA=1 makes that fail)
 ```
 
 The ordnance baker also reads raw DataCore records (missile controllers, racks). `scripts/records.py` dumps them
@@ -48,7 +54,7 @@ stamped with the game build; the baker refuses records whose build differs from 
 uv run python scripts/records.py --channel live   # SC_ROOT (install folder) / SC_DATA_P4K / STARBREAKER_BIN override paths
 ```
 
-CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares and map data when a new dump is published to
+CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares, map and FPS kit data when a new dump is published to
 [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps) and deploys the site (`pages.yml`).
 
 ## Code map
@@ -58,6 +64,8 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares and m
 - `src/cm.ts`: missile lock / decoy model; page in `src/ordnance/`.
 - `src/snares/`: snare planner (`lib/` solver and planner, `usePlanner.ts` state, `panels/`); `scripts/snares/build-data.mjs`: its baker.
 - `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker.
+- `src/kitmodel.ts`: FPS kit model (protection by zone, environment, mass); page in `src/kit/` (kit object and `?k=` codec in `schema.ts`); `scripts/build_kit.py`: its baker.
+- `src/shared/`: channels index, localStorage, number formats, share-link codec (`share.ts`).
 - `src/ui/`: shared React shell and primitives (React 19, Tailwind v4, Radix, cmdk); `src/footer.ts`: site footer.
 - `scripts/build_{fire,ttk,ordnance}.py`: bakers; `scripts/missile_{controllers,fit}.py`: salvo limits and missile fit.
 - `tests/`: node checks of the models and page state.

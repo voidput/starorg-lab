@@ -1,6 +1,6 @@
 name: Data Sync
 
-# Re-bake fire targets, time-to-kill, snares (public/snares/universe*.json) and map (public/map*.json) data from a published sc-gamedata dump and deploy.
+# Re-bake fire targets, time-to-kill, loadout (public/loadout*.json), snares (public/snares/universe*.json), map (public/map*.json) and FPS kit (public/kit*.json) data from a published sc-gamedata dump and deploy.
 # Triggered by voidput/sc-gamedata-dumps (fanout.yml) or by hand. build_fire.py / build_ttk.py bake from parsed
 # datasets only (game-fire, game-ships, game-ship-components, game-weapons). Ordnance
 # (build_ordnance.py) still needs raw records the dumps never carry, so it stays a local bake.
@@ -166,6 +166,18 @@ jobs:
           CH: ${{ steps.meta.outputs.ch }}
         run: uv run python scripts/build_ttk.py --channel "$CH"
 
+      - name: Bake loadout data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+        run: |
+          set -euo pipefail
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          [ -f "$SC_GAMEDATA/$DIR/game-item-obtain.json" ] || { echo "::warning::dump has no game-item-obtain.json; loadout data left as is"; exit 0; }
+          # Reads the ttk file baked just above (same build, or it refuses). The dumps carry no UEX snapshot; the
+          # store pool already baked is kept.
+          uv run python scripts/build_loadout.py --channel "$CH"
+
       - name: Bake snares data
         if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
         env:
@@ -191,6 +203,22 @@ jobs:
           # The dumps carry no UEX snapshot; build_map.py keeps the one already baked.
           uv run python scripts/build_map.py --channel "$CH"
 
+      - name: Bake FPS kit data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+        run: |
+          set -euo pipefail
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          [ -f "$SC_GAMEDATA/$DIR/game-armor.json" ] || { echo "::warning::dump has no game-armor.json; kit data left as is"; exit 0; }
+          # Like the snares and map steps: a dump the kit baker refuses (profile rows that disagree, armour and
+          # weapons of different builds) must not hold back the other data, so warn and keep the committed kit files.
+          if ! uv run python scripts/build_kit.py --channel "$CH"; then
+            echo "::warning::build_kit.py failed on this dump; kit data left as is"
+            git checkout -- public/kit.json public/kit-ptu.json public/kit-channels.json || true
+            exit 0
+          fi
+
       - name: Commit and push
         id: commit
         if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
@@ -202,7 +230,9 @@ jobs:
           set -euo pipefail
           git add public/fire.json public/fire-ptu.json public/fire-channels.json public/ttk.json public/ttk-ptu.json public/ttk-channels.json \
             public/snares/universe.json public/snares/universe-ptu.json \
-            public/map.json public/map-ptu.json public/map-channels.json
+            public/map.json public/map-ptu.json public/map-channels.json \
+            public/loadout.json public/loadout-ptu.json public/loadout-channels.json
+            public/kit.json public/kit-ptu.json public/kit-channels.json
           if git diff --cached --quiet; then
             echo "::notice::no data change for $CHANNEL $BUILD"
             echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0

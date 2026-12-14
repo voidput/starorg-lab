@@ -1,7 +1,7 @@
 {
   "name": "starorg-lab",
   "version": "1.0.0",
-  "description": "StarOrg Lab: Star Citizen tools from the game files (time to kill, fire targets, missiles & countermeasures, snares, map)",
+  "description": "StarOrg Lab: Star Citizen tools from the game files (time to kill, fire targets, missiles & countermeasures, FPS kit, snares, map)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,11 +12,16 @@
     "bake:fire:ptu": "uv run python scripts/build_fire.py --channel ptu",
     "bake:ttk": "uv run python scripts/build_ttk.py",
     "bake:ttk:ptu": "uv run python scripts/build_ttk.py --channel ptu",
+    "bake:loadout": "uv run python scripts/build_loadout.py",
+    "bake:loadout:ptu": "uv run python scripts/build_loadout.py --channel ptu",
     "bake:snares": "node scripts/snares/build-data.mjs",
     "bake:snares:ptu": "node scripts/snares/build-data.mjs --channel ptu",
-    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts && node --no-warnings tests/map_geo.test.ts && node --no-warnings tests/map_data.test.ts && vitest run src/snares",
+    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts && node --no-warnings tests/map_geo.test.ts && node --no-warnings tests/map_data.test.ts && node --no-warnings tests/pages.test.ts && node --no-warnings tests/ranking.test.ts && node --no-warnings tests/build_codec.test.ts && node --no-warnings tests/build_resolve.test.ts && node --no-warnings tests/build_ttk.test.ts && node --no-warnings tests/loadout_stats.test.ts && node --no-warnings tests/loadout_data.test.ts && node --no-warnings tests/position_parse.test.ts && node --no-warnings tests/position_store.test.ts && node --no-warnings tests/position_locate.test.ts && node --no-warnings tests/kit.test.ts && node --no-warnings tests/kit_state.test.ts && vitest run src/snares",
+    "test:bake": "uv run python tests/build_kit_test.py",
     "bake:map": "uv run python scripts/build_map.py",
-    "bake:map:ptu": "uv run python scripts/build_map.py --channel ptu"
+    "bake:map:ptu": "uv run python scripts/build_map.py --channel ptu",
+    "bake:kit": "uv run python scripts/build_kit.py",
+    "bake:kit:ptu": "uv run python scripts/build_kit.py --channel ptu"
   },
   "keywords": [],
   "author": "",
