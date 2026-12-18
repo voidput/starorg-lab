@@ -3,23 +3,24 @@
 // Maths: ../kitmodel.ts; kit object and link codec: ./schema.ts.
 import { Link2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { decodeKitData, environment, massBreakdown, protection, SLOT_LABEL, type KitData, type KitDb } from "../kitmodel.ts";
+import { decodeKitData, decodeKitRules, environment, massBreakdown, massTiers, protectionCrafted, SLOT_LABEL, wornCrafted, type KitData, type KitDb, type KitRules, type KitRulesData } from "../kitmodel.ts";
 import { KNOWN_CHANNELS, useChannels } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Card } from "../ui/Card.tsx";
 import { PageShell } from "../ui/PageShell.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
+import { CraftedPanel } from "./Crafted.tsx";
 import { EnvironmentPanel } from "./Environment.tsx";
 import { HowCounted } from "./HowCounted.tsx";
 import { KitCard } from "./KitCard.tsx";
 import { loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
 import { ProtectionPanel } from "./Protection.tsx";
 import { resolveKit, type Dropped, type KitV1 } from "./schema.ts";
-import { gunsOf, initialState, lookupOf, wornOf, type Settings, type St } from "./state.ts";
+import { craftOf, gunsOf, initialState, lookupOf, MIT_LABEL, wornOf, type Settings, type St } from "./state.ts";
 import { TtkPanel, WeightPanel } from "./Weight.tsx";
 
-const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
+const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
 
 export function App() {
   const { list: chanList, ready } = useChannels("kit");
@@ -63,6 +64,21 @@ export function App() {
     return () => ctl.abort();
   }, [channel, file, have]);
 
+  // the channel's rules from raw records (speed steps, crafted quality): optional, a missing file hides those parts.
+  // null = looked for and not there; the name follows the kit file (kit-ptu.json -> kit-rules-ptu.json)
+  const [rulesBy, setRulesBy] = useState<Record<string, KitRules | null>>({});
+  const haveRules = channel in rulesBy;
+  useEffect(() => {
+    if (!channel || !file || haveRules) return;
+    const ctl = new AbortController();
+    const name = file.replace(/^kit/, "kit-rules");
+    fetch(`${import.meta.env.BASE_URL}${name}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: KitRulesData | null) => setRulesBy((m) => ({ ...m, [channel]: d && Array.isArray(d.speed) ? decodeKitRules(d) : null })))
+      .catch((e: Error) => { if (e.name !== "AbortError") setRulesBy((m) => ({ ...m, [channel]: null })); });
+    return () => ctl.abort();
+  }, [channel, file, haveRules]);
+
   // resolve the kit on the channel once its data is in: first load, a kit link, a channel switch
   useEffect(() => {
     if (!st || !have || resolvedOn.current === st.channel) return;
@@ -93,8 +109,14 @@ export function App() {
   const db = st ? dbs[st.channel] : undefined;
   const worn = useMemo(() => (db && st ? wornOf(db, st.kit) : {}), [db, st?.kit]);
   const guns = useMemo(() => (db && st ? gunsOf(db, st.kit) : {}), [db, st?.kit]);
-  const prot = useMemo(() => protection(worn, st?.settings.layer), [worn, st?.settings.layer]);
-  const env = useMemo(() => environment(worn, st?.settings.temp), [worn, st?.settings.temp]);
+  const rules = st ? rulesBy[st.channel] ?? null : null;
+  const craft = useMemo(() => (db && st ? craftOf(db, rules, st.kit, st.settings.mix) : {}), [db, rules, st?.kit, st?.settings.mix]);
+  const wornC = useMemo(() => wornCrafted(worn, craft), [worn, craft]);
+  const prot = useMemo(() => protectionCrafted(worn, st?.settings.layer ?? "multiply", craft, st?.settings.mit), [worn, craft, st?.settings.layer, st?.settings.mit]);
+  const env = useMemo(() => environment(wornC, st?.settings.temp), [wornC, st?.settings.temp]);
+  const tiers = useMemo(() => (db ? massTiers(db) : []), [db]);
+  const craftedMit = Object.values(craft).some((c) => (c.factors.armor_damagemitigation ?? 1) !== 1);
+  const craftedEnv = Object.values(craft).some((c) => ["armor_temperaturemin", "armor_temperaturemax", "armor_radiationdissipation"].some((p) => (c.factors[p] ?? 1) !== 1));
   const mass = useMemo(() => massBreakdown(worn, guns, st?.kit.extra ?? 0), [worn, guns, st?.kit.extra]);
 
   const share = useCallback(async () => {
@@ -155,10 +177,11 @@ export function App() {
         </>}
       />
       {ok ? (
-        <PageShell banner={banner} railTitle="Kit" rail={<KitCard db={db} st={st} setKit={setKit} loadKit={loadKit} setSaved={setSaved} />}>
-          <ProtectionPanel prot={prot} worn={worn} layer={st.settings.layer} />
-          <EnvironmentPanel env={env} worn={worn} temp={st.settings.temp} />
-          <WeightPanel mass={mass} />
+        <PageShell banner={banner} railTitle="Kit" rail={<KitCard db={db} rules={rules} st={st} setKit={setKit} loadKit={loadKit} setSaved={setSaved} />}>
+          <ProtectionPanel prot={prot} worn={worn} layer={st.settings.layer} crafted={craftedMit ? MIT_LABEL[st.settings.mit] : undefined} />
+          <EnvironmentPanel env={env} worn={wornC} temp={st.settings.temp} crafted={craftedEnv} />
+          <WeightPanel mass={mass} db={db} rules={rules} tiers={tiers} worn={worn} guns={guns} load={st.settings.load} />
+          <CraftedPanel db={db} rules={rules} kit={st.kit} worn={worn} guns={guns} craft={craft} mit={st.settings.mit} />
           <TtkPanel />
           <HowCounted settings={st.settings} setSettings={setSettings} />
         </PageShell>

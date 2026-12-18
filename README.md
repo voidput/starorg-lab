@@ -9,7 +9,7 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Missiles & countermeasures (`ordnance.html`) | Will a missile lock, can a decoy pull it, how many flares / noise per salvo. |
 | Loadout (`loadout.html`) | A ship's component and weapon fit: power, cooling, shields and gun totals for the chosen parts; builds shared as `?b=` links and opened in Time to kill. |
 | Ranking (`ranking.html`) | Every ship in one sortable table: stock burst and sustained DPS, shields, hull and effective hit points (model numbers are marked). |
-| FPS kit (`kit.html`) | An on-foot armour kit: share of each damage type let through per body zone, temperature range, radiation, storage and mass; kits shared as `?k=` links. First version: the armour sheet (time to kill, belt and movement come later). |
+| FPS kit (`kit.html`) | An on-foot armour kit: share of each damage type let through per body zone, temperature range, radiation, storage and mass; kits shared as `?k=` links. Weight tiers, the speed-by-weight steps with the distance to the next one, and crafted quality sliders per item. Time to kill and the belt come later. |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
 | Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
 
@@ -42,6 +42,7 @@ npm run bake:fire:ptu && npm run bake:ordnance:ptu && npm run bake:ttk:ptu
 npm run bake:snares && npm run bake:snares:ptu   # public/snares/universe*.json
 npm run bake:map && npm run bake:map:ptu         # public/map*.json (+ map-uex.json from the LIVE UEX snapshot)
 npm run bake:kit && npm run bake:kit:ptu         # public/kit*.json (game-armor.json + game-weapons.json)
+npm run bake:kit-rules && npm run bake:kit-rules:ptu   # public/kit-rules*.json (speed steps, crafting modifiers; raw records, local bake like ordnance)
 npm run test:bake                                # baker checks: fixture always; determinism + committed files only with $SC_GAMEDATA
                                                  # (says "real datasets NOT checked" without it; KIT_TEST_REQUIRE_DATA=1 makes that fail)
 ```

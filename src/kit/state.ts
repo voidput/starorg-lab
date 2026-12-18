@@ -1,15 +1,18 @@
 // FPS kit page state (kit.html): channel, the kit being built, model settings, saved kits. Pure (no DOM):
 // tests/kit_state.test.ts runs it under node. Storage and URL writing live in ./persist.ts.
-import { ARMOR_SLOTS, GUN_SLOTS, gunFits, type GunSlot, type KitDb, type KitWeapon, type Layering, type TempRule, type Worn } from "../kitmodel.ts";
+import { ARMOR_SLOTS, craftAt, GUN_SLOTS, gunFits, type CraftFactors, type CraftMix, type GunSlot, type KitDb, type KitRules, type KitWeapon, type Layering, type LoadRule, type MitRule, type TempRule, type Worn } from "../kitmodel.ts";
 import { readShare } from "../shared/share.ts";
-import { asKit, emptyKit, readKits, NAME_MAX, type KitLookup, type KitV1 } from "./schema.ts";
+import { asKit, craftQ, emptyKit, readKits, NAME_MAX, type KitLookup, type KitV1 } from "./schema.ts";
 
 /** Bumped when a model default changes, so an older saved choice does not hide the new default. */
 export const SETTINGS_REV = 1;
-export interface Settings { layer: Layering; temp: TempRule }
-export const SETTINGS_DEFAULT: Settings = { layer: "multiply", temp: "weakest" };
+export interface Settings { layer: Layering; temp: TempRule; load: LoadRule; mit: MitRule; mix: CraftMix }
+export const SETTINGS_DEFAULT: Settings = { layer: "multiply", temp: "weakest", load: "all", mit: "blocked", mix: "multiply" };
 export const LAYER_LABEL: Record<Layering, string> = { multiply: "Multiply (undersuit × armour)", outer: "Outer piece only" };
 export const TEMP_LABEL: Record<TempRule, string> = { weakest: "Weakest piece", widest: "Widest envelope" };
+export const LOAD_LABEL: Record<LoadRule, string> = { all: "Everything worn and carried", carried: "Weapons and free mass only" };
+export const MIT_LABEL: Record<MitRule, string> = { blocked: "Scales the blocked share", through: "Divides the share let through" };
+export const MIX_LABEL: Record<CraftMix, string> = { multiply: "Multiply the slots", average: "Average the slots" };
 
 export interface SavedKit { name: string; kit: KitV1 }
 export const MAX_SAVED = 30;
@@ -31,6 +34,9 @@ export function cleanSettings(o: unknown, rev?: unknown): Settings {
   const v = o as Record<string, unknown>;
   if (v.layer === "multiply" || v.layer === "outer") s.layer = v.layer;
   if (v.temp === "weakest" || v.temp === "widest") s.temp = v.temp;
+  if (v.load === "all" || v.load === "carried") s.load = v.load;
+  if (v.mit === "blocked" || v.mit === "through") s.mit = v.mit;
+  if (v.mix === "multiply" || v.mix === "average") s.mix = v.mix;
   return s;
 }
 
@@ -95,6 +101,20 @@ export function gunsOf(db: KitDb, kit: KitV1): Partial<Record<GunSlot, KitWeapon
   const g: Partial<Record<GunSlot, KitWeapon>> = {};
   for (const s of GUN_SLOTS) { const id = kit.guns?.[s]?.id; const w = id ? db.weaponById.get(id) : undefined; if (w) g[s] = w; }
   return g;
+}
+
+/** Crafted factors of every kit slot that holds an item with a blueprint and has a quality set (M20, M21).
+ *  A quality on a slot whose item has no blueprint is ignored (the item is stock). */
+export function craftOf(db: KitDb, rules: KitRules | null | undefined, kit: KitV1, mix: CraftMix): CraftFactors {
+  const out: CraftFactors = {};
+  if (!rules) return out;
+  for (const s of [...ARMOR_SLOTS, ...GUN_SLOTS]) {
+    const id = (ARMOR_SLOTS as readonly string[]).includes(s) ? kit.armor?.[s as keyof NonNullable<KitV1["armor"]>] : kit.guns?.[s as GunSlot]?.id;
+    const e = id && (db.armorById.has(id) || db.weaponById.has(id)) ? rules.craft.get(id) : undefined;
+    const q = e ? craftQ(kit, s) : null;
+    if (e && q != null) out[s] = craftAt(e, q, mix);
+  }
+  return out;
 }
 
 /** The stock example kit offered on an empty kit: TCS-4 undersuit, ADP-mk4 heavy set (Woodland), P4-AR rifle,

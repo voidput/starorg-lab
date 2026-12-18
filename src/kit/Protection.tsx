@@ -12,7 +12,9 @@ const HEALTH = DMG_TYPES.filter((t) => !NON_HEALTH.has(t));
 const OTHER = DMG_TYPES.filter((t) => NON_HEALTH.has(t));
 const TYPE_LABEL: Record<DmgType, string> = { physical: "Physical", energy: "Energy", thermal: "Thermal", biochemical: "Biochem", distortion: "Distortion", stun: "Stun" };
 
-export const ProtectionPanel = memo(function ProtectionPanel({ prot, worn, layer }: { prot: ProtectionTable; worn: Worn; layer: Layering }) {
+export const ProtectionPanel = memo(function ProtectionPanel({ prot, worn, layer, crafted }: { prot: ProtectionTable; worn: Worn; layer: Layering;
+  /** how the crafted damage-mitigation factor is applied (M22); undefined = no crafted piece changes a multiplier */
+  crafted?: string }) {
   const [sort, setSort] = useState({ key: "zone", dir: 1 as 1 | -1 });
   const cell = (z: Zone, t: DmgType) => {
     const c = prot[z][t];
@@ -20,7 +22,7 @@ export const ProtectionPanel = memo(function ProtectionPanel({ prot, worn, layer
       <span className="block">
         {c.layers.map((l) => (
           <span key={l.slot} className={l.used ? "block" : "block text-muted line-through"}>
-            {SLOT_LABEL[l.slot]}: {l.name} ({l.profile}) × {l.mult}{l.cap != null ? `, cap ${l.cap}` : ""}
+            {SLOT_LABEL[l.slot]}: {l.name} ({l.profile}) × {+l.mult.toFixed(4)}{(l as { stock?: number }).stock != null ? ` (crafted, stock ${(l as { stock?: number }).stock})` : ""}{l.cap != null ? `, cap ${l.cap}` : ""}
           </span>
         ))}
         <span className="mt-1 block text-muted">{c.layers.length > 1 ? `${LAYER_LABEL[layer]}: ${thru(c.through)} gets through` : `${thru(c.through)} gets through`}{c.cap != null ? `, at most ${c.cap} per hit` : ""}</span>
@@ -46,7 +48,7 @@ export const ProtectionPanel = memo(function ProtectionPanel({ prot, worn, layer
   ];
   const any = Object.keys(worn).some((s) => s !== "backpack");
   return (
-    <Card id="s-prot" title="Protection" action={<span className="flex gap-1"><ModelMark m="M1" tip="Piece → zone by slot (helmet head, core torso, arms, legs; undersuit torso, arms and legs). The records' own coverage list is not published yet." /><ModelMark m="M2" tip={`Undersuit and armour on one zone: ${LAYER_LABEL[layer]}. The records do not say how layers combine.`} /><ModelMark m="M4" tip="damageCap (SuperHeavy only) caps one hit's damage of that type after the multiplier." /></span>}
+    <Card id="s-prot" title="Protection" action={<span className="flex gap-1"><ModelMark m="M1" tip="Piece → zone by slot (helmet head, core torso, arms, legs; undersuit torso, arms and legs). The records' own coverage list is not published yet." /><ModelMark m="M2" tip={`Undersuit and armour on one zone: ${LAYER_LABEL[layer]}. The records do not say how layers combine.`} /><ModelMark m="M4" tip="damageCap (SuperHeavy only) caps one hit's damage of that type after the multiplier." />{crafted && <ModelMark m="M22" tip={`Crafted pieces are counted at their quality. Damage mitigation factor: ${crafted}. Hover a cell for the stock value.`} />}</span>}
       description="Share of each damage type that gets through, per body zone (resistance multiplier = share let through). Lower is better.">
       <DataTable caption="Damage let through by zone and type" columns={columns} rows={[...ZONES]} rowKey={(z) => z} sort={sort} onSortChange={setSort}
         groups={[{ label: "", span: 1 }, { label: "Health damage", span: HEALTH.length }, { label: "Not health (shown apart)", span: OTHER.length }, { label: "", span: 1 }]} maxHeight="none" />

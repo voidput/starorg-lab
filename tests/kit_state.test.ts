@@ -62,7 +62,9 @@ const kit: KitV1 = {
 }
 // settings, saved kits
 {
-  ok(same(cleanSettings({ layer: "outer", temp: "widest" }, SETTINGS_REV), { layer: "outer", temp: "widest" }), "settings of this rev are kept");
+  ok(same(cleanSettings({ layer: "outer", temp: "widest" }, SETTINGS_REV), { ...SETTINGS_DEFAULT, layer: "outer", temp: "widest" }), "settings of this rev are kept");
+  ok(same(cleanSettings({ load: "carried", mit: "through", mix: "average" }, SETTINGS_REV), { ...SETTINGS_DEFAULT, load: "carried", mit: "through", mix: "average" }), "weight and crafting settings are kept");
+  ok(same(cleanSettings({ load: "x", mit: 1, mix: null }, SETTINGS_REV), SETTINGS_DEFAULT), "bad weight and crafting settings fall back to the defaults");
   ok(same(cleanSettings({ layer: "outer" }, SETTINGS_REV - 1), SETTINGS_DEFAULT) && same(cleanSettings({ layer: "zzz" }, SETTINGS_REV), SETTINGS_DEFAULT), "older rev or bad values fall back to the defaults");
   ok(shareSettings(SETTINGS_DEFAULT) === null && same(shareSettings({ ...SETTINGS_DEFAULT, layer: "outer" }), { rev: SETTINGS_REV, layer: "outer" }), "?s= carries only what differs");
   let list = saveKit([], "A", kit);
@@ -88,7 +90,7 @@ const kit: KitV1 = {
   const ws = initialState(`?s=${s}`, saved, chans);
   ok(ws.st.settings.temp === "widest" && ws.st.settings.layer === "multiply", "?s= settings replace the saved ones");
   // the page's own query reproduces the page
-  const st: St = { channel: "ptu", kit: { ...kit, ch: "ptu" }, settings: { layer: "outer", temp: "weakest" }, saved: [] };
+  const st: St = { channel: "ptu", kit: { ...kit, ch: "ptu" }, settings: { ...SETTINGS_DEFAULT, layer: "outer", mit: "through" }, saved: [] };
   const q = pageQuery(st);
   const back = initialState(q, {}, chans);
   ok(q.includes("channel=ptu") && back.st.channel === "ptu" && same(back.st.kit, st.kit) && same(back.st.settings, st.settings), "pageQuery -> initialState gives the same channel, kit and settings");

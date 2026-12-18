@@ -2,16 +2,19 @@
 // Stateless: the kit lives in App. Options come from the page channel's data, grouped by weight class / weapon type.
 import { Save, Trash2, Upload } from "lucide-react";
 import { memo, useMemo, useState } from "react";
-import { ARMOR_SLOTS, GUN_SLOTS, gunFits, SLOT_LABEL, type ArmorPiece, type ArmorSlot, type GunSlot, type KitDb, type KitWeapon } from "../kitmodel.ts";
+import { ARMOR_SLOTS, classOf, GUN_SLOTS, gunFits, gunTier, Q_MAX, Q_MIN, SLOT_LABEL, type ArmorPiece, type ArmorSlot, type GunSlot, type KitDb, type KitRules, type KitWeapon } from "../kitmodel.ts";
 import { Button } from "../ui/Button.tsx";
+import { Checkbox } from "../ui/Checkbox.tsx";
 import { Combobox, type ComboOption } from "../ui/Combobox.tsx";
 import { FieldRow } from "../ui/FieldRow.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
+import { SliderRow } from "../ui/Slider.tsx";
+import { Tag, type TagTone } from "../ui/Tag.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { exampleKit, saveKit, type SavedKit, type St } from "./state.ts";
-import { isEmptyKit, NAME_MAX, withArmor, withGun, type KitV1 } from "./schema.ts";
+import { craftQ, isEmptyKit, NAME_MAX, withArmor, withCraft, withGun, type KitV1 } from "./schema.ts";
 
 const WEIGHT_ORDER = ["Light", "Medium", "Heavy", "LightArmor", "Personal", "Helmet"];
 const NONE: ComboOption = { value: "", label: "None" };
@@ -28,7 +31,8 @@ function armorOptions(db: KitDb, slot: ArmorSlot): ComboOption[] {
   const ps = db.armor.filter((a) => a.slot === slot);
   const lab = labelled(ps);
   const rank = (p: ArmorPiece) => { const i = WEIGHT_ORDER.indexOf(p.weight ?? ""); return i < 0 ? 99 : i; };
-  const sorted = [...ps].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  // inside a weight class the lightest pieces come first, so the mass tiers of a class read top to bottom
+  const sorted = [...ps].sort((a, b) => rank(a) - rank(b) || (a.mass ?? Infinity) - (b.mass ?? Infinity) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return [NONE, ...sorted.map((p) => ({ value: p.id, label: lab.get(p.id)!, group: p.weight ?? "No weight class" }))];
 }
 
@@ -37,8 +41,8 @@ function gunOptions(db: KitDb, slot: GunSlot): ComboOption[] {
   const lab = labelled(ws);
   const order = ["Small", "Medium", "Large", "Gun", "Gadget"];
   const rank = (w: KitWeapon) => { const i = order.indexOf(w.subType ?? ""); return i < 0 ? 99 : i; };
-  const sorted = [...ws].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  return [NONE, ...sorted.map((w) => ({ value: w.id, label: lab.get(w.id)!, group: w.subType ?? "Other" }))];
+  const sorted = [...ws].sort((a, b) => rank(a) - rank(b) || (a.size ?? 0) - (b.size ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return [NONE, ...sorted.map((w) => ({ value: w.id, label: lab.get(w.id)!, group: `${w.subType ?? "Other"} · size ${w.size ?? "?"}` }))];
 }
 
 const ARMOR_HELP: Record<ArmorSlot, string> = {
@@ -55,8 +59,35 @@ const GUN_HELP: Record<GunSlot, string> = {
   sidearm: "Pistols (weapon type Small) and gadgets. The page's rule until the carry ports are published.",
 };
 
-export const KitCard = memo(function KitCard({ db, st, setKit, loadKit, setSaved }: {
-  db: KitDb; st: St; setKit: (k: KitV1) => void;
+const CLASS_TONE: Record<string, TagTone> = { Light: "nominal", Medium: "info", Heavy: "warning" };
+const QUALITY_DEFAULT = 500;
+
+/** Under a picked item: its weight tier, and its crafted quality when the item has a blueprint. */
+function ItemExtras({ slot, tier, tone, tierTitle, kit, setKit, rules, id }: {
+  slot: ArmorSlot | GunSlot; tier: string; tone: TagTone; tierTitle: string; kit: KitV1; setKit: (k: KitV1) => void; rules: KitRules | null; id: string;
+}) {
+  const entry = rules?.craft.get(id);
+  const q = entry ? craftQ(kit, slot) : null;
+  return (
+    <div className="mb-1 ml-[6.5rem] flex flex-col">
+      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-0.5">
+        <Tag tone={tone} title={tierTitle}>{tier}</Tag>
+        {entry ? (
+          <Checkbox label="Crafted" checked={q != null} onCheckedChange={(v) => setKit(withCraft(kit, slot, v ? QUALITY_DEFAULT : null))}
+            help={`This ${SLOT_LABEL[slot].toLowerCase()} item has a blueprint (${entry.slots.map((s) => s.name).join(", ")}). Tick it to set the quality of the materials it was crafted from; unticked = a stock item, no modifier.`} />
+        ) : rules ? <span className="text-xs text-muted" title="No crafting blueprint makes this item in the game files, so it has no quality.">no blueprint</span> : null}
+      </div>
+      {entry && q != null && (
+        <SliderRow label="Quality" value={q} min={Q_MIN} max={Q_MAX} step={10} fmt={(v) => String(Math.round(v))} base={QUALITY_DEFAULT} resetHint="quality"
+          help="Quality of the crafting materials, 0 to 1000, used on every crafting slot of the item. 500 gives ×1 on most modifiers. What it changes is listed under Crafted quality."
+          onChange={(v) => setKit(withCraft(kit, slot, v))} onReset={() => setKit(withCraft(kit, slot, QUALITY_DEFAULT))} />
+      )}
+    </div>
+  );
+}
+
+export const KitCard = memo(function KitCard({ db, rules, st, setKit, loadKit, setSaved }: {
+  db: KitDb; rules: KitRules | null; st: St; setKit: (k: KitV1) => void;
   /** a kit from elsewhere (saved, example): resolved on this channel, drops listed */
   loadKit: (k: KitV1) => void;
   setSaved: (s: SavedKit[]) => void;
@@ -83,11 +114,16 @@ export const KitCard = memo(function KitCard({ db, st, setKit, loadKit, setSaved
         <div className="flex flex-col gap-1.5">
           {ARMOR_SLOTS.map((s) => {
             const p = kit.armor?.[s] ? db.armorById.get(kit.armor[s]!) : undefined;
+            const cls = p ? classOf(p) : null;
             return (
-              <FieldRow key={s} label={SLOT_LABEL[s]} help={ARMOR_HELP[s]} htmlFor={`kit-${s}`} value={p ? kg(p.mass) : undefined}>
-                <Combobox id={`kit-${s}`} size="sm" aria-label={`${SLOT_LABEL[s]} piece`} placeholder="None" options={aOpts[s]}
-                  value={kit.armor?.[s] ?? ""} onValueChange={(v) => setKit(withArmor(kit, s, v || null))} />
-              </FieldRow>
+              <div key={s}>
+                <FieldRow label={SLOT_LABEL[s]} help={ARMOR_HELP[s]} htmlFor={`kit-${s}`} value={p ? kg(p.mass) : undefined}>
+                  <Combobox id={`kit-${s}`} size="sm" aria-label={`${SLOT_LABEL[s]} piece`} placeholder="None" options={aOpts[s]}
+                    value={kit.armor?.[s] ?? ""} onValueChange={(v) => setKit(withArmor(kit, s, v || null))} />
+                </FieldRow>
+                {p && <ItemExtras slot={s} id={p.id} kit={kit} setKit={setKit} rules={rules} tier={cls ?? p.weight ?? "no class"} tone={CLASS_TONE[cls ?? ""] ?? "neutral"}
+                  tierTitle={cls ? `Weight class ${cls}, mass ${kg(p.mass)}. Masses of every class are under Weight and movement.` : `The data gives this piece no Light / Medium / Heavy class${p.weight ? ` (its weight field reads ${p.weight})` : ""}. Mass ${kg(p.mass)}.`} />}
+              </div>
             );
           })}
         </div>
@@ -98,10 +134,14 @@ export const KitCard = memo(function KitCard({ db, st, setKit, loadKit, setSaved
           {GUN_SLOTS.map((s) => {
             const w = kit.guns?.[s] ? db.weaponById.get(kit.guns[s]!.id) : undefined;
             return (
-              <FieldRow key={s} label={SLOT_LABEL[s]} help={GUN_HELP[s]} htmlFor={`kit-${s}`} value={w ? kg(w.mass) : undefined}>
-                <Combobox id={`kit-${s}`} size="sm" aria-label={`${SLOT_LABEL[s]} weapon`} placeholder="None" options={gOpts[s]}
-                  value={kit.guns?.[s]?.id ?? ""} onValueChange={(v) => setKit(withGun(kit, s, v || null))} />
-              </FieldRow>
+              <div key={s}>
+                <FieldRow label={SLOT_LABEL[s]} help={GUN_HELP[s]} htmlFor={`kit-${s}`} value={w ? kg(w.mass) : undefined}>
+                  <Combobox id={`kit-${s}`} size="sm" aria-label={`${SLOT_LABEL[s]} weapon`} placeholder="None" options={gOpts[s]}
+                    value={kit.guns?.[s]?.id ?? ""} onValueChange={(v) => setKit(withGun(kit, s, v || null))} />
+                </FieldRow>
+                {w && <ItemExtras slot={s} id={w.id} kit={kit} setKit={setKit} rules={rules} tier={gunTier(w)} tone="neutral"
+                  tierTitle={`Weapon size ${w.size ?? "?"} (${w.subType ?? "no type"}), mass ${kg(w.mass)}. Guns have no weight class; sizes overlap in mass, see Weight and movement.`} />}
+              </div>
             );
           })}
           <FieldRow label="Free mass" htmlFor="kit-extra" help="Anything else carried (backpack contents), in the game's mass unit. Added to the total; no item behind it.">

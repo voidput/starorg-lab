@@ -21,7 +21,9 @@
     "bake:map": "uv run python scripts/build_map.py",
     "bake:map:ptu": "uv run python scripts/build_map.py --channel ptu",
     "bake:kit": "uv run python scripts/build_kit.py",
-    "bake:kit:ptu": "uv run python scripts/build_kit.py --channel ptu"
+    "bake:kit:ptu": "uv run python scripts/build_kit.py --channel ptu",
+    "bake:kit-rules": "uv run python scripts/build_kit_rules.py",
+    "bake:kit-rules:ptu": "uv run python scripts/build_kit_rules.py --channel ptu"
   },
   "keywords": [],
   "author": "",

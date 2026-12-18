@@ -1,8 +1,9 @@
 // The kit object (fps-kit-lab.md "The kit object"): an on-foot loadout, shared as ?k=<base64url(JSON)>.
 // Ids are record short names in lower case, never display names. Unknown fields survive decode and re-encode;
-// `v` bumps only on a breaking change. `x` holds page extensions (x.craft is crafting-bom's, kept untouched).
+// `v` bumps only on a breaking change. `x` holds page extensions; x.craft is the crafted quality per kit slot
+// (the shape crafting-bom gives a ship build), read and written by craftQ / withCraft.
 import { b64u, readShare } from "../shared/share.ts";
-import { ARMOR_SLOTS, GUN_SLOTS, type ArmorSlot, type GunSlot } from "../kitmodel.ts";
+import { ARMOR_SLOTS, clampQ, GUN_SLOTS, type ArmorSlot, type GunSlot } from "../kitmodel.ts";
 
 export type { ArmorSlot, GunSlot } from "../kitmodel.ts";
 export interface KitGun { id: string; att?: Partial<Record<"optics" | "barrel" | "underbarrel", string>> }
@@ -14,7 +15,7 @@ export interface KitV1 {
   belt?: { mags?: Partial<Record<GunSlot, number>>; items?: Record<string, number> }; // items: grenade / pen id -> count
   extra?: number;                               // free mass (backpack contents), game mass units
   name?: string;                                // max 40 chars
-  x?: Record<string, unknown>;                  // page extensions; x.craft reserved for crafting-bom
+  x?: Record<string, unknown>;                  // page extensions; x.craft = {q: {<slot>: 0..1000}, all?: n}
 }
 
 export const NAME_MAX = 40;
@@ -93,6 +94,33 @@ export function resolveKit(k: KitV1, ch: string, look: KitLookup): { kit: KitV1;
     kit.guns = g;
   }
   return { kit, dropped };
+}
+
+/** Crafted quality of a kit slot (x.craft, the shape crafting-bom gives a build: {q: {slot: 0..1000}, all?: n}):
+ *  the slot's own value, else `all`; null = a stock item. */
+export function craftQ(k: KitV1, s: ArmorSlot | GunSlot): number | null {
+  const c = isObj(k.x) && isObj(k.x.craft) ? k.x.craft : null;
+  if (!c) return null;
+  const v = isObj(c.q) && c.q[s] !== undefined ? c.q[s] : c.all;
+  return typeof v === "number" && isFinite(v) ? clampQ(v) : null;
+}
+/** a kit with one slot's crafted quality set (0..1000) or cleared (null = stock). An `all` is first written out
+ *  to every filled slot, so clearing one slot does not fall back on it. Other fields of x and x.craft are kept. */
+export function withCraft(k: KitV1, s: ArmorSlot | GunSlot, q: number | null): KitV1 {
+  const x: Record<string, unknown> = { ...(isObj(k.x) ? k.x : {}) };
+  const c: Record<string, unknown> = { ...(isObj(x.craft) ? x.craft : {}) };
+  const qm: Record<string, unknown> = { ...(isObj(c.q) ? c.q : {}) };
+  if (typeof c.all === "number") {
+    for (const a of ARMOR_SLOTS) if (k.armor?.[a] && qm[a] === undefined) qm[a] = c.all;
+    for (const g of GUN_SLOTS) if (k.guns?.[g] && qm[g] === undefined) qm[g] = c.all;
+  }
+  delete c.all;
+  if (q == null) delete qm[s]; else qm[s] = clampQ(q);
+  if (Object.keys(qm).length) c.q = qm; else delete c.q;
+  if (Object.keys(c).length) x.craft = c; else delete x.craft;
+  const out: KitV1 = { ...k, x };
+  if (!Object.keys(x).length) delete out.x;
+  return out;
 }
 
 /** a kit with one slot set or cleared (other fields untouched) */
