@@ -231,7 +231,7 @@ jobs:
           git add public/fire.json public/fire-ptu.json public/fire-channels.json public/ttk.json public/ttk-ptu.json public/ttk-channels.json \
             public/snares/universe.json public/snares/universe-ptu.json \
             public/map.json public/map-ptu.json public/map-channels.json \
-            public/loadout.json public/loadout-ptu.json public/loadout-channels.json
+            public/loadout.json public/loadout-ptu.json public/loadout-channels.json \
             public/kit.json public/kit-ptu.json public/kit-channels.json
           if git diff --cached --quiet; then
             echo "::notice::no data change for $CHANNEL $BUILD"
