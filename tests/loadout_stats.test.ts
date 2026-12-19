@@ -17,9 +17,11 @@ const r = resolve(cd, stockBuild("live", "AEGS_Gladius"))!;
 
 // stock Gladius reproduces the dataset totals
 const d = defence(cd, r);
-ok(d.shield === 6336, `shield pool ${d.shield} = totals.shieldHealth 6,336`);
-ok(near(d.regen, 1204), `shield regen ${d.regen} = totals.shieldRegen 1,204 (full power: top band)`);
-ok(d.armor === 3300 && d.hull === 2350 && d.gens === 2 && d.faces === "Bubble", "armour 3,300, hull 2,350, 2 generators, bubble");
+// compared with the baked totals, not fixed numbers: they move with the build (6,336 / 1,204 / 3,300 on 4.10; 7,414 / 1,565.2 / 3,036 on 5.0)
+const tot = cd.L.ships.find((x) => x.id === "AEGS_Gladius")!.totals!;
+ok(d.shield > 0 && d.shield === tot.shieldHealth, `shield pool ${d.shield} = totals.shieldHealth ${tot.shieldHealth}`);
+ok(near(d.regen, tot.shieldRegen!), `shield regen ${d.regen} = totals.shieldRegen ${tot.shieldRegen} (full power: top band)`);
+ok(d.armor === tot.armorHealth && d.hull === 2350 && d.gens === 2 && d.faces === "Bubble", `armour ${d.armor} = totals.armorHealth, hull 2,350, 2 generators, bubble`);
 const p = powerBudget(cd, r);
 ok(p.supply === 16, `power supply ${p.supply} = totals.powerOutput 16`);
 ok(p.req.wpn === 4 && p.req.shd === 6 && p.req.cool === 6 && p.req.rad === 5 && p.req.qd === 3 && p.req.ls === 1 && p.req.thr === null, "requests: weapons 4 pips, shields 6, coolers 6, radar 5, quantum 3, life support 1, thrusters unknown");

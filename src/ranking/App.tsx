@@ -5,7 +5,7 @@ import { Link2, RotateCcw, Search } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TtkData } from "../ttkmodel.ts";
 import { k } from "../shared/format.ts";
-import { KNOWN_CHANNELS, useChannels } from "../shared/channels.ts";
+import { useChannels } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
@@ -66,7 +66,7 @@ function columnsFor(st: RankState): Column<RankRow>[] {
 }
 
 export function App() {
-  const { list: chans, ready } = useChannels("ttk");
+  const { list: chans, ready, known } = useChannels("ttk");
   const [st, setSt] = useState<RankState>(() => parseState(location.search, loadJson<Saved>(LS_KEY)));
   const set = useCallback((p: Partial<RankState>) => setSt((s) => ({ ...s, ...p })), []);
   const [data, setData] = useState<TtkData | null>(null);
@@ -132,7 +132,7 @@ export function App() {
     value: chan?.id ?? st.channel,
     onChange: (id) => { if (id !== st.channel) set({ channel: id }); },
     hint: "Game data for the whole table. Row links open TTK and Fire targets on the same version.",
-    options: [...KNOWN_CHANNELS, ...chans.filter((c) => !KNOWN_CHANNELS.some((x) => x.id === c.id))].map((c) => {
+    options: [...known, ...chans.filter((c) => !known.some((x) => x.id === c.id))].map((c) => {
       const have = chans.find((x) => x.id === c.id);
       return { id: c.id, label: have?.label ?? c.label, disabled: !have, title: have ? `${have.label} game data ${have.build ?? ""}` : `${c.label}: not baked yet` };
     }),

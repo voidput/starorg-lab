@@ -4,7 +4,7 @@
 import { Link2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { decodeKitData, decodeKitRules, environment, massBreakdown, massTiers, protectionCrafted, SLOT_LABEL, wornCrafted, type KitData, type KitDb, type KitRules, type KitRulesData } from "../kitmodel.ts";
-import { KNOWN_CHANNELS, useChannels } from "../shared/channels.ts";
+import { useChannels } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Card } from "../ui/Card.tsx";
@@ -23,7 +23,7 @@ import { TtkPanel, WeightPanel } from "./Weight.tsx";
 const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
 
 export function App() {
-  const { list: chanList, ready } = useChannels("kit");
+  const { list: chanList, ready, known } = useChannels("kit");
   const [st, setSt] = useState<St | null>(null);
   const [dbs, setDbs] = useState<Record<string, KitDb>>({});
   // a load error belongs to the channel that failed: switching to a channel already in clears it from view,
@@ -131,7 +131,7 @@ export function App() {
   const version = st ? {
     value: st.channel, onChange: setChannel,
     hint: "Game data for the whole page. The kit stays: pieces the other version lacks are dropped and listed.",
-    options: [...KNOWN_CHANNELS, ...chans.filter((c) => !KNOWN_CHANNELS.some((x) => x.id === c.id))].map((c) => {
+    options: [...known, ...chans.filter((c) => !known.some((x) => x.id === c.id))].map((c) => {
       const h = chans.find((x) => x.id === c.id);
       return { id: c.id, label: h?.label ?? c.label, disabled: !h, title: h ? `${h.label} game data ${h.build ?? ""}` : `${c.label}: not baked yet` };
     }),

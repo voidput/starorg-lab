@@ -16,7 +16,7 @@ import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, 
 import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
 import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
-import { KNOWN_CHANNELS, useChannels, type Channel } from "../shared/channels.ts";
+import { useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
 import { locate } from "../shared/position/locate.ts";
 import { adoptLinkPosition, PositionButton } from "../shared/position/PositionControl.tsx";
@@ -33,7 +33,7 @@ const SKEY = "starorg:map:v1";
 const HEAT = { ore: "--color-warning", trade: "--color-nominal", amenity: "--color-chart-3" };
 
 export function App() {
-  const { list: chans, ready: chansReady } = useChannels("map");
+  const { list: chans, ready: chansReady, known } = useChannels("map");
   const [st, setSt] = useState<MapState>(() => mergeState(loadJson<MapState>(SKEY), parseState(location.search)));
   const set = useCallback((p: Partial<MapState>) => setSt((s) => ({ ...s, ...p })), []);
   // an opt-in share link with a position (#me=x,y,z,<system>): read once, then dropped from the address bar
@@ -222,7 +222,7 @@ export function App() {
   const version: AppBarProps["version"] = {
     value: shownChan.id,
     onChange: (id) => { setSwitchErr(""); set({ channel: id }); },
-    options: [...KNOWN_CHANNELS, ...chans.filter((c) => !KNOWN_CHANNELS.some((x) => x.id === c.id))].map((c) => {
+    options: [...known, ...chans.filter((c) => !known.some((x) => x.id === c.id))].map((c) => {
       const have = chans.find((x) => x.id === c.id);
       return { id: c.id, label: have?.label ?? c.label, disabled: !have, title: have ? `${have.label} game data ${have.build ?? ""}` : `${c.label}: not baked yet` };
     }),

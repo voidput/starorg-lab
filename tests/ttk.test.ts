@@ -12,13 +12,14 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
   const ship = (n: string) => d.ships.find((s) => s.name === n)!;
   const mis = (n: string) => d.missiles.find((m) => m.name === n)!;
   ok(d.ships.length > 100 && d.guns.length > 100 && d.missiles.length > 40, `${file}: populated`);
-  const live = file === "ttk.json";
+  // 4.x builds have the older shield rules (bleed-through); by build, not channel: 5.0 went LIVE at 5.0.205
+  const v4 = Number(d.build.split(".")[0]) < 5;
   const [abP, rsP, rsE] = [R.absorption.physical![1], R.resistance.physical![1], R.resistance.energy![1]];
-  ok(R.absorption.energy![1] === 1 && (live ? near(abP, 0.45) && near(rsP, 0.25) && rsE === 0 : near(abP, 0.8) && near(rsP, 0.5) && near(rsE, 0.45)),
+  ok(R.absorption.energy![1] === 1 && (v4 ? near(abP, 0.45) && near(rsP, 0.25) && rsE === 0 : near(abP, 0.8) && near(rsP, 0.5) && near(rsE, 0.45)),
     `${file}: shield rules physical absorb ${abP} resist ${rsP}, energy resist ${rsE}`);
 
   const g = ship("Aegis Gladius");
-  ok(g.shield.hp === (live ? 6336 : 7414) && g.armor.hp === (live ? 3300 : 3036) && g.shield.faces === 1, `${file}: Gladius ${g.shield.hp} shield, ${g.armor.hp} armour, bubble`);
+  ok(g.shield.hp === (v4 ? 6336 : 7414) && g.armor.hp === (v4 ? 3300 : 3036) && g.shield.faces === 1, `${file}: Gladius ${g.shield.hp} shield, ${g.armor.hp} armour, bubble`);
   ok(g.guns.length > 0 && g.guns.every((x) => d.guns.some((y) => y.id === x.id)), `${file}: Gladius stock guns resolve`);
 
   // one 800 physical hit on a full Gladius shield: 45 % absorbed, 25 % of that resisted, 55 % bleeds to the armour pool x 0.81
@@ -52,12 +53,12 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
   const spark = mis("Spark I Missile");
   const a = missileTtk(g, R, spark, { hull: 2134 });
   // a dead hull ends the fight: here bleed-through strips the armour and kills the hull before the shield ever drops
-  if (live) ok(a.count.armor! < (a.count.shield ?? Infinity) && a.count.hull != null, `${file}: Sparks empty the Gladius armour before the shield drops (bleed-through)`);
+  if (v4) ok(a.count.armor! < (a.count.shield ?? Infinity) && a.count.hull != null, `${file}: Sparks empty the Gladius armour before the shield drops (bleed-through)`);
   else ok(a.count.hull! > missileTtk(g, d.shieldRules, spark, { hull: 2134 }).count.armor!, `${file}: Sparks: hull after armour`);
   ok(a.count.hull != null && a.count.hull >= a.count.armor!, `${file}: hull after armour`);
   const sp = missileTtk(g, R, spark, { hull: 2134, interval: 15 });
   ok(sp.count.hull! >= a.count.hull!, `${file}: spaced Sparks need at least as many (${sp.count.hull} vs ${a.count.hull} at once)`);
-  if (live) ok(sp.count.shield == null, `${file}: spaced Sparks: shield regens and never drops`);
+  if (v4) ok(sp.count.shield == null, `${file}: spaced Sparks: shield regens and never drops`);
   const noHull = missileTtk(g, R, spark, {});
   ok(noHull.count.hull == null && !noHull.never, `${file}: no hull HP: stop at armour`);
 
@@ -75,7 +76,7 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
   const once = missileTtk(g, R, dom, { hull: 4000 }), sal = missileTtk(g, R, dom, { hull: 4000, salvo: sv }), one = missileTtk(g, R, dom, { hull: 4000, salvo: { ...sv, size: 1 } });
   ok(sal.count.hull === once.count.hull && one.count.hull === once.count.hull, `${file}: Dominators: salvos of 4 or 1 = all at once (${once.count.hull}) when the gap beats regen`);
   const slow = missileTtk(g, R, dom, { hull: 4000, salvo: { ...sv, size: 1, gap: 30 } });
-  if (live) ok(slow.count.hull === once.count.hull, `${file}: LIVE bleed-through: shield regen doesn't change the hull count (${slow.count.hull})`);
+  if (v4) ok(slow.count.hull === once.count.hull, `${file}: LIVE bleed-through: shield regen doesn't change the hull count (${slow.count.hull})`);
   else ok(slow.count.hull! > once.count.hull!, `${file}: PTU: a gap past the regen delay needs more (${slow.count.hull} vs ${once.count.hull})`);
 
   // guns: Gladius stock guns vs a Gladius, stages in order, sustained slower than burst
@@ -144,7 +145,7 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
 
   // beams: damage per second cut into 10 energy ticks a second
   const exo = d.guns.find((x) => x.name === "Exodus-10 Laser Beam")!;
-  ok(!!exo?.beam && exo.rate === 600 && near(exo.dmg.energy! * 10, exo.dps!) && exo.dps === (live ? 15000 : 36750) && attainable(exo) && exo.src?.ships?.includes("Aegis Idris-P") === true,
+  ok(!!exo?.beam && exo.rate === 600 && near(exo.dmg.energy! * 10, exo.dps!) && exo.dps === (v4 ? 15000 : 36750) && attainable(exo) && exo.src?.ships?.includes("Aegis Idris-P") === true,
     `${file}: Exodus-10 beam ${exo.dps} energy DPS as 10 ticks / s, Idris nose module`);
   const ex = gunTtk(g, R, [{ gun: exo, count: 1 }], { hull: g.hull });
   ok(!ex.never && near(ex.dps, exo.dps!) && ex.time.hull! < 2, `${file}: one Exodus-10 kills a Gladius in ${ex.time.hull!.toFixed(1)} s`);
@@ -302,7 +303,8 @@ for (const file of ["ttk.json", "ttk-ptu.json"]) {
 {
   const N = { oneFace: true, absorb: "share", deflect: "scale", bleedResist: true, poolBy: "both", hullBare: true, hullOrder: "graded" } as const;
   const load = (f: string): TtkData => JSON.parse(readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"));
-  const live = load("ttk.json"), ptu = load("ttk-ptu.json");
+  // the 4.10 references need 4.10 data: a cut of the last 4.10 LIVE bake (Perseus, its three reference guns, shield rules)
+  const live = load("../tests/fixtures/ttk-4.10-perseus.json"), ptu = load("ttk-ptu.json");
   const one = (d: TtkData, shield: boolean, armour: number) => {
     const s = d.ships.find((x) => x.id === "RSI_Perseus")!, g = d.guns.find((x) => x.name === "RSI Medusa Cannon")!, st = fresh(s, { ...N, hull: s.hull });
     if (!shield) st.shield = 0;
