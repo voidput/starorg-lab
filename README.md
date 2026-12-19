@@ -10,6 +10,8 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Loadout (`loadout.html`) | A ship's component and weapon fit: power, cooling, shields and gun totals for the chosen parts; builds shared as `?b=` links and opened in Time to kill. |
 | Ranking (`ranking.html`) | Every ship in one sortable table: stock burst and sustained DPS, shields, hull and effective hit points (model numbers are marked). |
 | FPS kit (`kit.html`) | An on-foot armour kit: share of each damage type let through per body zone, temperature range, radiation, storage and mass; kits shared as `?k=` links. Weight tiers, the speed-by-weight steps with the distance to the next one, and crafted quality sliders per item. Time to kill and the belt come later. |
+| Missions (`missions.html`) | Every contract in the game files: giver, type, system, lawful or illegal, payout where the files state one, standing needed, reputation earned, items and blueprints awarded, and the contracts it needs or unlocks. Shared as URL links; `?bp=<id>` lists the contracts that award a blueprint. |
+| Blueprints (`blueprints.html`) | Every crafting blueprint: recipe (materials, amounts, minimum quality), craft time, the contracts that award it with their odds, other ways to get the item, and an owned list kept in this browser. `?m=<id>` lists what one contract awards. |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
 | Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, an amenity finder (quick picks for refinery, freight elevator, loading dock, clinic; "only matches" hides the rest), a hover card per place (amenities, ores, terminals), mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
 
@@ -28,6 +30,23 @@ npm test           # model checks (node, no browser)
 npm run build      # static site in dist/
 ```
 
+### Home page previews
+
+Each home card shows a screenshot of its page (`public/previews/<id>.webp`, 800x500) and a mark (lucide icon on a
+chart-colour tile; the StarOrg Codex and RSI+ cards use those apps' own logos from `public/marks/`). Icon, tint,
+logo and preview are fields of the page registry, `src/ui/pages.ts`. Refresh the screenshots after a UI change:
+
+```bash
+npm run dev                    # or any server; PREVIEW_BASE=http://host:port overrides http://localhost:5199
+npm run previews               # all cards; `npm run previews -- map ttk` for some
+```
+
+`scripts/capture_previews.mjs` opens each page in Chromium (playwright-core, `CHROMIUM` overrides `/usr/bin/chromium`)
+at 1280x800, puts it in a state worth showing (two builds in Time to kill, a kit loaded, a contract and a blueprint
+open, refineries ringed on the map), crops below the app bar and encodes WebP with ImageMagick (`magick`). Hullprint,
+Turret sim and Bindings are shot from their live sites; a page that does not load keeps its old preview and the
+script exits 1.
+
 ## Data
 
 `public/{ttk,fire,ordnance}.json` (LIVE) and `*-ptu.json` (PTU), with a `*-channels.json` index each, are baked
@@ -42,6 +61,7 @@ npm run bake:fire:ptu && npm run bake:ordnance:ptu && npm run bake:ttk:ptu
 npm run bake:snares && npm run bake:snares:ptu   # public/snares/universe*.json
 npm run bake:map && npm run bake:map:ptu         # public/map*.json (+ map-uex.json from the LIVE UEX snapshot)
 npm run bake:kit && npm run bake:kit:ptu         # public/kit*.json (game-armor.json + game-weapons.json)
+npm run bake:contracts && npm run bake:contracts:ptu   # public/{missions,blueprints}*.json (contracts, broker entries, blueprints, reward pools)
 npm run bake:kit-rules && npm run bake:kit-rules:ptu   # public/kit-rules*.json (speed steps, crafting modifiers; raw records, local bake like ordnance)
 npm run test:bake                                # baker checks: fixture always; determinism + committed files only with $SC_GAMEDATA
                                                  # (says "real datasets NOT checked" without it; KIT_TEST_REQUIRE_DATA=1 makes that fail)
@@ -55,7 +75,7 @@ stamped with the game build; the baker refuses records whose build differs from 
 uv run python scripts/records.py --channel live   # SC_ROOT (install folder) / SC_DATA_P4K / STARBREAKER_BIN override paths
 ```
 
-CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares, map and FPS kit data when a new dump is published to
+CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, loadout, snares, map, FPS kit, missions and blueprints data when a new dump is published to
 [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps) and deploys the site (`pages.yml`).
 
 ## Code map
@@ -66,9 +86,11 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares, map 
 - `src/snares/`: snare planner (`lib/` solver and planner, `usePlanner.ts` state, `panels/`); `scripts/snares/build-data.mjs`: its baker.
 - `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker.
 - `src/kitmodel.ts`: FPS kit model (protection by zone, environment, mass); page in `src/kit/` (kit object and `?k=` codec in `schema.ts`); `scripts/build_kit.py`: its baker.
+- `src/contracts/data.ts`: missions and blueprints schema, filters, award odds and the cross-links; pages in `src/missions/` and `src/blueprints/`; `scripts/build_contracts.py`: their baker. Pipeline and files: [docs/missions-and-blueprints.md](docs/missions-and-blueprints.md).
 - `src/shared/`: channels index, localStorage, number formats, share-link codec (`share.ts`).
 - `src/ui/`: shared React shell and primitives (React 19, Tailwind v4, Radix, cmdk); `src/footer.ts`: site footer.
 - `scripts/build_{fire,ttk,ordnance}.py`: bakers; `scripts/missile_{controllers,fit}.py`: salvo limits and missile fit.
+- `src/home/`: home page (`main.tsx`, card marks in `marks.tsx`); `scripts/capture_previews.mjs`: its card screenshots.
 - `tests/`: node checks of the models and page state.
 
 ## Licence

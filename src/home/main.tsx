@@ -1,19 +1,18 @@
 // Lab home (index.html): what each page answers, grouped; cards come from the page registry (src/ui/pages.ts).
 import "../ui/fonts.ts";
 import "../ui/theme.css";
-import { ArrowRight, ArrowUpRight, BookOpenText, Crosshair, FileCode2, Flame, Gamepad2, GitCompareArrows, Link2, ListOrdered, Map as MapIcon, Puzzle, Radar, Rocket, ScanEye, Shield, Timer, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowRight, ArrowUpRight, FileCode2, GitCompareArrows, Link2, type LucideIcon } from "lucide-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import logo from "../brand/starorg-logo.webp";
 import { useChannels } from "../shared/channels.ts";
 import { AppBar } from "../ui/AppBar.tsx";
-import { homeGroups, PAGES, type PageId } from "../ui/pages.ts";
+import { homeGroups, PAGES, type HomeCard, type PageId } from "../ui/pages.ts";
 import { mountFooter } from "../footer.ts";
+import { Mark } from "./marks.tsx";
 
-const ICON: Partial<Record<PageId, LucideIcon>> = {
-  ttk: Timer, fire: Flame, ordnance: Rocket, loadout: Wrench, ranking: ListOrdered, kit: Shield,
-  snares: Radar, map: MapIcon, hullprint: ScanEye, sim: Crosshair, binds: Gamepad2, codex: BookOpenText, rsiplus: Puzzle,
-};
+const CARDS: HomeCard[] = homeGroups().flatMap((g) => g.cards);
+const card = (id: PageId) => CARDS.find((c) => c.id === id)!;
 
 /** the three pages most people come for, each under the question it answers */
 const START: { id: PageId; ask: string; say: string }[] = [
@@ -59,8 +58,40 @@ function DataPanel() {
         {ready && rows.length === 0 && <dd className="col-span-2 m-0 text-muted">Build number not available</dd>}
         {!ready && <dd className="col-span-2 m-0 text-muted">Reading…</dd>}
       </dl>
-      <p className="m-0 mt-3 border-t border-line-soft pt-3 text-xs text-muted">Game build each tool is reading. Missiles &amp; CM can trail a PTU build; each page shows its own.</p>
+      <p className="m-0 mt-3 border-t border-line-soft pt-3 text-xs text-muted">Game build each tool is reading. Missiles &amp; CM, Missions and Blueprints can be on another PTU build (their PTU data comes from its own extract); each page shows its own.</p>
     </aside>
+  );
+}
+
+/** a tool card: the page's preview on top (fixed 8:5 box, so no layout shift), then its mark, title and blurb */
+function ToolCard({ t }: { t: HomeCard }) {
+  const external = /^https?:/.test(t.href);
+  const title = t.title.replace(/\s*↗$/, "");
+  return (
+    <a href={t.href} className="card card-link group flex min-w-0 flex-col overflow-hidden no-underline motion-reduce:transform-none">
+      {t.preview && (
+        <span className="relative block aspect-[8/5] overflow-hidden border-b border-line bg-void">
+          <img src={t.preview} alt="" width={800} height={500} loading="lazy" decoding="async"
+            className="h-full w-full object-cover [object-position:left_top] opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100 motion-reduce:transform-none" />
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-card/80 to-transparent" />
+          {external && (
+            <span aria-hidden className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md border border-line bg-void/85 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-muted backdrop-blur-sm">
+              Separate site <ArrowUpRight className="h-3 w-3" />
+            </span>
+          )}
+        </span>
+      )}
+      <span className="flex min-w-0 flex-1 gap-3 p-4">
+        <Mark icon={t.icon} tint={t.tint} logo={t.logo} />
+        <span className="min-w-0 break-words">
+          <h3 className="m-0 mb-1 flex items-center gap-1.5 font-orbitron text-sm font-bold uppercase tracking-[0.12em] text-fg">
+            {title}
+            {external && <><ArrowUpRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted" /><span className="sr-only"> (separate site)</span></>}
+          </h3>
+          <span className="block text-sm text-muted">{t.blurb.replace(/\s*\(separate site\)\.?$/, ".").replace(/\.\.$/, ".")}</span>
+        </span>
+      </span>
+    </a>
   );
 }
 
@@ -100,18 +131,13 @@ function Home() {
           <h2 id="apps-h" className={eyebrow}><Tick />Apps to install<Rule /></h2>
           <div className="grid gap-3 md:grid-cols-2">
             {(homeGroups().find((g) => g.group === APP_GROUP)?.cards ?? []).map((t) => {
-              const Icon = ICON[t.id as PageId];
               const app = APP[t.id as PageId];
               return (
                 <a key={t.id} href={t.href} target="_blank" rel="noopener noreferrer"
                   className="card card-link hud-reticle-brackets group relative flex flex-col overflow-hidden border-accent/40 p-5 no-underline motion-reduce:transform-none sm:p-6">
                   <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(28rem_14rem_at_0%_0%,rgba(37,99,235,0.2),transparent_70%)]" />
                   <span className="relative flex items-center gap-4">
-                    {Icon && (
-                      <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-accent/40 bg-accent/15 text-accent-300 shadow-glow-md">
-                        <Icon className="h-7 w-7" />
-                      </span>
-                    )}
+                    <Mark icon={t.icon} tint={t.tint} logo={t.logo} size="lg" />
                     <span className="min-w-0">
                       {app && <span className="mb-1 block font-mono text-[11px] font-semibold uppercase tracking-widest text-accent-300">{app.kind}</span>}
                       <h3 className="m-0 font-orbitron text-xl leading-tight font-bold text-fg">{t.title.replace(/\s*↗$/, "")}</h3>
@@ -133,13 +159,11 @@ function Home() {
           <h2 id="start-h" className={eyebrow}><Tick />Start here<Rule /></h2>
           <div className="grid gap-3 md:grid-cols-3">
             {START.map((t) => {
-              const Icon = ICON[t.id]!;
               const page = PAGES.find((p) => p.id === t.id)!;
+              const c = card(t.id);
               return (
                 <a key={t.id} href={page.href} className="card card-link hud-reticle-brackets group flex flex-col p-5 no-underline motion-reduce:transform-none">
-                  <span aria-hidden className="mb-4 grid h-11 w-11 place-items-center rounded-lg border border-accent/30 bg-accent/10 text-accent-300">
-                    <Icon className="h-5 w-5" />
-                  </span>
+                  <Mark icon={c.icon} tint={c.tint} size="md" className="mb-4" />
                   <h3 className="m-0 font-orbitron text-lg leading-snug font-semibold text-fg">{t.ask}</h3>
                   <span className="mt-2 block text-sm text-muted">{t.say}</span>
                   <span className="mt-auto flex items-center gap-1.5 pt-4 font-mono text-xs font-semibold uppercase tracking-widest text-accent-300">
@@ -156,27 +180,8 @@ function Home() {
         {homeGroups().filter((g) => g.group !== APP_GROUP).map((g) => (
           <section key={g.group} aria-labelledby={`group-${g.cards[0].id}`} className="mb-8">
             <h2 id={`group-${g.cards[0].id}`} className={eyebrow}><Tick />{g.group}<Rule /></h2>
-            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))]">
-              {g.cards.map((t) => {
-                const Icon = ICON[t.id as PageId];
-                const external = /^https?:/.test(t.href);
-                return (
-                  <a key={t.id} href={t.href} className="card card-link flex gap-3 p-4 no-underline motion-reduce:transform-none">
-                    {Icon && (
-                      <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-accent/30 bg-accent/10 text-accent-300">
-                        <Icon className="h-[18px] w-[18px]" />
-                      </span>
-                    )}
-                    <span className="min-w-0 break-words">
-                      <h3 className="m-0 mb-1 flex items-center gap-1.5 font-orbitron text-sm font-bold uppercase tracking-[0.12em] text-fg">
-                        {t.title.replace(/\s*↗$/, "")}
-                        {external && <><ArrowUpRight aria-hidden className="h-3.5 w-3.5 text-muted" /><span className="sr-only"> (separate site)</span></>}
-                      </h3>
-                      <span className="block text-sm text-muted">{t.blurb.replace(/\s*\(separate site\)\.?$/, ".").replace(/\.\.$/, ".")}</span>
-                    </span>
-                  </a>
-                );
-              })}
+            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(18rem,100%),1fr))]">
+              {g.cards.map((t) => <ToolCard key={t.id} t={t} />)}
             </div>
           </section>
         ))}

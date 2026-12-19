@@ -2,38 +2,52 @@
 // Order is nav order. `group` and `blurb` drive the home page; `nav: false` keeps an entry off the nav row
 // (home card only). External entries are tools still on their own sites, or installable apps that link to their
 // store listing ("Apps and extensions"); see docs/plans/specs/unified-lab.md.
-export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Navigation", "Training", "Controls", "Apps and extensions"] as const;
+export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Missions and crafting", "Navigation", "Training", "Controls", "Apps and extensions"] as const;
 export type Group = (typeof GROUPS)[number];
 
-type Page = { id: string; label: string; href: string; group?: Group; title?: string; blurb?: string; nav?: boolean };
+/** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
+ * theme's chart colours (1..10). */
+export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle"] as const;
+export type MarkIcon = (typeof MARK_ICONS)[number];
+export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+/** `icon` + `tint` = the card mark; `logo` = the app's own logo (public path) shown instead of the icon;
+ * `preview` = a screenshot of the page (public path, 800x500 WebP from scripts/capture_previews.mjs). */
+type Page = { id: string; label: string; href: string; group?: Group; title?: string; blurb?: string; nav?: boolean;
+  icon?: MarkIcon; tint?: Tint; logo?: string; preview?: string };
 
 export const PAGES = [
   { id: "home", label: "Lab", href: "./" },
-  { id: "ttk", label: "Time to kill", href: "./ttk.html", group: "Combat numbers",
+  { id: "ttk", label: "Time to kill", href: "./ttk.html", group: "Combat numbers", icon: "Timer", tint: 3, preview: "./previews/ttk.webp",
     blurb: "Ship guns and missiles against a ship's shields, armour and hull: compare up to 8 builds, LIVE and PTU." },
-  { id: "fire", label: "Fire targets", href: "./fire.html", group: "Combat numbers",
+  { id: "fire", label: "Fire targets", href: "./fire.html", group: "Combat numbers", icon: "Flame", tint: 6, preview: "./previews/fire.webp",
     blurb: "Which components burn, what a fire costs a ship, and the order to kill parts in." },
-  { id: "ordnance", label: "Missiles & CM", href: "./ordnance.html", group: "Combat numbers", title: "Missiles & countermeasures",
+  { id: "ordnance", label: "Missiles & CM", href: "./ordnance.html", group: "Combat numbers", icon: "Rocket", tint: 2, preview: "./previews/ordnance.webp", title: "Missiles & countermeasures",
     blurb: "Lock ranges, signatures, flares and noise needed, missile by missile." },
-  { id: "loadout", label: "Loadout", href: "./loadout.html", group: "Ships and builds", title: "Loadout workbench",
+  { id: "loadout", label: "Loadout", href: "./loadout.html", group: "Ships and builds", icon: "Wrench", tint: 1, preview: "./previews/loadout.webp", title: "Loadout workbench",
     blurb: "A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build." },
-  { id: "ranking", label: "Ranking", href: "./ranking.html", group: "Ships and builds",
+  { id: "ranking", label: "Ranking", href: "./ranking.html", group: "Ships and builds", icon: "ListOrdered", tint: 7, preview: "./previews/ranking.webp",
     blurb: "Every ship's stock build in one sortable table: DPS, shield, armour and hull, LIVE and PTU." },
-  { id: "kit", label: "FPS kit", href: "./kit.html", group: "On foot",
+  { id: "kit", label: "FPS kit", href: "./kit.html", group: "On foot", icon: "Shield", tint: 4, preview: "./previews/kit.webp",
     blurb: "Build an armour kit: what it lets through per body zone and damage type, temperature, radiation, storage and mass." },
-  { id: "snares", label: "Snares", href: "./snares.html", group: "Navigation",
+  { id: "missions", label: "Missions", href: "./missions.html", group: "Missions and crafting", icon: "ScrollText", tint: 2, preview: "./previews/missions.webp",
+    blurb: "Every contract in the files: giver, type, system, payout, standing needed, reputation earned and the blueprints it can award." },
+  { id: "blueprints", label: "Blueprints", href: "./blueprints.html", group: "Missions and crafting", icon: "Hammer", tint: 8, preview: "./previews/blueprints.webp",
+    blurb: "Crafting blueprints: materials and craft time, which contracts award each one and at what odds, and a list of the ones you own." },
+  { id: "snares", label: "Snares", href: "./snares.html", group: "Navigation", icon: "Radar", tint: 5, preview: "./previews/snares.webp",
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
-  { id: "map", label: "Map", href: "./map.html", group: "Navigation",
+  { id: "map", label: "Map", href: "./map.html", group: "Navigation", icon: "Map", tint: 4, preview: "./previews/map.webp",
     blurb: "Interactive map of Stanton, Pyro and Nyx: locations by type, mining resources, armistice and monitored zones, trade terminals." },
-  { id: "hullprint", label: "Hullprint ↗", href: "https://hullprint.starorg.tools/", group: "Training", nav: false,
+  { id: "hullprint", label: "Hullprint ↗", href: "https://hullprint.starorg.tools/", group: "Training", icon: "ScanEye", tint: 9, preview: "./previews/hullprint.webp", nav: false,
     blurb: "Name the ship from its silhouette or target hologram (separate site)." },
-  { id: "sim", label: "Turret sim ↗", href: "https://mcsim.starorg.tools/", group: "Training",
+  { id: "sim", label: "Turret sim ↗", href: "https://mcsim.starorg.tools/", group: "Training", icon: "Crosshair", tint: 3, preview: "./previews/sim.webp",
     blurb: "Multicrew turret firing arcs and coverage on 3D ships (separate site)." },
-  { id: "binds", label: "Bindings ↗", href: "https://bindscape.starorg.tools/", group: "Controls", nav: false,
+  { id: "binds", label: "Bindings ↗", href: "https://bindscape.starorg.tools/", group: "Controls", icon: "Gamepad2", tint: 10, preview: "./previews/binds.webp", nav: false,
     blurb: "See and edit your binds per stick and button (separate site)." },
-  { id: "codex", label: "StarOrg Codex ↗", href: "https://apps.microsoft.com/detail/9NWHZD6MLMLD", group: "Apps and extensions", nav: false,
+  { id: "codex", label: "StarOrg Codex ↗", href: "https://apps.microsoft.com/detail/9NWHZD6MLMLD", group: "Apps and extensions", icon: "BookOpenText", tint: 7, logo: "./marks/codex.webp", nav: false,
     blurb: "Clearer item, ship and mission text in game: sizes, grades and stats in the names, built from your own install and removable in one click." },
-  { id: "rsiplus", label: "RSI+ ↗", href: "https://chromewebstore.google.com/detail/jpdcafgdkkhgffohcddpebmippacbide", group: "Apps and extensions", nav: false,
+  { id: "rsiplus", label: "RSI+ ↗", href: "https://chromewebstore.google.com/detail/jpdcafgdkkhgffohcddpebmippacbide", group: "Apps and extensions", icon: "Puzzle", tint: 1, logo: "./marks/rsiplus.svg", nav: false,
     blurb: "The tools the RSI site is missing: hangar and buyback explorers, a CCU planner and Spectrum read tracking. Installs in Chrome, Edge and Brave." },
 ] as const satisfies readonly Page[];
 export type PageId = (typeof PAGES)[number]["id"];
@@ -42,10 +56,12 @@ export type PageId = (typeof PAGES)[number]["id"];
 export const NAV_PAGES = PAGES.filter((p) => !("nav" in p && p.nav === false));
 
 /** Home page cards, grouped in GROUPS order; groups with no page are left out. */
-export function homeGroups(): { group: Group; cards: { id: string; href: string; title: string; blurb: string }[] }[] {
+export type HomeCard = { id: string; href: string; title: string; blurb: string; icon: MarkIcon; tint: Tint; logo?: string; preview?: string };
+export function homeGroups(): { group: Group; cards: HomeCard[] }[] {
   return GROUPS.map((group) => ({
     group,
     cards: PAGES.flatMap((p) => ("group" in p && p.group === group
-      ? [{ id: p.id, href: p.href, title: "title" in p ? p.title : p.label, blurb: p.blurb }] : [])),
+      ? [{ id: p.id, href: p.href, title: "title" in p ? p.title : p.label, blurb: p.blurb, icon: p.icon, tint: p.tint,
+        logo: "logo" in p ? p.logo : undefined, preview: "preview" in p ? p.preview : undefined }] : [])),
   })).filter((g) => g.cards.length > 0);
 }

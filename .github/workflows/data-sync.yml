@@ -1,6 +1,7 @@
 name: Data Sync
 
-# Re-bake fire targets, time-to-kill, loadout (public/loadout*.json), snares (public/snares/universe*.json), map (public/map*.json) and FPS kit (public/kit*.json) data from a published sc-gamedata dump and deploy.
+# Re-bake fire targets, time-to-kill, loadout (public/loadout*.json), snares (public/snares/universe*.json), map (public/map*.json), FPS kit (public/kit*.json),
+# missions and blueprints (public/missions*.json, public/blueprints*.json) data from a published sc-gamedata dump and deploy.
 # Triggered by voidput/sc-gamedata-dumps (fanout.yml) or by hand. build_fire.py / build_ttk.py bake from parsed
 # datasets only (game-fire, game-ships, game-ship-components, game-weapons). Ordnance
 # (build_ordnance.py) still needs raw records the dumps never carry, so it stays a local bake.
@@ -219,6 +220,32 @@ jobs:
             exit 0
           fi
 
+      - name: Bake missions and blueprints data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+          BUILD: ${{ steps.check.outputs.build }}
+        run: |
+          set -euo pipefail
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          # game-item-obtain.json is optional (other sources of a crafted item); the rest are required.
+          for f in game-contracts game-missions game-blueprints game-reputation game-strings-english game-item-tags game-commodities game-starmap game-ships; do
+            [ -f "$SC_GAMEDATA/$DIR/$f.json" ] || { echo "::notice::dump has no $f.json; missions and blueprints data left as is"; exit 0; }
+          done
+          # Like the kit step: a dump the baker refuses (inputs of different builds, a raw loc string, a file over the
+          # 4 MB budget) must not hold back the other data, so warn and keep the committed files.
+          if ! uv run python scripts/build_contracts.py --channel "$CH"; then
+            echo "::warning::build_contracts.py failed on this dump; missions and blueprints data left as is"
+            git checkout -- public/missions.json public/missions-ptu.json public/missions-channels.json \
+              public/blueprints.json public/blueprints-ptu.json public/blueprints-channels.json || true
+            exit 0
+          fi
+          for OUT in public/missions.json public/blueprints.json; do
+            [ "$CH" = ptu ] && OUT="${OUT%.json}-ptu.json"
+            GOT=$(jq -r '.build // empty' "$OUT")
+            [ "$GOT" = "$BUILD" ] || echo "::warning::baked $OUT is build '$GOT', expected '$BUILD'"
+          done
+
       - name: Commit and push
         id: commit
         if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
@@ -232,7 +259,9 @@ jobs:
             public/snares/universe.json public/snares/universe-ptu.json \
             public/map.json public/map-ptu.json public/map-channels.json \
             public/loadout.json public/loadout-ptu.json public/loadout-channels.json \
-            public/kit.json public/kit-ptu.json public/kit-channels.json
+            public/kit.json public/kit-ptu.json public/kit-channels.json \
+            public/missions.json public/missions-ptu.json public/missions-channels.json \
+            public/blueprints.json public/blueprints-ptu.json public/blueprints-channels.json
           if git diff --cached --quiet; then
             echo "::notice::no data change for $CHANNEL $BUILD"
             echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0

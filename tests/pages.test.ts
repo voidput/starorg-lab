@@ -1,7 +1,7 @@
 // Page registry (src/ui/pages.ts): ids unique, every local page has its html file and vite input, home groups.
 // Run: node --no-warnings tests/pages.test.ts
 import { existsSync, readFileSync } from "node:fs";
-import { GROUPS, NAV_PAGES, PAGES, homeGroups } from "../src/ui/pages.ts";
+import { GROUPS, MARK_ICONS, NAV_PAGES, PAGES, homeGroups } from "../src/ui/pages.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } else console.log("ok  ", m); };
@@ -35,6 +35,26 @@ const lo = PAGES.find((p) => p.id === "loadout");
 ok(!!lo && lo.href === "./loadout.html" && lo.label === "Loadout" && "group" in lo && lo.group === "Ships and builds", "loadout: id, file, label and group as the registry table");
 ok(GROUPS.indexOf("Ships and builds") === GROUPS.indexOf("Combat numbers") + 1 && GROUPS.indexOf("Ships and builds") < GROUPS.indexOf("Navigation"), "Ships and builds sits between Combat numbers and Navigation");
 ok(PAGES.findIndex((p) => p.id === "loadout") === PAGES.findIndex((p) => p.id === "ordnance") + 1, "loadout follows the combat pages in nav order");
+// docs/plans/specs/missions-and-blueprints.md: both pages on the nav row, in their own group after On foot, after kit in nav order, missions first
+const mc = groups.find((g) => g.group === "Missions and crafting");
+ok(!!mc && mc.cards.map((c) => c.id).join() === "missions,blueprints", "Missions and crafting holds missions then blueprints");
+ok(GROUPS.indexOf("Missions and crafting") === GROUPS.indexOf("On foot") + 1, "Missions and crafting follows On foot");
+ok(PAGES.findIndex((p) => p.id === "missions") === PAGES.findIndex((p) => p.id === "kit") + 1
+  && PAGES.findIndex((p) => p.id === "blueprints") === PAGES.findIndex((p) => p.id === "kit") + 2, "missions and blueprints follow kit in nav order");
+ok(["missions", "blueprints"].every((id) => NAV_PAGES.some((p) => p.id === id)), "missions and blueprints are on the nav row");
+ok(PAGES.find((p) => p.id === "missions")?.href === "./missions.html" && PAGES.find((p) => p.id === "blueprints")?.href === "./blueprints.html",
+  "missions and blueprints link their html files");
+// home card marks and previews (scripts/capture_previews.mjs writes public/previews/<id>.webp)
+const pub = (path: string) => new URL(`public/${path.replace(/^\.?\//, "")}`, root);
+ok(cards.every((c) => (MARK_ICONS as readonly string[]).includes(c.icon) && c.tint >= 1 && c.tint <= 10), "every card has a mark: a known icon and a chart tint");
+ok(cards.filter((c) => c.logo).every((c) => existsSync(pub(c.logo!))), "every app logo file exists in public/");
+ok(["codex", "rsiplus"].every((id) => !!cards.find((c) => c.id === id)?.logo), "the installable apps show their own logo");
+const withPreview = cards.filter((c) => c.preview);
+ok(withPreview.every((c) => existsSync(pub(c.preview!))), `every preview file exists (${withPreview.map((c) => c.id).join(", ")})`);
+ok(withPreview.every((c) => c.preview === `./previews/${c.id}.webp`), "previews are public/previews/<id>.webp");
+ok(cards.every((c) => c.preview || ["codex", "rsiplus"].includes(c.id)), "every tool card has a preview (apps: logo only)");
+const capture = readFileSync(new URL("scripts/capture_previews.mjs", root), "utf8");
+ok(withPreview.every((c) => capture.includes(`  ${c.id}: {`)), "every preview has a capture entry in scripts/capture_previews.mjs");
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("pages: all ok");

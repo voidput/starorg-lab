@@ -1,0 +1,18 @@
+// "How to read this" on the Missions page: the data caveats of docs/plans/specs/missions-and-blueprints.md, in order.
+import type { DefItem } from "../ui/DefList.tsx";
+
+export const CAVEATS: DefItem[] = [
+  { term: "Payout", tag: "data", children: <>Most contracts use a <b>calculated reward</b>. The game files carry no amount for it, so the column says "calculated". Amounts shown are stated ones only (fixed rewards and broker entries).</> },
+  { term: "Broker entries", tag: "data", children: <>Older mission records no contract generator points at. The files do not say whether the game still offers them. Hidden unless the source filter includes them.</> },
+  { term: "Success rewards", tag: "hypothesis", children: <>Rewards are those on the first outcome slot of a result, read as success. The five outcome slots are not named in the files; a pool or item on another slot is marked "other outcome".</> },
+  { term: "Times", tag: "hypothesis", children: <>Cooldown and time to complete are the files' numbers. No unit is stated; the values fit minutes, so the page labels them "min (unit assumed)".</> },
+  { term: "Places and systems", tag: "hypothesis", children: <>When a contract lists several localities or locations the files do not say whether all or any apply. The system filter matches any; places of location variants (subcontracts) count. A row with no system states no place.</> },
+  { term: "Needed contracts", tag: "data", children: <>Come from completion tags, which have no names. The files require a <b>tag total</b> (e.g. 500), and each granting contract adds its own count per completion, shown beside it as +N. A single completion of a contract that adds more than the total meets it.</> },
+  { term: "Broker chains", tag: "data", children: <>Broker entries can list other entries under <span className="font-mono">chain.requires</span> (shown as required first) and <span className="font-mono">chain.associated</span> (shown as the same chain). Whether every listed entry or any one of them is needed is not stated.</> },
+  { term: "Reputation", tag: "data", children: <>Amounts are stated ones. A few contracts use a <b>calculated</b> reputation: the faction is named but the files carry no amount. Requirements on an NPC's own standing (reliability, fired) name no faction; the scope is shown.</> },
+  { term: "Text in [brackets]", tag: "data", children: <>Is filled in by the game at run time. A row shown by its <span className="font-mono">record name</span> has a title the game builds entirely at run time.</> },
+  { term: "Blueprint odds", tag: "hypothesis", children: <>Chance x weight / pool weight. That assumes one draw per award, which the files do not state. "Guaranteed" = the pool is awarded at 100 % and holds only this blueprint; "1 of 13" = awarded at 100 %, one of 13 equal weights.</> },
+  { term: "Faction names", tag: "hypothesis", children: <>Names marked "name from contractor" or "name from record" in the faction filter are not stated as faction names in the files.</> },
+  { term: "Standing rules", tag: "hypothesis", children: <>The contract's own window, extra required standings and excluded ones are shown as stated; which layer wins when a handler and a contract disagree is an assumption of the dataset (contract first).</> },
+  { term: "Unreleased", tag: "data", children: <>Rows flagged <span className="font-mono">notForRelease</span> or <span className="font-mono">workInProgress</span> are developer or test content, hidden by default. A giver tagged <span className="font-mono">[PH]</span> is a placeholder name kept as the files write it.</> },
+];

@@ -1,0 +1,645 @@
+// Missions and blueprints: the baked shapes (public/missions*.json, public/blueprints*.json from
+// scripts/build_contracts.py) and the pure helpers both pages share: text match, systems, award odds, joins both
+// ways, filters, sort, paging, cross-links. No DOM, no React: node tests import this file directly.
+
+// ---------------------------------------------------------------- baked shapes
+
+export type SystemName = "Stanton" | "Pyro" | "Nyx";
+/** c = contract, l = legacy contract merged with its broker entry, b = broker entry no contract points at */
+export type MissionSource = "c" | "l" | "b";
+/** [record, name, where the name comes from] */
+export type FactionEntry = [record: string, name: string, src: "game" | "contractor" | "record"];
+/** [display name | null, minimum reputation | null, record short name] */
+export type StandingEntry = [name: string | null, minRep: number | null, record: string];
+/** [name, system bit mask] */
+export type PlaceEntry = [name: string, sys: number];
+/** [class name, display name | null] */
+export type ItemEntry = [cls: string, name: string | null];
+
+export interface MissionRow {
+  /** record GUID, lower case; the URL key (`m`) */
+  id: string;
+  /** record name (debugName; broker entry short name for `b`) */
+  k: string;
+  s: MissionSource;
+  /** indices into titles / descs / givers / types / gens */
+  t?: number; d?: number; g?: number; ty?: number; gn?: number;
+  /** 1 illegal, 0 lawful, absent = not stated */
+  il?: 0 | 1;
+  /** notForRelease / workInProgress (legacy: on either record) */
+  nr?: 1;
+  /** system bit mask over own places and subcontract places; absent = no place stated */
+  sy?: number;
+  /** places indices, own places only */
+  pl?: number[];
+  /** stated payout, stated maximum, currency when not UEC */
+  rw?: number; rwm?: number; cur?: string;
+  /** calculated reward: no amount in the files */
+  calc?: 1;
+  /** buy-in */
+  buy?: number;
+  /** reputation on success: [faction, scope, amount] */
+  rep?: [f: number, sc: number, amount: number][];
+  /** calculated reputation on success: [faction, scope]; the files carry no amount */
+  crep?: [f: number, sc: number][];
+  /** standing rules: [faction | -1 (none stated: the scope says what it is), scope, lo standing | -1, hi standing | -1, mode]
+   *  (mode: see RQ_MODE) */
+  rq?: [f: number, sc: number, lo: number, hi: number, mode: 0 | 1 | 2 | 3][];
+  /** crime stat window [min, max] */
+  cs?: [number | null, number | null];
+  /** completion tags needed: [tag indices, count] = a tag total of `count`; each granting contract adds its own
+   *  `giv` count per completion */
+  pre?: [tags: number[], count: number][];
+  /** completion tags that must be absent */
+  ex?: number[];
+  /** completion tags granted on success: [tag, count] */
+  giv?: [tag: number, count: number][];
+  /** broker chain: rows the files list under chain.requires, and under chain.associated (same chain, self left out) */
+  ch?: number[];
+  as?: number[];
+  /** blueprint pools: [pool, chance, 1 = on an outcome slot other than success] */
+  bp?: ([pool: number, chance: number] | [pool: number, chance: number, oc: 1])[];
+  /** item rewards: [item, amount, choice group (-1 always), weighting in the group (0 none), 1 = other outcome] */
+  it?: ([item: number, amount: number, choice: number, w: number] | [item: number, amount: number, choice: number, w: number, oc: 1])[];
+  /** scenario progress: [scenario, points] */
+  sp?: [scenario: string, points: number | null][];
+  /** difficulty digits: mechanical skill, mental load, risk of loss, game knowledge (0 = none stated) */
+  df?: [number, number, number, number];
+  /** broker difficulty */
+  dl?: number;
+  /** time to complete, personal cooldown (unit not stated; values fit minutes) */
+  ttc?: number; cd?: number;
+  once?: 1;
+  /** 0 = cannot be shared */
+  sh?: 0;
+  /** max players per instance when not 1 */
+  mp?: number;
+  /** number of subcontracts */
+  sub?: number;
+}
+
+export interface MissionPool {
+  /** pool record name */
+  n: string;
+  /** sum of weights */
+  w: number;
+  /** [blueprint id, blueprint name, weight] */
+  b: [id: string, name: string, weight: number][];
+}
+
+export interface MissionsData {
+  channel: string; build: string; extracted?: string;
+  /** the dump's note when its localisation is limited (no description text, fewer titles) */
+  redacted?: string;
+  counts: { contracts: number; legacy: number; broker: number; released: number; payout: number; calculated: number; untitled: number };
+  titles: string[]; descs: string[]; givers: string[];
+  /** [key, label] */
+  types: [key: string, label: string][];
+  gens: string[];
+  factions: FactionEntry[];
+  scopes: string[];
+  standings: StandingEntry[];
+  places: PlaceEntry[];
+  items: ItemEntry[];
+  /** same order (and indices) as BlueprintsData.pools of the same channel */
+  pools: MissionPool[];
+  /** per completion tag: indices of the rows whose `giv` grants it */
+  tags: number[][];
+  rows: MissionRow[];
+}
+
+export type BlueprintKind = "ship-component" | "ship-weapon" | "fps-weapon" | "fps-ammo" | "armor" | "mission-item" | "other";
+
+export interface BlueprintRow {
+  /** record GUID, lower case; URL key (`bp`) and owned-list key */
+  id: string;
+  /** record short name */
+  k: string;
+  /** name */
+  n: string;
+  /** the blueprint states no display name: `n` is the crafted item's name or the record name */
+  nn?: 1;
+  kd: BlueprintKind;
+  /** types index */
+  ty?: number;
+  /** armour class */
+  cl?: "Light" | "Medium" | "Heavy";
+  sz?: number;
+  gr?: number;
+  /** makers index */
+  mf?: number;
+  /** craft time, seconds */
+  ct?: number;
+  /** recipe: [slot, material, quantity (SCU for a resource, units for an item), minimum quality (0 none)] */
+  r: [slot: number, mat: number, qty: number, minQ: number][];
+  /** choose this many of the slots */
+  pick?: number;
+  /** irregular recipe tree: entries sharing a slot are alternatives */
+  rx?: 1;
+  /** other sources of the crafted item: 1 loot, 2 worn by an NPC, 4 Wikelo trade, 8 contract item award */
+  alt?: number;
+}
+
+export interface BlueprintPool {
+  n: string;
+  w: number;
+  /** [row index, weight] */
+  b: [row: number, weight: number][];
+}
+
+export interface BlueprintMission {
+  /** same id as the MissionRow */
+  id: string;
+  k: string;
+  /** title, null when the game builds it at run time */
+  t: string | null;
+  /** BlueprintsData.givers index */
+  g?: number;
+  sy?: number;
+  il?: 0 | 1;
+  nr?: 1;
+  /** [pool, chance, oc?] as MissionRow.bp */
+  p: ([pool: number, chance: number] | [pool: number, chance: number, oc: 1])[];
+}
+
+export interface BlueprintsData {
+  channel: string; build: string; extracted?: string;
+  /** awarded: a released contract can award it; awardedUnreleased: only unreleased contracts can */
+  counts: { blueprints: number; awarded: number; awardedUnreleased?: number; pools: number; missions: number; obtain: boolean };
+  types: string[];
+  /** [code, name] */
+  makers: [code: string, name: string][];
+  slots: string[];
+  /** [name, 0 resource | 1 item, key] */
+  mats: [name: string, kind: 0 | 1, key: string][];
+  givers: string[];
+  pools: BlueprintPool[];
+  missions: BlueprintMission[];
+  rows: BlueprintRow[];
+}
+
+/** rq modes */
+export const RQ_MODE = { own: 0, required: 1, excluded: 2, above: 3 } as const;
+
+// ---------------------------------------------------------------- guards
+
+const isObj = (j: unknown): j is Record<string, unknown> => !!j && typeof j === "object" && !Array.isArray(j);
+const arrays = (j: Record<string, unknown>, keys: string[]) => keys.every((k) => Array.isArray(j[k]));
+
+export function isMissionsData(j: unknown): j is MissionsData {
+  return isObj(j) && typeof j.build === "string" && isObj(j.counts)
+    && arrays(j, ["titles", "descs", "givers", "types", "gens", "factions", "scopes", "standings", "places", "items", "pools", "tags", "rows"]);
+}
+
+export function isBlueprintsData(j: unknown): j is BlueprintsData {
+  return isObj(j) && typeof j.build === "string" && isObj(j.counts)
+    && arrays(j, ["types", "makers", "slots", "mats", "givers", "pools", "missions", "rows"]);
+}
+
+// ---------------------------------------------------------------- text
+
+/** lower case, accents and punctuation off, single spaces */
+export function fold(s: string): string {
+  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** search words of a query */
+export function words(q: string): string[] {
+  return fold(q).split(" ").filter(Boolean);
+}
+
+/** every word is in the haystack (haystack folded here unless it already is) */
+export function matches(haystack: string, ws: string[]): boolean {
+  if (!ws.length) return true;
+  const h = ` ${fold(haystack)} `;
+  return ws.every((w) => h.includes(w));
+}
+
+// ---------------------------------------------------------------- systems
+
+export const SYSTEMS: SystemName[] = ["Stanton", "Pyro", "Nyx"];
+export const SYSTEM_BIT: Record<SystemName, number> = { Stanton: 1, Pyro: 2, Nyx: 4 };
+
+export function systemsOf(mask: number | undefined): SystemName[] {
+  return SYSTEMS.filter((s) => ((mask ?? 0) & SYSTEM_BIT[s]) !== 0);
+}
+
+/** unknown names are ignored */
+export function systemMask(names: readonly string[]): number {
+  return names.reduce((m, n) => m | (SYSTEM_BIT[n as SystemName] ?? 0), 0);
+}
+
+// ---------------------------------------------------------------- awards
+
+export type AwardClass = "sure" | "pool" | "chance" | "other";
+export interface Award {
+  cls: AwardClass;
+  /** chance the pool is awarded (0..1) */
+  chance: number;
+  /** weight / pool weight (0..1) */
+  share: number;
+  /** blueprints in the pool */
+  size: number;
+}
+
+/** other on a non-success outcome slot; sure = pool at 100 % holding only this blueprint; pool = at 100 %, one of several */
+export function award(chance: number, weight: number, poolWeight: number, size: number, oc?: number): Award {
+  const share = poolWeight > 0 ? weight / poolWeight : 0;
+  const cls: AwardClass = oc ? "other" : chance >= 1 && size === 1 ? "sure" : chance >= 1 ? "pool" : "chance";
+  return { cls, chance, share, size };
+}
+
+const AWARD_RANK: Record<AwardClass, number> = { sure: 0, pool: 1, chance: 2, other: 3 };
+export const awardRank = (a: Award): number => AWARD_RANK[a.cls];
+
+/** probability per completion, assuming one draw per award (the files do not state it) */
+export const awardOdds = (a: Award): number => (a.cls === "other" ? 0 : a.chance * a.share);
+
+const pct = (x: number) => `${Number((x * 100).toFixed(x * 100 < 10 ? 1 : 0))} %`;
+function shareText(share: number): string {
+  if (share >= 1) return "";
+  const inv = 1 / share;
+  return Math.abs(inv - Math.round(inv)) < 1e-6 ? `1 of ${Math.round(inv)}` : pct(share);
+}
+
+/** "Guaranteed", "1 of 13", "25 % x 1 of 6", "other outcome" */
+export function oddsText(a: Award): string {
+  if (a.cls === "other") return "other outcome";
+  if (a.cls === "sure") return "Guaranteed";
+  const sh = shareText(a.share);
+  if (a.chance >= 1) return sh || "Guaranteed";
+  return sh ? `${pct(a.chance)} x ${sh}` : pct(a.chance);
+}
+
+// ---------------------------------------------------------------- cross-links
+
+function href(page: string, p: Record<string, string | undefined>, order: string[]): string {
+  const q = new URLSearchParams();
+  for (const k of order) {
+    const v = p[k];
+    if (!v || (k === "channel" && v === "live")) continue;
+    q.set(k, v);
+  }
+  const s = q.toString();
+  return `./${page}${s ? `?${s}` : ""}`;
+}
+
+/** link into missions.html: `bp` filters to contracts awarding that blueprint, `m` opens a contract */
+export function missionsHref(p: { m?: string; bp?: string; giver?: string; dev?: string; channel?: string }): string {
+  return href("missions.html", p, ["giver", "bp", "dev", "m", "channel"]);
+}
+
+/** link into blueprints.html: `m` filters to a contract's blueprints, `bp` opens a blueprint */
+export function blueprintsHref(p: { bp?: string; m?: string; giver?: string; channel?: string }): string {
+  return href("blueprints.html", p, ["giver", "m", "bp", "channel"]);
+}
+
+// ---------------------------------------------------------------- missions: decode
+
+/** title, or the record name when the game builds the title at run time (`untitled`) */
+export function missionTitle(d: MissionsData, r: MissionRow): { text: string; untitled: boolean } {
+  return r.t !== undefined && d.titles[r.t] !== undefined ? { text: d.titles[r.t], untitled: false } : { text: r.k, untitled: true };
+}
+
+export const missionGiver = (d: MissionsData, r: MissionRow): string | null => (r.g !== undefined ? d.givers[r.g] ?? null : null);
+export const missionType = (d: MissionsData, r: MissionRow): [string, string] | null => (r.ty !== undefined ? d.types[r.ty] ?? null : null);
+
+/** faction record without "FactionReputation_": the URL value */
+export const factionSlug = (record: string): string => record.replace(/^FactionReputation_/, "");
+
+/** faction indices the row needs (rq, any mode) or pays reputation to */
+export function missionFactions(r: MissionRow): number[] {
+  const s = new Set<number>();
+  for (const x of r.rep ?? []) s.add(x[0]);
+  for (const x of r.rq ?? []) if (x[0] >= 0) s.add(x[0]);
+  for (const x of r.crep ?? []) s.add(x[0]);
+  return [...s];
+}
+
+/** reputation on success: a stated amount or a calculated one */
+export const givesRep = (r: MissionRow): boolean => repGain(r) > 0 || !!r.crep?.length;
+
+/** a payout amount above 0 is stated (fixed reward or its maximum) */
+export const statesPay = (r: MissionRow): boolean => Math.max(r.rw ?? 0, r.rwm ?? 0) > 0;
+
+/** sum of positive reputation amounts on success */
+export const repGain = (r: MissionRow): number => (r.rep ?? []).reduce((a, x) => a + (x[2] > 0 ? x[2] : 0), 0);
+
+/** lowest reputation the row's standing rules ask for (mode 0, else 1/3); null = no such rule */
+export function minRep(d: MissionsData, r: MissionRow): number | null {
+  const rules = r.rq ?? [];
+  const pick = rules.filter((x) => x[4] === 0 && x[2] >= 0);
+  const use = pick.length ? pick : rules.filter((x) => (x[4] === 1 || x[4] === 3) && x[2] >= 0);
+  const reps = use.map((x) => d.standings[x[2]]?.[1]).filter((v): v is number => typeof v === "number");
+  return reps.length ? Math.min(...reps) : null;
+}
+
+/** the row needs standing above 0 (a rule of mode 0/1/3 whose lower bound is above 0 or unknown; 3 = strictly above) */
+export function needsStanding(d: MissionsData, r: MissionRow): boolean {
+  return (r.rq ?? []).some((x) => {
+    if (x[4] === 2 || x[2] < 0) return false;
+    const rep = d.standings[x[2]]?.[1];
+    return rep == null || rep > 0 || (x[4] === 3 && rep >= 0);
+  });
+}
+
+/** "Jr. Contractor" / "Jr. Contractor to Elite Contractor" / "above Neutral" / "not Jr. Contractor to Elite Contractor" */
+export function standingLabel(d: MissionsData, lo: number, hi: number, mode: number): string {
+  const nm = (i: number) => (i < 0 ? "" : d.standings[i]?.[0] ?? d.standings[i]?.[2] ?? "");
+  const a = nm(lo), b = nm(hi);
+  const win = a && b ? (a === b ? a : `${a} to ${b}`) : a ? `${a} or higher` : b ? `${b} or lower` : "any";
+  if (mode === 3) return `above ${a || "any"}`;
+  if (mode === 2) return `not ${win}`;
+  return win;
+}
+
+/** distinct blueprint ids the row's pools hold */
+export function missionBlueprintIds(d: MissionsData, r: MissionRow): string[] {
+  const s = new Set<string>();
+  for (const [p] of r.bp ?? []) for (const b of d.pools[p]?.b ?? []) s.add(b[0]);
+  return [...s];
+}
+
+/** per pool of the row: its blueprints with their Award, surest first */
+export function poolAwards(d: MissionsData, r: MissionRow): { pool: MissionPool; chance: number; oc: boolean; awards: { id: string; name: string; award: Award }[] }[] {
+  return (r.bp ?? []).flatMap((x) => {
+    const pool = d.pools[x[0]];
+    if (!pool) return [];
+    const oc = x.length > 2;
+    const awards = pool.b.map(([id, name, w]) => ({ id, name, award: award(x[1], w, pool.w, pool.b.length, oc ? 1 : 0) }))
+      .sort((a, b) => b.award.share - a.award.share || a.name.localeCompare(b.name));
+    return [{ pool, chance: x[1], oc, awards }];
+  });
+}
+
+/** text searched by the q filter: title, giver, record name */
+export const missionSearchText = (d: MissionsData, r: MissionRow): string =>
+  [missionTitle(d, r).text, missionGiver(d, r) ?? "", r.k].join(" ");
+
+// ---------------------------------------------------------------- missions: index (joins)
+
+export interface MissionIndex {
+  d: MissionsData;
+  /** row id -> row index */
+  byId: Map<string, number>;
+  /** per row: distinct blueprint ids it can award */
+  bpIds: string[][];
+  /** blueprint id -> rows whose pools hold it */
+  byBlueprint: Map<string, number[]>;
+  /** per row, per `pre` entry: rows that grant any of its tags */
+  needs: number[][][];
+  /** per row: rows whose `pre` lists a tag this row grants, or whose broker chain requires this row */
+  unlocks: number[][];
+}
+
+export function indexMissions(d: MissionsData): MissionIndex {
+  const rows = Array.isArray(d.rows) ? d.rows : [];
+  const byId = new Map<string, number>();
+  const byBlueprint = new Map<string, number[]>();
+  const bpIds = rows.map((r, i) => {
+    byId.set(r.id, i);
+    const ids = missionBlueprintIds(d, r);
+    for (const b of ids) { const l = byBlueprint.get(b); if (l) l.push(i); else byBlueprint.set(b, [i]); }
+    return ids;
+  });
+  const tags = Array.isArray(d.tags) ? d.tags : [];
+  const needs = rows.map((r) => (r.pre ?? []).map(([ts]) => [...new Set(ts.flatMap((t) => tags[t] ?? []))]));
+  const unlocks: Set<number>[] = rows.map(() => new Set());
+  rows.forEach((r, i) => needs[i].forEach((gs) => gs.forEach((g) => { if (g !== i) unlocks[g].add(i); })));
+  rows.forEach((r, i) => (r.ch ?? []).forEach((g) => { if (g !== i && unlocks[g]) unlocks[g].add(i); }));
+  return { d, byId, bpIds, byBlueprint, needs, unlocks: unlocks.map((s) => [...s]) };
+}
+
+// ---------------------------------------------------------------- missions: filter
+
+export type HasKind = "bp" | "item" | "rep";
+export interface MissionFilter {
+  q: string;
+  /** giver name, exact */
+  giver: string;
+  /** faction record or its slug (without FactionReputation_) */
+  faction: string;
+  /** type key */
+  type: string;
+  /** any of; empty = all */
+  sys: SystemName[];
+  law: "" | "lawful" | "illegal";
+  /** minimum stated payout (implies stated payout only); 0 = off */
+  pay: number;
+  /** stated payout only */
+  paid: boolean;
+  /** no standing above 0 needed */
+  norep: boolean;
+  /** all must hold */
+  has: HasKind[];
+  /** c = c + l, b = broker entries, all */
+  src: "c" | "b" | "all";
+  /** include unreleased */
+  dev: boolean;
+  /** blueprint id: rows whose pools hold it */
+  bp: string;
+}
+
+export const MISSION_FILTER: MissionFilter = {
+  q: "", giver: "", faction: "", type: "", sys: [], law: "", pay: 0, paid: false, norep: false, has: [], src: "c", dev: false, bp: "",
+};
+
+/** does one row pass (ix.bpIds gives the blueprint join) */
+export function missionMatches(ix: MissionIndex, i: number, f: MissionFilter, ws: string[] = words(f.q)): boolean {
+  const d = ix.d, r = d.rows[i];
+  if (!r) return false;
+  if (f.src === "c" ? r.s === "b" : f.src === "b" ? r.s !== "b" : false) return false;
+  if (!f.dev && r.nr) return false;
+  if (f.giver && missionGiver(d, r) !== f.giver) return false;
+  if (f.type && missionType(d, r)?.[0] !== f.type) return false;
+  if (f.faction) {
+    const want = factionSlug(f.faction);
+    if (!missionFactions(r).some((x) => factionSlug(d.factions[x]?.[0] ?? "") === want)) return false;
+  }
+  if (f.sys.length && !((r.sy ?? 0) & systemMask(f.sys))) return false;
+  if (f.law === "lawful" && r.il !== 0) return false;
+  if (f.law === "illegal" && r.il !== 1) return false;
+  if ((f.paid || f.pay > 0) && !statesPay(r)) return false;
+  if (f.pay > 0 && Math.max(r.rw ?? 0, r.rwm ?? 0) < f.pay) return false;
+  if (f.norep && needsStanding(d, r)) return false;
+  for (const h of f.has) {
+    if (h === "bp" && !r.bp?.length) return false;
+    if (h === "item" && !r.it?.length) return false;
+    if (h === "rep" && !givesRep(r)) return false;
+  }
+  if (f.bp && !ix.bpIds[i]?.includes(f.bp)) return false;
+  return matches(missionSearchText(d, r), ws);
+}
+
+/** row indices passing the filter, in file order */
+export function filterMissions(ix: MissionIndex, f: MissionFilter): number[] {
+  const ws = words(f.q);
+  const out: number[] = [];
+  for (let i = 0; i < ix.d.rows.length; i++) if (missionMatches(ix, i, f, ws)) out.push(i);
+  return out;
+}
+
+// ---------------------------------------------------------------- blueprints: decode
+
+export const KINDS: { id: BlueprintKind; label: string }[] = [
+  { id: "ship-component", label: "Ship component" },
+  { id: "ship-weapon", label: "Ship weapon" },
+  { id: "fps-weapon", label: "FPS weapon" },
+  { id: "armor", label: "Armor" },
+  { id: "fps-ammo", label: "FPS ammo" },
+  { id: "mission-item", label: "Mission item" },
+  { id: "other", label: "Other" },
+];
+export const kindLabel = (k: string): string => KINDS.find((x) => x.id === k)?.label ?? k;
+
+export const ALT_SOURCES: { bit: number; label: string }[] = [
+  { bit: 1, label: "Loot" }, { bit: 2, label: "Worn by NPCs" }, { bit: 4, label: "Wikelo trade" }, { bit: 8, label: "Contract item reward" },
+];
+export const altSources = (mask: number | undefined): string[] => ALT_SOURCES.filter((a) => ((mask ?? 0) & a.bit) !== 0).map((a) => a.label);
+
+const qtyText = (d: BlueprintsData, mat: number, qty: number) =>
+  d.mats[mat]?.[1] === 1 ? `x${qty}` : `${qty} SCU`;
+
+/** "Iron 1.2 SCU · Corundum 1.9 SCU · Glacosite x170" */
+export function recipeText(d: BlueprintsData, r: BlueprintRow): string {
+  return (r.r ?? []).map(([, m, q]) => `${d.mats[m]?.[0] ?? "?"} ${qtyText(d, m, q)}`).join(" · ");
+}
+
+/** 780 -> "13 min", 90 -> "1 min 30 s", 4000 -> "1 h 6 min 40 s" */
+export function craftTime(seconds: number | undefined): string {
+  if (seconds == null) return "";
+  const s = Math.round(seconds), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return [h ? `${h} h` : "", m ? `${m} min` : "", x || (!h && !m) ? `${x} s` : ""].filter(Boolean).join(" ");
+}
+
+export const blueprintSearchText = (d: BlueprintsData, r: BlueprintRow): string =>
+  [r.n, r.k, ...(r.r ?? []).map(([, m]) => d.mats[m]?.[0] ?? "")].join(" ");
+
+// ---------------------------------------------------------------- blueprints: index (joins)
+
+export interface BlueprintSource { mission: number; pool: number; award: Award; /** unreleased contract */ dev: boolean }
+export interface BlueprintIndex {
+  d: BlueprintsData;
+  /** blueprint id -> row index */
+  byId: Map<string, number>;
+  /** mission id -> missions[] index */
+  missionById: Map<string, number>;
+  /** per row: contracts that can award it, released first, then surest, then title */
+  sources: BlueprintSource[][];
+  /** per row: the released contracts' sources only (what counts, filters and the award tag read) */
+  live: BlueprintSource[][];
+  /** per missions[] entry: distinct row indices its pools hold */
+  missionRows: number[][];
+  /** per row: givers (BlueprintsData.givers indices) of its released sources */
+  givers: number[][];
+}
+
+export function indexBlueprints(d: BlueprintsData): BlueprintIndex {
+  const rows = Array.isArray(d.rows) ? d.rows : [];
+  const missions = Array.isArray(d.missions) ? d.missions : [];
+  const byId = new Map(rows.map((r, i) => [r.id, i] as [string, number]));
+  const missionById = new Map(missions.map((m, i) => [m.id, i] as [string, number]));
+  const sources: BlueprintSource[][] = rows.map(() => []);
+  const missionRows = missions.map((m, mi) => {
+    const held = new Set<number>();
+    for (const x of m.p) {
+      const pool = d.pools[x[0]];
+      if (!pool) continue;
+      for (const [ri, w] of pool.b) {
+        held.add(ri);
+        sources[ri]?.push({ mission: mi, pool: x[0], award: award(x[1], w, pool.w, pool.b.length, x.length > 2 ? 1 : 0), dev: !!m.nr });
+      }
+    }
+    return [...held];
+  });
+  const title = (i: number) => missions[i]?.t ?? missions[i]?.k ?? "";
+  for (const s of sources) s.sort((a, b) => Number(a.dev) - Number(b.dev) || awardRank(a.award) - awardRank(b.award) || awardOdds(b.award) - awardOdds(a.award) || title(a.mission).localeCompare(title(b.mission)));
+  const live = sources.map((s) => s.filter((x) => !x.dev));
+  const givers = live.map((s) => [...new Set(s.map((x) => missions[x.mission]?.g).filter((g): g is number => g !== undefined))]);
+  return { d, byId, missionById, sources, live, missionRows, givers };
+}
+
+/** the surest award a row has from any released contract, null when none */
+export const bestAward = (ix: BlueprintIndex, i: number): Award | null => ix.live[i]?.[0]?.award ?? null;
+
+// ---------------------------------------------------------------- blueprints: filter
+
+export interface BlueprintFilter {
+  q: string;
+  /** any of; empty = all */
+  kind: BlueprintKind[];
+  /** type label */
+  type: string;
+  /** any of */
+  size: number[];
+  /** maker code */
+  mfr: string;
+  /** material name */
+  mat: string;
+  /** mission = some released contract awards it, none = no released contract does */
+  from: "" | "mission" | "none";
+  /** giver name: blueprints its contracts award */
+  giver: string;
+  own: "" | "owned" | "missing";
+  /** mission id: blueprints that contract's pools hold */
+  m: string;
+}
+
+export const BLUEPRINT_FILTER: BlueprintFilter = { q: "", kind: [], type: "", size: [], mfr: "", mat: "", from: "", giver: "", own: "", m: "" };
+
+export function blueprintMatches(ix: BlueprintIndex, i: number, f: BlueprintFilter, owned: ReadonlySet<string>, ws: string[] = words(f.q)): boolean {
+  const d = ix.d, r = d.rows[i];
+  if (!r) return false;
+  if (f.kind.length && !f.kind.includes(r.kd)) return false;
+  if (f.type && (r.ty === undefined || d.types[r.ty] !== f.type)) return false;
+  if (f.size.length && (r.sz === undefined || !f.size.includes(r.sz))) return false;
+  if (f.mfr && (r.mf === undefined || d.makers[r.mf]?.[0] !== f.mfr)) return false;
+  if (f.mat && !(r.r ?? []).some(([, m]) => d.mats[m]?.[0] === f.mat)) return false;
+  const src = ix.live[i] ?? [];
+  if (f.from === "mission" && !src.length) return false;
+  if (f.from === "none" && src.length) return false;
+  if (f.giver) {
+    const g = d.givers.indexOf(f.giver);
+    if (g < 0 || !ix.givers[i]?.includes(g)) return false;
+  }
+  if (f.own === "owned" && !owned.has(r.id)) return false;
+  if (f.own === "missing" && owned.has(r.id)) return false;
+  if (f.m) {
+    const mi = ix.missionById.get(f.m);
+    if (mi === undefined || !ix.missionRows[mi]?.includes(i)) return false;
+  }
+  return matches(blueprintSearchText(d, r), ws);
+}
+
+export function filterBlueprints(ix: BlueprintIndex, f: BlueprintFilter, owned: ReadonlySet<string> = new Set()): number[] {
+  const ws = words(f.q);
+  const out: number[] = [];
+  for (let i = 0; i < ix.d.rows.length; i++) if (blueprintMatches(ix, i, f, owned, ws)) out.push(i);
+  return out;
+}
+
+// ---------------------------------------------------------------- sort, page
+
+export type SortDir = "asc" | "desc";
+type SortVal = string | number | null | undefined;
+
+/** stable sort by a key; empty values (null, undefined, "", NaN) last in both directions */
+export function sortBy<T>(rows: readonly T[], key: (r: T) => SortVal, dir: SortDir = "asc"): T[] {
+  const sign = dir === "desc" ? -1 : 1;
+  const empty = (v: SortVal) => v == null || v === "" || (typeof v === "number" && Number.isNaN(v));
+  return rows
+    .map((r, i) => ({ r, i, v: key(r) }))
+    .sort((a, b) => {
+      const ea = empty(a.v), eb = empty(b.v);
+      if (ea || eb) return ea === eb ? a.i - b.i : ea ? 1 : -1;
+      const c = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : String(a.v).localeCompare(String(b.v), undefined, { numeric: true, sensitivity: "base" });
+      return c ? c * sign : a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+
+/** first `limit` rows and whether more are left */
+export function pageOf<T>(rows: readonly T[], limit: number): { rows: T[]; more: number } {
+  const n = Math.max(0, Math.floor(limit));
+  return { rows: rows.slice(0, n), more: Math.max(0, rows.length - n) };
+}
