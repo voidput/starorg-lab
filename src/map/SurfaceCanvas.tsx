@@ -1,11 +1,12 @@
 // Surface view of a planet or moon: orthographic globe (drag turns it, wheel / pinch zoom), the places that turn
 // with the body at their latitude / longitude in the body's frame (z = spin axis), labels decluttered.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import type { Loc } from "./data.ts";
 import { declutter, fmtLatLon, ortho, orthoInverse, type LabelBox } from "./geo.ts";
 import { globeStart, PRIO, type Site } from "./scene.ts";
 import { LAYER_OF, LAYERS } from "./state.ts";
 import { cssColor } from "./colors.ts";
+import { tipStyle } from "./HoverCard.tsx";
 import type { CanvasHandle } from "./SystemCanvas.tsx";
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   /** the player over this body: a point when the turn is known (lon), else a latitude ring */
   me?: { lat: number; lon?: number; label: string };
   onPick(id: string): void;
+  /** hover card for a place (mouse only) */
+  tip?(id: string): ReactNode;
   className?: string;
 }
 
@@ -32,6 +35,9 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   const drawn = useRef<Drawn[]>([]);
   const hover = useRef("");
   const [readout, setReadout] = useState("");
+  const [tipAt, setTipAt] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** the globe is about to turn or zoom: the card would point at the wrong spot */
+  const dropHover = () => { hover.current = ""; setTipAt(null); };
   const P = useRef(props);
   P.current = props;
   const textW = useRef(new Map<string, number>());
@@ -214,6 +220,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     if (!canvas) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      dropHover();
       view.current = { ...view.current, zoom: Math.min(40, Math.max(0.2, view.current.zoom * Math.exp(-e.deltaY * 0.0015))) };
       invalidate();
     };
@@ -261,6 +268,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          dropHover();
           if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; drag.current = { moved: true, pinch: Math.hypot(a.x - b.x, a.y - b.y) }; }
           else drag.current = { moved: false };
         }}
@@ -284,6 +292,10 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           }
           const x = e.clientX - rect.left, y = e.clientY - rect.top;
           const id = pick(x, y, e.pointerType !== "mouse");
+          if (id !== hover.current) {
+            const o = id && e.pointerType === "mouse" ? drawn.current.find((d) => d.id === id) : undefined;
+            setTipAt(o ? { id, x: o.x, y: o.y } : null);
+          }
           hover.current = id;
           e.currentTarget.style.cursor = id ? "pointer" : "grab";
           const rad = R();
@@ -302,7 +314,9 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           if (id) P.current.onPick(id);
         }}
         onPointerCancel={(e) => { ptrs.current.delete(e.pointerId); if (!ptrs.current.size) drag.current = null; }}
+        onPointerLeave={(e) => { if (e.pointerType === "mouse") { dropHover(); setReadout(""); } }}
       />
+      {tipAt && props.tip && <div aria-hidden className="pointer-events-none absolute z-10" style={tipStyle(tipAt.x, tipAt.y, size.current.w, size.current.h)}>{props.tip(tipAt.id)}</div>}
       {readout && <div aria-hidden className="pointer-events-none absolute top-2 left-2 max-w-[70%] truncate rounded bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85">{readout}</div>}
     </div>
   );

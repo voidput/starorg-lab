@@ -1,5 +1,5 @@
 // Settings rail: system, search, layers / zones (Places), ore finder (Mining), UEX terminals + item prices (Trade).
-import { amenityGroups, placesWithAmenities } from "./amenities.ts";
+import { amenityGroups, placesWithAmenities, quickAmenities } from "./amenities.ts";
 import type { Index, SystemId, UexItems } from "./data.ts";
 import { SYSTEMS } from "./data.ts";
 import { fmtShare, MINE_KINDS, MINE_LABEL, oreOptions, rankOre } from "./mining.ts";
@@ -76,7 +76,7 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts }: Props
             <Note>Radii from the star map records. Armistice and jammer zones are kilometres wide: zoom in to a station to see them.</Note>
           </fieldset>
           <Switch label="Tilt the view" checked={st.tilt} onCheckedChange={(tilt) => set({ tilt })} />
-          <Note>Drag to pan, wheel or pinch to zoom, right-drag or shift-drag to turn. Double-click a planet or moon for its surface.</Note>
+          <Note>Hover a place for what it has. Drag to pan, wheel or pinch to zoom, right-drag or shift-drag to turn. Double-click a planet or moon for its surface.</Note>
         </>
       )}
 
@@ -90,21 +90,30 @@ function AmenityFinder({ ix, st, set, go }: Pick<Props, "ix" | "st" | "set" | "g
   const groups = useMemo(() => amenityGroups(ix), [ix]);
   const hits = useMemo(() => placesWithAmenities(ix, st.am)
     .sort((a, b) => Number(a.s !== st.sys) - Number(b.s !== st.sys) || a.s.localeCompare(b.s) || a.n.localeCompare(b.n, "en", { numeric: true })), [ix, st.am, st.sys]);
+  const quick = useMemo(() => quickAmenities(ix), [ix]);
   const picked = new Set(st.am);
+  const flip = (id: string, on: boolean) => set({ am: on ? [...st.am.filter((x) => x !== id), id] : st.am.filter((x) => x !== id) });
   if (!groups.length) return null;
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
-      <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Amenities</SectionHeading></legend>
-      <details open={st.am.length > 0 || undefined} className="group">
+      <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Find by amenity</SectionHeading></legend>
+      <div role="group" aria-label="Common amenities" className="flex flex-wrap gap-1">
+        {quick.map((o) => (
+          <Button key={o.id} size="xs" active={picked.has(o.id)} onClick={() => flip(o.id, !picked.has(o.id))} title={`Ring the ${o.n} places with: ${o.label}`}>
+            {o.label} <span className="font-mono font-normal text-muted tabular-nums">{o.n}</span>
+          </Button>
+        ))}
+      </div>
+      <details className="group mt-1">
         <summary className="cursor-pointer select-none rounded px-1 py-1 text-xs text-muted hover:text-fg pointer-coarse:py-2.5">
-          {st.am.length ? `${st.am.length} picked · ${hits.length} place${hits.length === 1 ? "" : "s"}` : "Find places by what they have"}
+          All {groups.reduce((n, g) => n + g.opts.length, 0)} amenities (hangars, pads, shops…)
         </summary>
         <div className="mt-1 flex flex-col gap-1.5">
           {groups.map((g) => (
             <div key={g.label} role="group" aria-label={g.label} className="flex flex-col">
               <span className="text-xs text-muted">{g.label}</span>
               {g.opts.map((o) => (
-                <Checkbox key={o.id} checked={picked.has(o.id)} onCheckedChange={(on) => set({ am: on ? [...st.am.filter((x) => x !== o.id), o.id] : st.am.filter((x) => x !== o.id) })}
+                <Checkbox key={o.id} checked={picked.has(o.id)} onCheckedChange={(on) => flip(o.id, on)}
                   label={<span className="inline-flex items-baseline gap-2">{o.label} <span className="font-mono text-xs text-muted tabular-nums">{o.n}</span></span>} />
               ))}
             </div>
@@ -124,11 +133,12 @@ function AmenityFinder({ ix, st, set, go }: Pick<Props, "ix" | "st" | "set" | "g
               <li key={l.id}>
                 <button type="button" onClick={() => go(l.id)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left hover:bg-elevated/60 pointer-coarse:py-2.5">
                   <span className="min-w-0 truncate text-fg/90">{l.n}</span>
-                  <span className="shrink-0 text-muted">{l.s}</span>
+                  <span className="shrink-0 text-muted">{l.s}{!ix.world.has(l.id) && " · not on map"}</span>
                 </button>
               </li>
             ))}
           </ol>
+          <Switch label="Only show these on the map" checked={st.only} onCheckedChange={(only) => set({ only })} />
         </>
       )}
     </fieldset>

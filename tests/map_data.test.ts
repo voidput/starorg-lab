@@ -1,7 +1,8 @@
 // Baked map data (public/map*.json from scripts/build_map.py) + the page's index over it.
 // Run: node --no-warnings tests/map_data.test.ts
 import { existsSync, readFileSync } from "node:fs";
-import { amenityGroups, amenityId, amenityIds, placesWithAmenities } from "../src/map/amenities.ts";
+import { amenityGroups, amenityId, amenityIds, placesWithAmenities, quickAmenities } from "../src/map/amenities.ts";
+import { hoverInfo } from "../src/map/hover.ts";
 import { anchorOf, bodyOf, indexMap, pathOf, SYSTEMS, type MapData } from "../src/map/data.ts";
 import { rankOre } from "../src/map/mining.ts";
 import { layerCounts, searchOptions, surfaceSites, systemScene } from "../src/map/scene.ts";
@@ -76,6 +77,13 @@ for (const ch of idx) {
   const both = placesWithAmenities(ix, ["refinery", dock]);
   ok(refs.length >= 10 && both.length > 0 && both.length < refs.length && both.every((l) => refs.includes(l)), `${f}: refinery + loading dock narrows ${refs.length} refineries to ${both.length}`);
   ok(placesWithAmenities(ix, []).length === 0 && placesWithAmenities(ix, ["refinery", "no-such"]).length === 0, `${f}: no pick / unknown amenity rings nothing`);
+  // quick picks + hover card
+  const quick = quickAmenities(ix);
+  ok(quick[0]?.id === "refinery" && quick[0].n === refs.length && quick.some((o) => o.label === "Freight Elevator") && quick.every((o) => amenityIds(ix).has(o.id)), `${f}: quick amenity picks lead with Refinery (${quick.length})`);
+  const hv = hoverInfo(ix, refs.find((l) => l.s === "Stanton" && l.k === "station")!.id)!;
+  ok(hv.refinery && hv.amenities[0] !== undefined && hv.amenities.includes("Refinery") && !hv.amenities.some((a) => a.startsWith("Commodity Trading")) && hv.where.includes("Stanton"), `${f}: hover card of ${hv.name}: refinery, ${hv.amenities.length} amenities, under ${hv.where}`);
+  const hvBody = hoverInfo(ix, [...ix.minesAt.keys()].find((id) => ["planet", "moon"].includes(ix.byId.get(id)?.k ?? ""))!)!;
+  ok(hvBody.ores.length > 0 && hoverInfo(ix, "no-such-place") === null, `${f}: hover card of ${hvBody.name} lists ${hvBody.ores.length} ores; unknown id gives none`);
   // UI helpers on real data
   const counts = layerCounts(ix, "Stanton", false);
   ok(counts.bodies >= 13 && counts.station > 10 && counts.lagrange >= 20, `${f}: Stanton layer counts (${counts.bodies} bodies, ${counts.station} stations, ${counts.lagrange} Lagrange)`);
@@ -117,6 +125,7 @@ const amSt = { ...DEFAULT_STATE, am: ["refinery", "commodity-trading-loading-doc
 ok(toSearch(amSt).includes("am=refinery,commodity-trading-loading-dock") && mergeState({}, parseState(`?${toSearch(amSt)}`)).am.join() === amSt.am.join(), "state: amenity picks round-trip through the URL");
 ok(parseState("?am=Refinery,ok-1,%3Cx%3E,ok-1").am!.join() === "ok-1" && !toSearch(DEFAULT_STATE).includes("am="), "state: bad amenity ids dropped, default leaves am out");
 ok(mergeState({ am: ["refinery"] }, { sys: "Pyro" }).am.length === 0 && mergeState({ am: ["refinery"] }, {}).am.join() === "refinery", "state: a shared link doesn't inherit saved amenity picks");
+ok(toSearch({ ...DEFAULT_STATE, only: true }).includes("only=1") && parseState("?only=1").only === true && !toSearch(DEFAULT_STATE).includes("only") && mergeState({ only: true }, { sys: "Pyro" }).only === false, "state: only-matches round-trips, default left out, not inherited by a shared link");
 
 // UEX item prices (lazy file)
 const uex = read("map-uex.json") as { fetched: string; items: [string, [number, number, number?][]][] };

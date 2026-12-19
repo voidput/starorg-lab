@@ -1,13 +1,14 @@
 // System map: canvas 2D, orthographic camera (pan, zoom, optional tilt), planets / moons as discs, every other
 // place as a dot in its layer colour, zones as radii, labels decluttered by priority. Touch: drag pans, pinch zooms.
 // Keyboard (canvas focused): arrows pan, + / - zoom, 0 fits, Enter on the hovered place selects, Escape clears.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import type { Index, Loc, SystemId, Vec3 } from "./data.ts";
 import { bodyOf } from "./data.ts";
 import { declutter, fit, fmtDist, markers, project, unprojectDelta, zoomAt, type Camera, type LabelBox } from "./geo.ts";
 import { PRIO } from "./scene.ts";
 import { LAYER_OF, LAYERS, ZONES, type ZoneId } from "./state.ts";
 import { cssColor } from "./colors.ts";
+import { tipStyle } from "./HoverCard.tsx";
 
 export interface CanvasHandle { fit(): void; zoom(factor: number): void; flyTo(id: string): void; /** camera to the player's position */ showMe(): void }
 
@@ -27,6 +28,8 @@ interface Props {
   me?: { p: Vec3; label: string; half: number };
   onPick(id: string): void;
   onDrill(id: string): void;
+  /** hover card for a place (mouse only) */
+  tip?(id: string): ReactNode;
   className?: string;
 }
 
@@ -49,6 +52,9 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
   const drawn = useRef<Drawn[]>([]);
   const hover = useRef("");
   const [readout, setReadout] = useState("");
+  const [tipAt, setTipAt] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** the camera is about to move: the card would point at the wrong spot */
+  const dropHover = () => { hover.current = ""; setTipAt(null); };
   const [scaleBar, setScaleBar] = useState({ px: 0, label: "" });
   const P = useRef(props);
   P.current = props;
@@ -427,6 +433,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       cancelAnimationFrame(anim.current);
+      dropHover();
       setCam(zoomAt(cam.current, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left - size.current.w / 2, e.clientY - r.top - size.current.h / 2));
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -489,6 +496,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
           e.currentTarget.setPointerCapture(e.pointerId);
           ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
           cancelAnimationFrame(anim.current);
+          dropHover();
           if (ptrs.current.size === 2) {
             const [a, b] = [...ptrs.current.values()];
             drag.current = { moved: true, rotate: false, pinch: Math.hypot(a.x - b.x, a.y - b.y), button: 0 };
@@ -520,7 +528,11 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
             return;
           }
           const id = pick(e.clientX - rect.left, e.clientY - rect.top, e.pointerType !== "mouse");
-          if (id !== hover.current) { hover.current = id; setReadout(describe(id)); e.currentTarget.style.cursor = id ? "pointer" : "grab"; }
+          if (id !== hover.current) {
+            hover.current = id; setReadout(describe(id)); e.currentTarget.style.cursor = id ? "pointer" : "grab";
+            const o = id && e.pointerType === "mouse" ? drawn.current.find((d) => d.id === id) : undefined;
+            setTipAt(o ? { id, x: o.x + (o.body ? Math.min(o.r, 40) * 0.7 : 0), y: o.y + (o.body ? Math.min(o.r, 40) * 0.7 : 0) } : null);
+          }
         }}
         onPointerUp={(e) => {
           const d = drag.current;
@@ -538,7 +550,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
           lastTap.current = { t: now, id };
         }}
         onPointerCancel={(e) => { ptrs.current.delete(e.pointerId); if (!ptrs.current.size) drag.current = null; }}
-        onPointerLeave={(e) => { if (e.pointerType === "mouse" && hover.current) { hover.current = ""; setReadout(""); } }}
+        onPointerLeave={(e) => { if (e.pointerType === "mouse" && hover.current) { dropHover(); setReadout(""); } }}
       />
       <div aria-hidden className="pointer-events-none absolute bottom-2 left-2 flex flex-col gap-1 font-mono text-[11px] text-muted">
         {scaleBar.px > 0 && (
@@ -548,6 +560,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
           </div>
         )}
       </div>
+      {tipAt && props.tip && <div aria-hidden className="pointer-events-none absolute z-10" style={tipStyle(tipAt.x, tipAt.y, size.current.w, size.current.h)}>{props.tip(tipAt.id)}</div>}
       {readout && <div aria-hidden className="pointer-events-none absolute top-2 left-2 max-w-[70%] truncate rounded bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85">{readout}</div>}
     </div>
   );

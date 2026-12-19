@@ -41,6 +41,8 @@ export interface MapState {
   /** show places the in-game star map hides */
   hid: boolean;
   tilt: boolean;
+  /** while a finder rings places: draw only those (and the bodies), not the rest dimmed */
+  only: boolean;
   tab: Tab;
   ore: string;
   /** amenity finder: ids (amenities.ts amenityId) a place must all have */
@@ -52,7 +54,7 @@ export interface MapState {
 }
 
 export const DEFAULT_STATE: MapState = {
-  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, tab: "places", am: [], ore: "", tt: "", item: "",
+  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", item: "",
 };
 
 const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
@@ -80,6 +82,7 @@ export function parseState(search: string): Partial<MapState> {
   if (q.has("am")) out.am = amList(csv(q.get("am")));
   if (q.has("hid")) out.hid = q.get("hid") === "1";
   if (q.has("tilt")) out.tilt = q.get("tilt") === "1";
+  if (q.has("only")) out.only = q.get("only") === "1";
   const tab = q.get("tab");
   if (tab === "places" || tab === "mining" || tab === "trade") out.tab = tab;
   return out;
@@ -96,6 +99,7 @@ export function toSearch(st: MapState): string {
   if (st.zones.length) q.set("zones", ZONES.map((z) => z.id).filter((id) => st.zones.includes(id)).join(","));
   if (st.hid) q.set("hid", "1");
   if (st.tilt) q.set("tilt", "1");
+  if (st.only) q.set("only", "1");
   if (st.tab !== "places") q.set("tab", st.tab);
   if (st.am.length) q.set("am", st.am.join(","));
   if (st.ore) q.set("ore", st.ore);
@@ -116,11 +120,12 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
     if (Array.isArray(p.am)) o.am = amList(p.am);
     if (typeof p.hid === "boolean") o.hid = p.hid;
     if (typeof p.tilt === "boolean") o.tilt = p.tilt;
+    if (typeof p.only === "boolean") o.only = p.only;
     if (p.tab === "places" || p.tab === "mining" || p.tab === "trade") o.tab = p.tab;
     return o;
   };
   // a shared link is a whole view: selection / finders from a saved session don't leak into it
   const fromUrl = Object.keys(url).some((k) => k !== "channel");
-  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "" } : clean(saved);
+  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "", only: false } : clean(saved);
   return { ...DEFAULT_STATE, ...base, ...clean(url) };
 }

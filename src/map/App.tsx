@@ -1,12 +1,13 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
-import { Crosshair, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Crosshair, Filter, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
 import { indexMap, SYSTEMS, type Index, type UexItems } from "./data.ts";
 import { Controls } from "./Controls.tsx";
 import { Details } from "./Details.tsx";
+import { HoverCard } from "./HoverCard.tsx";
 import { FromYou } from "./FromYou.tsx";
 import { fmtDist } from "./geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "./me.ts";
@@ -162,13 +163,16 @@ export function App() {
   }, [ix, ore, st.tab, st.item, st.tt, offers, am]);
   /** CSS variable of the highlight colour (canvases resolve it) */
   const heatColor = ore ? HEAT.ore : am.length ? HEAT.amenity : HEAT.trade;
+  /** "only matches": a finder is ringing places and the rest are taken off the map (bodies stay, to place them) */
+  const only = st.only && !!heat && heat.size > 0;
   const scene = useMemo(() => {
     if (!ix) return [];
     const keep = new Set<string>([st.sel, ...(heat?.keys() ?? [])]);
-    return systemScene(ix, st.sys, layers, st.hid, keep);
-  }, [ix, st.sys, layers, st.hid, st.sel, heat]);
+    const all = systemScene(ix, st.sys, layers, st.hid, keep);
+    return only ? all.filter(({ l }) => keep.has(l.id) || l.k === "star" || l.k === "planet" || l.k === "moon") : all;
+  }, [ix, st.sys, layers, st.hid, st.sel, heat, only]);
   const surfBody = ix && st.surf ? ix.byId.get(st.surf) : undefined;
-  const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || shown(s.l, layers, st.hid)) : []), [ix, surfBody, layers, st.hid, st.sel, heat]);
+  const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only]);
   const zoneCounts = useMemo(() => {
     const out = { arm: 0, mon: 0, jam: 0 } as Record<ZoneId, number>;
     for (const l of ix?.bySystem.get(st.sys) ?? []) for (const z of ZONES) if (l[z.id] && ix!.world.has(l.id)) out[z.id]++;
@@ -274,6 +278,7 @@ export function App() {
   const panel = <div className="flex min-w-0 flex-col gap-3">{fromYou}{details}</div>;
   // the surface view of the body the player is over
   const meOver = meHere?.over && surfBody && meHere.over.body.id === surfBody.id ? meHere.over : undefined;
+  const tip = (id: string) => <HoverCard ix={ix} id={id} />;
   const unplaced = surfBody ? unplacedUnder(ix, surfBody.id) : [];
   const orbiting = sites.filter((s) => s.orbit);
   const legendHeat = heat && heat.size > 0 && (
@@ -311,6 +316,7 @@ export function App() {
             ) : <span className="text-sm font-semibold text-fg">{st.sys} system</span>}
             <div className="ml-auto flex items-center gap-1">
               {legendHeat}
+              {legendHeat && <Tooltip content={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}><Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })}>Only matches</Button></Tooltip>}
               <Tooltip content="Zoom in"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => canvas.current?.zoom(1.6)}><Plus aria-hidden className="h-4 w-4" /></Button></Tooltip>
               <Tooltip content="Zoom out"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => canvas.current?.zoom(1 / 1.6)}><Minus aria-hidden className="h-4 w-4" /></Button></Tooltip>
               <Tooltip content={surfBody ? "Whole globe" : "Fit the system"}><Button size="icon" variant="ghost" aria-label={surfBody ? "Whole globe" : "Fit the system"} onClick={() => canvas.current?.fit()}><Maximize2 aria-hidden className="h-4 w-4" /></Button></Tooltip>
@@ -319,12 +325,12 @@ export function App() {
             </div>
           </div>
           {surfBody ? (
-            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} className="min-h-0 flex-1"
+            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="min-h-0 flex-1"
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
           ) : (
             <SystemCanvas ref={canvas} ix={ix} sys={st.sys} scene={scene} zones={zones} tilt={st.tilt} om={layers.has("om")} sel={st.sel} heat={heat} heatColor={heatColor}
               me={meHere ? { p: meHere.at, label: meLabel, half: Math.max(2e4, Math.min(5e10, (meHere.nearest[0]?.d ?? 1e6) * 1.5)) } : undefined}
-              onPick={onPick} onDrill={(id) => onSurface(id)} className="min-h-0 flex-1" />
+              onPick={onPick} onDrill={(id) => onSurface(id)} tip={tip} className="min-h-0 flex-1" />
           )}
           {meOver && meOver.lon === undefined && (
             <p className="m-0 text-xs text-chart-5">

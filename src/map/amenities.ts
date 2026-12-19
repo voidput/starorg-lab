@@ -40,3 +40,22 @@ export function placesWithAmenities(ix: Index, ids: string[]): Loc[] {
   if (!want.length || want.includes(-1)) return [];
   return ix.D.locations.filter((l) => l.am && want.every((w) => l.am!.includes(w)));
 }
+
+/** "Commodity Trading - Freight Elevator" -> "Freight Elevator": the short name chips and the hover card use */
+export const amenityShort = (name: string) => name.replace(/^Commodity Trading - /, "");
+
+/** the amenities people look for first, in this order (rail quick picks); the full list sits under them */
+const QUICK = ["Refinery", "Commodity Trading - Freight Elevator", "Commodity Trading - Loading Dock", "Clinic", "Hospital", "Docking", "Hangar XL", "Food Court"];
+
+/** quick picks this bake actually has, with place counts */
+export function quickAmenities(ix: Index): AmenityOpt[] {
+  const all = new Map(amenityGroups(ix).flatMap((g) => g.opts).map((o) => [o.label, o]));
+  return QUICK.flatMap((n) => { const o = all.get(n); return o ? [{ ...o, label: amenityShort(n) }] : []; });
+}
+
+/** a place's amenity names, most looked-for group first (cargo & refining, ships, shops, medical) */
+export function amenitiesOf(ix: Index, l: Loc): string[] {
+  const rank = (n: string) => GROUPS.findIndex((g) => g.re.test(n));
+  return (l.am ?? []).map((a) => ix.D.amenities[a]).filter((n): n is string => typeof n === "string")
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "en", { numeric: true }));
+}
