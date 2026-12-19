@@ -32,9 +32,9 @@ export const PAGES = [
   { id: "binds", label: "Bindings ↗", href: "https://bindscape.starorg.tools/", group: "Controls", nav: false,
     blurb: "See and edit your binds per stick and button (separate site)." },
   { id: "codex", label: "StarOrg Codex ↗", href: "https://apps.microsoft.com/detail/9NWHZD6MLMLD", group: "Apps and extensions", nav: false,
-    blurb: "Windows app: clearer item, ship and mission text in game, built from your own install and removable in one click (Microsoft Store)." },
+    blurb: "Clearer item, ship and mission text in game: sizes, grades and stats in the names, built from your own install and removable in one click." },
   { id: "rsiplus", label: "RSI+ ↗", href: "https://chromewebstore.google.com/detail/jpdcafgdkkhgffohcddpebmippacbide", group: "Apps and extensions", nav: false,
-    blurb: "Browser extension for the RSI site: hangar and buyback explorers, CCU planner, Spectrum read tracking (Chrome Web Store; installs in Edge and Brave too)." },
+    blurb: "The tools the RSI site is missing: hangar and buyback explorers, a CCU planner and Spectrum read tracking. Installs in Chrome, Edge and Brave." },
 ] as const satisfies readonly Page[];
 export type PageId = (typeof PAGES)[number]["id"];
 

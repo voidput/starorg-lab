@@ -28,6 +28,13 @@ const HOW: { icon: LucideIcon; title: string; say: string }[] = [
   { icon: Link2, title: "Builds are links", say: "A ship build or an armour kit is a link you can paste to your org. Nothing is stored on a server, and there is no account." },
 ];
 
+/** installable apps: featured above the tool grid, each with what it is and the store it comes from */
+const APP_GROUP = "Apps and extensions";
+const APP: Partial<Record<PageId, { kind: string; store: string }>> = {
+  codex: { kind: "Windows app", store: "Get it from Microsoft Store" },
+  rsiplus: { kind: "Browser extension", store: "Add from Chrome Web Store" },
+};
+
 const href = (id: PageId) => PAGES.find((p) => p.id === id)!.href;
 const eyebrow = "m-0 mb-3 flex items-center gap-3 font-orbitron text-xs font-bold uppercase tracking-[0.2em] text-muted";
 const Rule = () => <span aria-hidden className="h-px flex-1 bg-line-soft" />;
@@ -89,6 +96,39 @@ function Home() {
         </header>
       </div>
       <main className="mx-auto max-w-[1100px] px-4 py-10">
+        <section aria-labelledby="apps-h" className="mb-12">
+          <h2 id="apps-h" className={eyebrow}><Tick />Apps to install<Rule /></h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {(homeGroups().find((g) => g.group === APP_GROUP)?.cards ?? []).map((t) => {
+              const Icon = ICON[t.id as PageId];
+              const app = APP[t.id as PageId];
+              return (
+                <a key={t.id} href={t.href} target="_blank" rel="noopener noreferrer"
+                  className="card card-link hud-reticle-brackets group relative flex flex-col overflow-hidden border-accent/40 p-5 no-underline motion-reduce:transform-none sm:p-6">
+                  <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(28rem_14rem_at_0%_0%,rgba(37,99,235,0.2),transparent_70%)]" />
+                  <span className="relative flex items-center gap-4">
+                    {Icon && (
+                      <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-accent/40 bg-accent/15 text-accent-300 shadow-glow-md">
+                        <Icon className="h-7 w-7" />
+                      </span>
+                    )}
+                    <span className="min-w-0">
+                      {app && <span className="mb-1 block font-mono text-[11px] font-semibold uppercase tracking-widest text-accent-300">{app.kind}</span>}
+                      <h3 className="m-0 font-orbitron text-xl leading-tight font-bold text-fg">{t.title.replace(/\s*↗$/, "")}</h3>
+                    </span>
+                  </span>
+                  <span className="relative mt-4 block text-sm text-muted">{t.blurb}</span>
+                  <span className="relative mt-auto pt-5">
+                    <span className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-on-accent transition-shadow group-hover:shadow-glow-md">
+                      {app?.store ?? "Open"} <ArrowUpRight aria-hidden className="h-4 w-4" /><span className="sr-only"> (opens in a new tab)</span>
+                    </span>
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+
         <section aria-labelledby="start-h" className="mb-12">
           <h2 id="start-h" className={eyebrow}><Tick />Start here<Rule /></h2>
           <div className="grid gap-3 md:grid-cols-3">
@@ -113,7 +153,7 @@ function Home() {
         </section>
 
         <p className="m-0 mb-6 font-orbitron text-[1.375rem] font-semibold text-fg">All tools</p>
-        {homeGroups().map((g) => (
+        {homeGroups().filter((g) => g.group !== APP_GROUP).map((g) => (
           <section key={g.group} aria-labelledby={`group-${g.cards[0].id}`} className="mb-8">
             <h2 id={`group-${g.cards[0].id}`} className={eyebrow}><Tick />{g.group}<Rule /></h2>
             <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))]">
