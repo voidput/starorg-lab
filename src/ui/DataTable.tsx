@@ -61,7 +61,8 @@ export interface DataTableProps<R> {
 
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
 const HIDE = { sm: "max-sm:hidden", md: "max-md:hidden" } as const;
-const ROW: Record<RowState, string> = {
+/** row state classes (shared with GroupedTable) */
+export const ROW_STATE: Record<RowState, string> = {
   selected: "[&>td]:shadow-[inset_0_1px_0_var(--color-accent),inset_0_-1px_0_var(--color-accent)]",
   // the sticky first cell is opaque (bg-card): give it the same tint mixed over the card so the highlight reaches it
   stock: "bg-info/10 [&>td.sticky]:bg-[color-mix(in_srgb,var(--color-info)_10%,var(--color-card))]",
@@ -70,7 +71,8 @@ const ROW: Record<RowState, string> = {
   dim: "opacity-55",
 };
 
-function colClass<R>(c: Column<R>, head: boolean) {
+/** a column's cell classes (align, sticky, divider, wrap, hide); shared with GroupedTable */
+export function columnClass<R>(c: Column<R>, head: boolean) {
   return cn(
     ALIGN[c.align ?? (c.sticky ? "left" : "right")],
     c.sticky && (head ? TABLE_CLS.thSticky : TABLE_CLS.tdSticky),
@@ -85,7 +87,8 @@ const SortIcon = ({ dir }: { dir: SortDir | 0 }) =>
     : dir > 0 ? <ChevronUp aria-hidden className="h-3 w-3 shrink-0 text-accent-400" />
       : <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-accent-400" />;
 
-function Head<R>({ c, sort, onSortChange }: { c: Column<R>; sort: SortState; onSortChange: (s: SortState) => void }) {
+/** a column head: a sort button (aria-sort on the th) when the column has a sortValue; shared with GroupedTable */
+export function SortHeaderCell<R>({ c, sort, onSortChange }: { c: Column<R>; sort: SortState; onSortChange: (s: SortState) => void }) {
   const active = sort.key === c.key;
   const label = c.sortValue ? (
     <button
@@ -102,7 +105,7 @@ function Head<R>({ c, sort, onSortChange }: { c: Column<R>; sort: SortState; onS
     <th
       scope="col"
       aria-sort={active && c.sortValue ? (sort.dir > 0 ? "ascending" : "descending") : undefined}
-      className={cn(TABLE_CLS.th, colClass(c, true))}
+      className={cn(TABLE_CLS.th, columnClass(c, true))}
     >
       {c.help ? <Tooltip content={c.help}>{c.sortValue ? label as ReactElement : <span className="cursor-help underline decoration-dotted underline-offset-2">{c.header}</span>}</Tooltip> : label}
     </th>
@@ -113,12 +116,12 @@ function RowView<R>({ r, columns, state, onRowClick, rowActionLabel }: {
   r: R; columns: Column<R>[]; state?: RowState; onRowClick?: (r: R) => void; rowActionLabel?: (r: R) => string;
 }) {
   return (
-    <tr className={cn(TABLE_CLS.tr, state && ROW[state], onRowClick && "cursor-pointer")} onClick={onRowClick ? () => onRowClick(r) : undefined}>
+    <tr className={cn(TABLE_CLS.tr, state && ROW_STATE[state], onRowClick && "cursor-pointer")} onClick={onRowClick ? () => onRowClick(r) : undefined}>
       {columns.map((c, i) => {
         const content = c.cell(r);
         const title = c.cellTitle?.(r) ?? (c.sticky && typeof content === "string" ? content : undefined);
         return (
-          <td key={c.key} title={title} className={cn(TABLE_CLS.td, colClass(c, false), c.cellClass?.(r))}>
+          <td key={c.key} title={title} className={cn(TABLE_CLS.td, columnClass(c, false), c.cellClass?.(r))}>
             {i === 0 && onRowClick ? (
               <button
                 type="button"
@@ -167,7 +170,7 @@ export function DataTable<R>({
           )}
           {/* with a group row the column heads sit under it (h-7 = 1.75rem) */}
           <tr className={Array.isArray(groups) && groups.length > 0 ? "[&>th]:top-7" : undefined}>
-            {cols.map((c) => <Head key={c.key} c={c} sort={sort} onSortChange={onSortChange} />)}
+            {cols.map((c) => <SortHeaderCell key={c.key} c={c} sort={sort} onSortChange={onSortChange} />)}
           </tr>
         </thead>
         <tbody>

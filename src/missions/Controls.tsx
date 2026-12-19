@@ -1,97 +1,197 @@
-// Filter rail of the Missions page: search, giver / faction / type, systems, law, payout, standing, rewards,
-// source, unreleased. Writes straight into the page state (URL + localStorage follow it in App.tsx).
-import { Search } from "lucide-react";
-import type { ReactNode } from "react";
-import { SYSTEMS, type HasKind } from "../contracts/data.ts";
-import { Button } from "../ui/Button.tsx";
-import { Checkbox } from "../ui/Checkbox.tsx";
-import { Combobox } from "../ui/Combobox.tsx";
-import { NumberField } from "../ui/NumberField.tsx";
-import { SectionHeading } from "../ui/SectionHeading.tsx";
-import { SegmentedControl } from "../ui/SegmentedControl.tsx";
-import { TextInput } from "../ui/TextInput.tsx";
-import type { Facet } from "./model.ts";
-import { activeFilters, toggle, type MissionsState } from "./state.ts";
+// The Missions finder bar, the same in every view (after the StarOrg Codex Blueprints finder): search and the view
+// picker on top; one filter row of chips with counts (Type, System, Law, Rewards); then the list tools, in the same
+// order as on the Blueprints page: Group by, Sort and its direction, Collapse all, More filters (giver, faction,
+// standing, payout, source, unreleased), Clear filters (always there, disabled when nothing is set; not the search).
+// Writes straight into the page state (URL + localStorage follow it in App.tsx).
+import { Columns3, LayoutGrid, Table2 } from "lucide-react";
+import { useState, type ReactNode, type RefObject } from "react";
+import { SYSTEMS, type HasKind, type MissionsData } from "../contracts/data.ts";
+import {
+  Button, Checkbox, Combobox, FacetChips, MoreFilters, NumberField, SearchBox, SegmentedControl, Select, SortControl, ViewPicker,
+  type FacetOption,
+} from "../ui/index.ts";
+import { cn } from "../ui/tokens.ts";
+import { GROUP_OPTIONS, REWARDS, SORT_OPTIONS, typeChips, type Facet, type Filtered, type RewardKey } from "./model.ts";
+import { clearMore, dirNum, dirStr, moreCount, type GroupKey, type MissionsState, type SortKey, type ViewKey } from "./state.ts";
 
-const HAS: { id: HasKind; label: string; help: string }[] = [
-  { id: "bp", label: "blueprints", help: "Awards at least one blueprint pool" },
-  { id: "item", label: "items", help: "Awards at least one item" },
-  { id: "rep", label: "reputation", help: "Gives reputation on success" },
+/** type chips shown before "more" */
+const TYPE_TOP = 6;
+
+const VIEWS = [
+  { id: "table" as const, label: "Table", icon: <Table2 />, hint: "Table: one row per contract (or per set of variants)" },
+  { id: "cards" as const, label: "Cards", icon: <LayoutGrid />, hint: "Cards: one card per contract, grouped as chosen" },
+  { id: "ladder" as const, label: "Ladder", icon: <Columns3 />, hint: "Ladder: a giver's contracts by the standing they need, and its chains" },
 ];
 
-/** options with their row counts under the current source / unreleased settings; a value from a link that is not in
- *  this view comes first with n 0 and says so in its label (model.ts withCurrent) */
-const opts = (all: string, list: Facet[]) => [{ value: "", label: all }, ...list.map((f) => ({ value: f.value, label: f.n ? `${f.label} (${f.n})` : f.label }))];
-
-function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+function Field({ label, htmlFor, children, hint }: { label: string; htmlFor?: string; children: ReactNode; hint?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={htmlFor} className="text-xs text-muted">{label}</label>
+      <label htmlFor={htmlFor} className="text-xs font-medium text-fg/85">{label}</label>
       {children}
+      {hint && <span className="text-[11px] leading-snug text-muted">{hint}</span>}
     </div>
   );
 }
 
-export function Controls({ st, set, facets, onClear, heading = true }: {
+const Divider = () => <span aria-hidden className="mx-1 hidden h-5 w-px shrink-0 bg-line sm:block" />;
+
+export function TopBar({ st, set, searchRef, onDown, listId }: {
   st: MissionsState;
   set: (p: Partial<MissionsState>) => void;
-  facets: { givers: Facet[]; factions: Facet[]; types: Facet[] };
-  onClear: () => void;
-  /** the "Filters" heading (off inside the Sheet, whose title says it) */
-  heading?: boolean;
+  searchRef: RefObject<HTMLInputElement | null>;
+  onDown: () => void;
+  listId: string;
 }) {
-  const n = activeFilters(st);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      {heading ? (
-        <SectionHeading as="h2" className="mb-0" action={n > 0 ? <Button size="xs" variant="ghost" onClick={onClear}>Clear filters ({n})</Button> : undefined}>Filters</SectionHeading>
-      ) : n > 0 && <Button size="xs" variant="ghost" className="self-start" onClick={onClear}>Clear filters ({n})</Button>}
-      <Field label="Search title, giver, record name" htmlFor="mi-q">
-        <TextInput id="mi-q" size="sm" type="search" icon={<Search />} placeholder="e.g. salvage, Headhunters" value={st.q} onChange={(e) => set({ q: e.target.value })} />
-      </Field>
-      <Field label="Giver">
-        <Combobox aria-label="Giver" size="sm" value={st.giver} onValueChange={(v) => set({ giver: v })} options={opts("any giver", facets.givers)} />
-      </Field>
-      <Field label="Faction (needs or pays reputation)">
-        <Combobox aria-label="Faction" size="sm" value={st.faction} onValueChange={(v) => set({ faction: v })} options={opts("any faction", facets.factions)} />
-      </Field>
-      <Field label="Type">
-        <Combobox aria-label="Type" size="sm" value={st.type} onValueChange={(v) => set({ type: v })} options={opts("any type", facets.types)} />
-      </Field>
-      <Field label="System (any of)">
-        <span role="group" aria-label="System" className="inline-flex flex-wrap gap-1">
-          {SYSTEMS.map((s) => (
-            <Button key={s} size="xs" active={st.sys.includes(s)} onClick={() => set({ sys: toggle(st.sys, s, SYSTEMS) })}>{s}</Button>
-          ))}
-        </span>
-      </Field>
-      <Field label="Law">
-        <SegmentedControl aria-label="Law" size="xs" value={st.law || "any"} onValueChange={(v) => set({ law: v === "any" ? "" : v })}
-          options={[{ value: "any", label: "any" }, { value: "lawful", label: "lawful" }, { value: "illegal", label: "illegal" }] as { value: "any" | "lawful" | "illegal"; label: string }[]} />
-      </Field>
-      <div className="flex min-w-0 flex-col gap-1">
-        <Checkbox label="states a payout" help="Only rows whose files state an amount (most contracts use a calculated reward with no amount)" checked={st.paid || st.pay > 0} disabled={st.pay > 0} onCheckedChange={(v) => set({ paid: v })} />
-        <Field label="Minimum payout (aUEC)" htmlFor="mi-pay">
-          <NumberField id="mi-pay" size="sm" min={0} step={1000} placeholder="0" value={st.pay > 0 ? st.pay : null} onValueChange={(v) => set({ pay: v && v > 0 ? Math.floor(v) : 0 })} />
-        </Field>
-      </div>
-      <Checkbox label="no standing needed" help="Leaves out rows with a standing rule above 0 reputation" checked={st.norep} onCheckedChange={(v) => set({ norep: v })} />
-      <Field label="Rewards (all must hold)">
-        <span className="flex flex-wrap gap-x-3">
-          {HAS.map((h) => (
-            <Checkbox key={h.id} label={h.label} help={h.help} checked={st.has.includes(h.id)} onCheckedChange={() => set({ has: toggle(st.has, h.id, HAS.map((x) => x.id)) })} />
-          ))}
-        </span>
-      </Field>
-      <Field label="Source">
-        <SegmentedControl aria-label="Source" size="xs" value={st.src} onValueChange={(v) => set({ src: v })}
-          options={[
-            { value: "c", label: "contracts", tip: "Contract generator records: what mobiGlas offers now (with legacy hauling contracts)" },
-            { value: "b", label: "broker", tip: "Older mission broker entries no contract points at; the files do not say whether the game still offers them" },
-            { value: "all", label: "all" },
-          ] as { value: MissionsState["src"]; label: string; tip?: string }[]} />
-      </Field>
-      <Checkbox label="include unreleased" help="notForRelease / workInProgress records: developer or test content" checked={st.dev} onCheckedChange={(v) => set({ dev: v })} />
+    <div className="flex min-w-0 items-center gap-2">
+      <SearchBox ref={searchRef} value={st.q} onChange={(q) => set({ q })} onDown={onDown} controls={listId}
+        label="Search contracts, givers, factions, places and the blueprints and items they award"
+        placeholder="Search contracts, givers, factions, places, blueprints, items" className="min-w-0 flex-1" />
+      <ViewPicker<ViewKey> value={st.view} onChange={(view) => set({ view })} views={VIEWS} labelsFrom="md" className="shrink-0" />
     </div>
+  );
+}
+
+export function FilterRow({ st, set, d, counts, wrap }: {
+  st: MissionsState;
+  set: (p: Partial<MissionsState>) => void;
+  d: MissionsData;
+  counts: Filtered["counts"];
+  /** chips wrap (inside the phone Sheet) instead of scrolling sideways */
+  wrap?: boolean;
+}) {
+  const [allTypes, setAllTypes] = useState(false);
+  const types = typeChips((Array.isArray(d.types) ? d.types : []).map(([k, label]) => ({ value: k, label, n: counts.type.get(k) ?? 0 })),
+    st.type, TYPE_TOP, allTypes);
+  const typeOpts: FacetOption<string>[] = types.order;
+  const shown: FacetOption<string>[] = types.shown;
+  const hiddenN = types.hidden;
+  const rewSel: RewardKey[] = [...st.has, ...(st.paid ? ["pay" as const] : [])];
+  const chip = "max-sm:w-full";
+
+  return (
+    <div className={cn("flex min-w-0 flex-wrap gap-x-1 gap-y-1.5", wrap ? "flex-col items-stretch gap-y-3" : "items-center")}>
+      <div className={cn("flex min-w-0 gap-1", wrap ? "flex-col items-start" : "items-center", chip)}>
+        <FacetChips label="Type" stack={wrap} options={shown} selected={st.type} onChange={(type) => set({ type })} />
+        {(hiddenN > 0 || allTypes) && typeOpts.length > TYPE_TOP && (
+          <button type="button" onClick={() => setAllTypes(!allTypes)} aria-expanded={allTypes}
+            className="inline-flex min-h-7 shrink-0 items-center rounded-full px-2 text-xs font-medium text-accent-300 hover:underline pointer-coarse:min-h-11">
+            {allTypes ? "fewer" : `+${hiddenN} more`}
+          </button>
+        )}
+      </div>
+      {!wrap && <Divider />}
+      <FacetChips label="System" stack={wrap} className={chip} options={SYSTEMS.map((s) => ({ value: s, label: s, n: counts.sys.get(s) ?? 0 }))}
+        selected={st.sys} onChange={(sys) => set({ sys })} />
+      {!wrap && <Divider />}
+      <FacetChips label="Law" stack={wrap} className={chip} multiple={false}
+        options={[{ value: "lawful", label: "Lawful", n: counts.law.get("lawful") ?? 0, tone: "nominal" }, { value: "illegal", label: "Illegal", n: counts.law.get("illegal") ?? 0, tone: "critical" }]}
+        selected={st.law ? [st.law] : []} onChange={(v) => set({ law: (v[0] ?? "") as MissionsState["law"] })} />
+      {!wrap && <Divider />}
+      <FacetChips label="Rewards" stack={wrap} className={chip} options={REWARDS.map((r) => ({ value: r.id, label: r.label, n: counts.rew.get(r.id) ?? 0, title: r.help }))}
+        selected={rewSel} onChange={(v) => set({ has: v.filter((x): x is HasKind => x !== "pay"), paid: v.includes("pay") })} />
+    </div>
+  );
+}
+
+/** Group by and Sort (both layouts) */
+function GroupSort({ st, set }: { st: MissionsState; set: (p: Partial<MissionsState>) => void }) {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-1" title={st.view === "ladder" ? "The ladder groups by the standing each contract needs" : undefined}>
+        <span className="shrink-0 text-xs text-muted" aria-hidden>Group</span>
+        <Select size="sm" aria-label="Group by" className="w-auto min-w-[8.5rem]" value={st.group} disabled={st.view === "ladder"}
+          options={GROUP_OPTIONS.map((g) => ({ value: g.value, label: g.label }))} onValueChange={(g) => set({ group: g as GroupKey })} />
+      </div>
+      <SortControl value={st.sort} dir={dirNum(st.dir)} options={SORT_OPTIONS}
+        onChange={(s) => set({ sort: s.key as SortKey, dir: dirStr(s.dir) })} />
+    </>
+  );
+}
+
+/** a phone: one "Filters (n)" button for the whole finder (chips, variant folding, grouping, sort, More filters) in a
+ *  Sheet, so the list starts near the top of the screen; `children` = extra tools (Collapse all) */
+export function PhoneFilters({ st, set, d, counts, facets, nFilters, onClear, fold, children }: {
+  st: MissionsState;
+  set: (p: Partial<MissionsState>) => void;
+  d: MissionsData;
+  counts: Filtered["counts"];
+  facets: { givers: Facet[]; factions: Facet[] };
+  nFilters: number;
+  onClear: () => void;
+  /** the Fold variants switch */
+  fold: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <MoreFilters label="Filters" active={nFilters} onClear={onClear}>
+      <div className="flex flex-col gap-3">
+        <FilterRow st={st} set={set} d={d} counts={counts} wrap />
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-line-soft pt-3">
+          {fold}
+          <GroupSort st={st} set={set} />
+          {children}
+        </div>
+        <div className="border-t border-line-soft pt-3"><MoreFields st={st} set={set} facets={facets} /></div>
+      </div>
+    </MoreFilters>
+  );
+}
+
+export function ListTools({ st, set, facets, nFilters, onClear, children }: {
+  st: MissionsState;
+  set: (p: Partial<MissionsState>) => void;
+  facets: { givers: Facet[]; factions: Facet[] };
+  nFilters: number;
+  onClear: () => void;
+  /** extra tools at the end (Collapse all) */
+  children?: ReactNode;
+}) {
+  const nMore = moreCount(st);
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
+      <GroupSort st={st} set={set} />
+      {children}
+      <MoreFilters active={nMore} onClear={() => set(clearMore())}>
+        <MoreFields st={st} set={set} facets={facets} />
+      </MoreFilters>
+      <Button size="xs" variant="ghost" disabled={nFilters === 0} onClick={onClear} title="Chips and More filters back to their defaults (the search stays)">Clear filters</Button>
+    </div>
+  );
+}
+
+/** the More filters fields: giver, faction, most reputation needed, minimum payout, no standing, source, unreleased */
+function MoreFields({ st, set, facets }: { st: MissionsState; set: (p: Partial<MissionsState>) => void; facets: { givers: Facet[]; factions: Facet[] } }) {
+  const opt = (all: string, list: Facet[]) => [{ value: "", label: all }, ...list.map((f) => ({ value: f.value, label: f.n ? `${f.label} (${f.n})` : f.label }))];
+  return (
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-[11px] leading-snug text-muted">A count is how many contracts that value has under the source and unreleased settings.</p>
+          <Field label="Giver">
+            <Combobox aria-label="Giver" size="sm" value={st.giver} onValueChange={(v) => set({ giver: v })} options={opt("Any giver", facets.givers)} />
+          </Field>
+          <Field label="Faction" hint="Pays reputation with it, or needs standing with it">
+            <Combobox aria-label="Faction" size="sm" value={st.faction} onValueChange={(v) => set({ faction: v })} options={opt("Any faction", facets.factions)} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Most reputation needed" htmlFor="mi-maxrep" hint="Leaves out contracts whose standing needs more">
+              <NumberField id="mi-maxrep" size="sm" min={0} step={500} placeholder="any" value={st.maxrep > 0 ? st.maxrep : null}
+                onValueChange={(v) => set({ maxrep: v && v > 0 ? Math.floor(v) : 0 })} />
+            </Field>
+            <Field label="Minimum payout (aUEC)" htmlFor="mi-pay" hint="Stated payouts only">
+              <NumberField id="mi-pay" size="sm" min={0} step={1000} placeholder="any" value={st.pay > 0 ? st.pay : null}
+                onValueChange={(v) => set({ pay: v && v > 0 ? Math.floor(v) : 0 })} />
+            </Field>
+          </div>
+          <Checkbox label="No standing needed" help="Leaves out contracts with a standing rule above 0 reputation" checked={st.norep} onCheckedChange={(v) => set({ norep: v })} />
+          <Field label="Source">
+            <SegmentedControl aria-label="Source" size="xs" value={st.src} onValueChange={(v) => set({ src: v })}
+              options={[
+                { value: "c", label: "Contracts", tip: "Contract generator records: what mobiGlas offers now (with legacy hauling contracts)" },
+                { value: "b", label: "Broker", tip: "Older mission broker entries no contract points at; the files do not say whether the game still offers them" },
+                { value: "all", label: "All" },
+              ] as { value: MissionsState["src"]; label: string; tip?: string }[]} />
+          </Field>
+          <Checkbox label="Include unreleased" help="notForRelease / workInProgress records: developer or test content" checked={st.dev} onCheckedChange={(v) => set({ dev: v })} />
+        </div>
   );
 }

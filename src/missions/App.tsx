@@ -1,85 +1,29 @@
 // Missions page (missions.html): every contract the game files define, LIVE or PTU, from public/missions(-ptu).json
-// (scripts/build_contracts.py). Filter rail, sortable paged table, detail panel; the whole view lives in the URL
-// (a link is a share) and in localStorage. Spec: docs/plans/specs/missions-and-blueprints.md.
-// Pure parts: ./state.ts (URL / saved state), ./model.ts (row views, sort, facets), ../contracts/data.ts.
-import { Link2, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+// (scripts/build_contracts.py), with the StarOrg Codex Blueprints screen's finder language: search, one filter row of
+// chips with counts, group by with folds, sort, More filters, three views (Table, Cards, Ladder) and a detail panel.
+// The whole view lives in the URL (a link is a share) and in localStorage. Spec: docs/plans/specs/missions-and-blueprints.md.
+// Pure parts: ./state.ts (URL / saved state), ./model.ts (rows, filters, sort, variant sets, groups, ladder).
+import { Link2, RotateCcw, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { filterMissions, indexMissions, isMissionsData, pageOf, type MissionIndex } from "../contracts/data.ts";
+import { indexMissions, isMissionsData, type MissionIndex } from "../contracts/data.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
-import { Alert } from "../ui/Alert.tsx";
-import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
-import { useAppBarSlot } from "../ui/appBarSlot.ts";
-import { Button } from "../ui/Button.tsx";
-import { Card, Note } from "../ui/Card.tsx";
-import { DataTable, type Column } from "../ui/DataTable.tsx";
-import { DefList } from "../ui/DefList.tsx";
-import { EmptyState } from "../ui/EmptyState.tsx";
-import { Sheet } from "../ui/Sheet.tsx";
-import { Dash } from "../ui/Table.tsx";
-import { Tag } from "../ui/Tag.tsx";
-import { TooltipProvider } from "../ui/Tooltip.tsx";
-import { RAIL_QUERY, useMediaQuery } from "../ui/useMediaQuery.ts";
+import {
+  ActionButton, Alert, AppBar, Button, Card, Checkbox, DefList, DetailPanel, EmptyState, flattenGroups, FoldAllButton, FoldedNotice,
+  rowsInFolded, Tag, TooltipProvider, useDetailWide, useFolded, useMediaQuery, type AppBarProps, type ListHandle,
+} from "../ui/index.ts";
+import { CardsView } from "./CardsView.tsx";
 import { CAVEATS } from "./caveats.tsx";
-import { Controls } from "./Controls.tsx";
-import { Details } from "./Details.tsx";
-import { blueprintNames, buildRows, COLS, facets as facetsOf, fmtInt, sortRows, withCurrent, type MissionView } from "./model.ts";
-import { activeFilters, clearFilters, DEFAULT, isSharedView, LS_KEY, parseState, toFilter, toQuery, toSaved, type MissionsState, type SortKey } from "./state.ts";
-
-/** rows mounted at first and per "Show more" (the table never mounts thousands at once) */
-const PAGE = 200;
-const MORE = 300;
-/** the detail panel sits beside the table from here; below it opens as a Sheet */
-const PANEL_QUERY = "(min-width: 80rem)";
-
-const COL_HELP: Partial<Record<SortKey, string>> = {
-  sys: "Systems of the contract's places and of its location variants (any of them)",
-  law: "Lawful or illegal, as the files flag it",
-  pay: "Payout the files state (fixed rewards, broker entries). Most contracts use a calculated reward with no amount in the files.",
-  rep: "Reputation gained on success, all positive amounts added up (hover a cell for each faction); calc = a calculated reputation with no amount in the files",
-  standing: "Lowest standing a standing rule asks for (the contract's own window first)",
-  bp: "Distinct blueprints its reward pools can award; SURE = a pool at 100 % holding only that blueprint",
-  items: "Item reward entries",
-};
-
-function columns(): Column<MissionView>[] {
-  const view: Record<SortKey, Omit<Column<MissionView>, "key" | "sortValue" | "firstDir" | "help">> = {
-    title: {
-      header: "Contract", sticky: true,
-      cell: (v) => (
-        <span data-row-id={v.id} className="inline-flex min-w-0 max-w-[26rem] items-center gap-1.5">
-          <span className={v.untitled ? "truncate font-mono text-muted" : "truncate font-sans text-fg"}>{v.title}</span>
-          {v.untitled && <Tag dashed title="The game builds this title at run time: the record name is shown">record</Tag>}
-          {v.unreleased && <Tag tone="warning" title="notForRelease / workInProgress">unreleased</Tag>}
-          {v.s === "b" && <Tag tone="warning" dashed title="Broker entry: an older mission record no contract points at">broker</Tag>}
-        </span>
-      ),
-      cellTitle: (v) => (v.untitled ? `${v.title} (record name)` : v.title),
-    },
-    giver: { header: "Giver", align: "left", cell: (v) => v.giver ?? <Dash />, cellClass: () => "font-sans text-fg/85 max-w-[13rem] truncate", cellTitle: (v) => v.giver ?? undefined },
-    type: { header: "Type", align: "left", hideBelow: "sm", cell: (v) => v.type ?? <Dash />, cellClass: () => "font-sans text-muted max-w-[9rem] truncate", cellTitle: (v) => v.type ?? undefined },
-    sys: { header: "System", align: "left", cell: (v) => (v.sys.length ? <span className="inline-flex gap-1">{v.sys.map((s) => <Tag key={s}>{s}</Tag>)}</span> : <Dash />) },
-    law: { header: "Law", align: "left", hideBelow: "sm", cell: (v) => (v.law === 0 ? <Tag tone="nominal">lawful</Tag> : v.law === 1 ? <Tag tone="critical">illegal</Tag> : <Dash />) },
-    pay: {
-      header: "Payout", divider: true,
-      cell: (v) => (v.pay !== null
-        ? <>{fmtInt(v.pay)}{v.payMax !== null && v.payMax !== v.pay && <span className="text-muted">–{fmtInt(v.payMax)}</span>} <span className="text-muted">{v.cur || "aUEC"}</span></>
-        : v.calc ? <span className="font-sans text-muted">calculated</span> : <Dash />),
-      cellTitle: (v) => (v.pay === null && v.calc ? "Calculated reward: the game files carry no amount for it" : undefined),
-    },
-    rep: { header: "Rep", cell: (v) => (v.rep ? `+${fmtInt(v.rep)}` : v.crep ? <span className="font-sans text-muted">calc</span> : <Dash />), cellTitle: (v) => v.repTitle || undefined },
-    standing: { header: "Standing", align: "left", hideBelow: "sm", cell: (v) => v.standing ?? <Dash />, cellClass: () => "font-sans", cellTitle: (v) => (v.minRep != null ? `${fmtInt(v.minRep)} reputation` : undefined) },
-    bp: { header: "Blueprints", divider: true, cell: (v) => (v.bps ? <span className="inline-flex items-center justify-end gap-1.5">{v.best === "sure" && <Tag tone="nominal" title="A pool at 100 % holding only one blueprint">Guaranteed</Tag>}{v.bps}</span> : <Dash />) },
-    items: { header: "Items", hideBelow: "sm", cell: (v) => (v.items ? v.items : <Dash />) },
-  };
-  return COLS.map((c) => ({ key: c.key, sortValue: c.sort, firstDir: c.text ? 1 : -1, help: COL_HELP[c.key], ...view[c.key] }));
-}
-const COLUMNS = columns();
-const rowKey = (v: MissionView) => v.id;
-const rowActionLabel = (v: MissionView) => `Open ${v.untitled ? "record " : ""}${v.title}`;
-/** the table row of a contract (its title cell carries data-row-id) */
-const rowEl = (id: string) => document.querySelector(`[data-row-id="${CSS.escape(id)}"]`)?.closest("tr") ?? null;
+import { FilterRow, ListTools, PhoneFilters, TopBar } from "./Controls.tsx";
+import { detailSubtitle, Details } from "./Details.tsx";
+import { LadderView } from "./LadderView.tsx";
+import {
+  blueprintNames, buildModel, entryHas, facets as facetsOf, filterViews, fmtInt, groupEntries, groupExtra, sortViews, toEntries,
+  matchVia, withCurrent, withVariants, type MissionView, type Model,
+} from "./model.ts";
+import { activeFilters, clearFilters, closesOpen, DEFAULT, isSharedView, LS_KEY, parseState, toQuery, toSaved, type MissionsState, type SelSeen } from "./state.ts";
+import { TableView } from "./TableView.tsx";
+import { useFillHeight } from "../ui/useFillHeight.ts";
 
 export function App() {
   const { list: chans, ready, known } = useChannels("missions");
@@ -87,13 +31,13 @@ export function App() {
   // a shared link is shown as it is, and saved only once the user changes something (it never overwrites their view)
   const [linked] = useState(() => ({ shared: isSharedView(location.search), m: parseState(location.search).m }));
   const set = useCallback((p: Partial<MissionsState>) => setSt((s) => ({ ...s, ...p })), []);
-  const [data, setData] = useState<{ chan: Channel; ix: MissionIndex } | null>(null);
+  const [data, setData] = useState<{ chan: Channel; ix: MissionIndex; model: Model } | null>(null);
   const [err, setErr] = useState("");
   const [switchErr, setSwitchErr] = useState("");
   const [loading, setLoading] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [copied, setCopied] = useState(false);
-  const cache = useRef(new Map<string, MissionIndex>());
+  const cache = useRef(new Map<string, { ix: MissionIndex; model: Model }>());
   const shownRef = useRef<Channel | null>(null);
   shownRef.current = data?.chan ?? null;
 
@@ -101,13 +45,13 @@ export function App() {
   const chan = ready ? chans.find((c) => c.id === st.channel) : undefined;
   useEffect(() => { if (ready && !chan) set({ channel: chans.find((c) => c.id === "live")?.id ?? chans[0]?.id ?? "live" }); }, [ready, !!chan]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- data: the chosen channel's file, cached (a switch back does not fetch again)
+  // ---- data: the chosen channel's file, indexed and decoded once, cached (a switch back does not fetch again)
   const file = chan?.file ?? "";
   useEffect(() => {
     if (!file || !chan) return;
     const want = chan;
     const have = cache.current.get(file);
-    if (have) { setData({ chan: want, ix: have }); setLoading(false); return; }
+    if (have) { setData({ chan: want, ...have }); setLoading(false); return; }
     const ctl = new AbortController();
     setLoading(true);
     fetch(`${import.meta.env.BASE_URL}${file}`, { signal: ctl.signal })
@@ -115,8 +59,9 @@ export function App() {
       .then((j: unknown) => {
         if (!isMissionsData(j)) throw new Error(`${file}: not missions data`);
         const ix = indexMissions(j);
-        cache.current.set(file, ix);
-        setData({ chan: want, ix });
+        const got = { ix, model: buildModel(ix) };
+        cache.current.set(file, got);
+        setData({ chan: want, ...got });
         setErr(""); setSwitchErr("");
       })
       .catch((e: Error) => {
@@ -141,76 +86,67 @@ export function App() {
     saveJsonDebounced(LS_KEY, JSON.parse(savedJson), 200);
   }, [savedJson]);
 
-  // ---- derived
+  // ---- derived: filter (search deferred so typing stays smooth), sort, variant sets, groups, folds
   const ix = data?.ix ?? null;
-  const views = useMemo(() => (ix ? buildRows(ix) : []), [ix]);
+  const model = data?.model ?? null;
+  const views = model?.views ?? [];
+  const chains = model?.chains;
+  // every filter is read from one deferred copy of the state, so a render never mixes a new filter with an old search
+  // (Clear filters with a search set would otherwise look, for one render, like a filter change hiding the open contract)
+  const fs = useDeferredValue(st);
+  const q = fs.q;
+  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.src, fs.dev, fs.bp]);
+  const filtered = useMemo(() => (ix ? filterViews(ix, views, fs) : null), [ix, views, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = filtered?.rows ?? [];
+  const sorted = useMemo(() => sortViews(rows, st.sort, st.dir), [rows, st.sort, st.dir]);
+  const entries = useMemo(() => toEntries(sorted, st.vars, groupExtra(st.group, chains)), [sorted, st.vars, st.group, chains]);
+  const groups = useMemo(() => (st.view === "ladder" ? null : groupEntries(entries, st.group, chains)), [entries, st.group, st.view, chains]);
+  const fold = useFolded(st.group && st.view !== "ladder" ? `lab:missions:fold:${st.group}` : null);
+  const items = useMemo(() => flattenGroups(groups, entries, fold.folded, (e) => e.key), [groups, entries, fold.folded]);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleSet = useCallback((k: string) => setExpanded((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; }), []);
+  const tableItems = useMemo(() => withVariants(items, expanded), [items, expanded]);
+  const via = useCallback((v: MissionView) => (ix && q.trim() ? matchVia(ix, v, q) : null), [ix, q]);
+  const hiddenInFolds = q.trim() ? rowsInFolded(groups, fold.folded) : 0;
   const facetBase = useMemo(() => (ix ? facetsOf(ix.d, { src: st.src, dev: st.dev }) : { givers: [], factions: [], types: [] }), [ix, st.src, st.dev]);
-  const facets = useMemo(() => ({
-    givers: withCurrent(facetBase.givers, st.giver),
-    factions: withCurrent(facetBase.factions, st.faction),
-    types: withCurrent(facetBase.types, st.type),
-  }), [facetBase, st.giver, st.faction, st.type]);
+  const facets = useMemo(() => ({ givers: withCurrent(facetBase.givers, st.giver), factions: withCurrent(facetBase.factions, st.faction) }), [facetBase, st.giver, st.faction]);
   const bpNames = useMemo(() => (ix ? blueprintNames(ix.d) : new Map<string, string>()), [ix]);
-  const fst = useDeferredValue(st);
-  const filterKey = JSON.stringify(toFilter(fst));
-  const matched = useMemo(() => (ix ? filterMissions(ix, JSON.parse(filterKey)) : []), [ix, filterKey]);
-  const list = useMemo(() => sortRows(matched.map((i) => views[i]).filter(Boolean), fst.sort, fst.dir), [matched, views, fst.sort, fst.dir]);
-  const pageKey = `${filterKey}|${fst.sort}|${fst.dir}|${data?.chan.id ?? ""}`;
-  const [lim, setLim] = useState({ key: "", n: PAGE });
-  // a contract opened from a link: mount the rows down to it (first view only) so it shows selected
-  const linkPos = linked.m && st.m === linked.m && !lim.key ? list.findIndex((v) => v.id === linked.m) : -1;
-  const limit = lim.key === pageKey ? lim.n : Math.max(PAGE, linkPos + 1);
-  const page = useMemo(() => pageOf(list, limit), [list, limit]);
   const released = useMemo(() => views.filter((v) => !v.unreleased && v.s !== "b").length, [views]);
 
+  // ---- selection: the open contract, its entry (variant set) in the list, and whether the filters hide it
   const sel = ix && st.m ? ix.byId.get(st.m) : undefined;
   const unknownM = !!ix && !!st.m && sel === undefined;
-  const opener = useRef<HTMLElement | null>(null);
-  const focusPanel = useRef(false);
-  const open = useCallback((id: string) => {
-    if (document.activeElement instanceof HTMLElement && document.activeElement.closest("tr")) { opener.current = document.activeElement; focusPanel.current = true; }
-    set({ m: id });
-  }, [set]);
-  const openRow = useCallback((v: MissionView) => open(v.id), [open]);
+  const selEntry = useMemo(() => (st.m ? entries.find((e) => entryHas(e, st.m)) ?? null : null), [entries, st.m]);
+  const selHidden = sel !== undefined && !rows.some((v) => v.id === st.m);
+  // a filter change that hides the open contract closes it: only when it was in the list before the change (a link
+  // may open a hidden one, and clearing some filters while the search still hides it keeps it open)
+  const lastSeen = useRef<SelSeen | null>(null);
+  useEffect(() => {
+    if (!filtered) return;
+    const was = lastSeen.current, now = { key: filterKey, m: st.m, hidden: selHidden };
+    lastSeen.current = now;
+    if (fs.m === st.m && closesOpen(was, now)) set({ m: "" });
+  }, [filterKey, filtered, selHidden, set]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = useCallback((id: string) => set({ m: id }), [set]);
   const close = useCallback(() => set({ m: "" }), [set]);
 
-  // scroll a linked contract's row into view once its rows are mounted
-  const scrolled = useRef(false);
-  const selMounted = linkPos >= 0 && linkPos < limit;
-  useEffect(() => {
-    if (scrolled.current || !selMounted || !linked.m) return;
-    scrolled.current = true;
-    requestAnimationFrame(() => rowEl(linked.m)?.scrollIntoView({ block: "center" }));
-  }, [selMounted, linked.m]);
-
   // ---- layout
-  const wide = useMediaQuery(RAIL_QUERY);
-  const panel = useMediaQuery(PANEL_QUERY);
-  const slot = useAppBarSlot();
-  const [railOpen, setRailOpen] = useState(false);
-  const railOpener = useRef<HTMLButtonElement>(null);
-
-  // wide panel: focus moves into it when a row opens it (Escape or Close returns to the row)
-  const panelClose = useRef<HTMLButtonElement>(null);
-  const panelOpen = wide && panel && sel !== undefined;
-  useEffect(() => { if (panelOpen && focusPanel.current) { focusPanel.current = false; panelClose.current?.focus(); } }, [panelOpen, st.m]);
-  const closePanel = useCallback(() => {
-    const back = opener.current;
-    set({ m: "" });
-    if (back && back.isConnected) requestAnimationFrame(() => back.focus());
-  }, [set]);
-  useEffect(() => {
-    if (!panelOpen) return;
-    const on = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog],[role=listbox]")) closePanel(); };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [panelOpen, closePanel]);
-
+  const wide = useDetailWide();
+  const roomy = useMediaQuery("(min-width: 90rem)");
+  const phone = !useMediaQuery("(min-width: 40rem)");
+  const listRef = useRef<ListHandle>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const finderRef = useRef<HTMLDivElement>(null);
+  const listTop = useRef<HTMLDivElement>(null);
+  const height = useFillHeight(listTop, finderRef, !!filtered);
   const nFilters = activeFilters(st);
   const resetFilters = () => setSt(clearFilters(st));
   const copyLink = () => {
     navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", location.href));
   };
+  const resetKey = `${filterKey}|${st.sort}|${st.dir}|${st.group}|${st.vars}|${data?.chan.id ?? ""}`;
+  // scroll the open contract into view on load (a link) and after a view switch
+  const reveal = selEntry?.key ?? null;
 
   const shown = data?.chan;
   const version: AppBarProps["version"] = {
@@ -223,16 +159,16 @@ export function App() {
     }),
     note: <span title="game data build">{ix?.d.build ?? chan?.build ?? ""}{loading && ix ? ` · loading ${chan?.label}…` : ""}</span>,
   };
-  const summary = ix ? <span className="text-fg/85">{fmtInt(list.length)} of {fmtInt(views.length)} contracts{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
+  const summary = ix ? <span className="text-fg/85">{fmtInt(rows.length)} of {fmtInt(views.length)} contracts{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
   const appBar = (
     <AppBar page="missions" title="Missions" version={version} summary={summary}
       actions={<>
-        <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this exact view: version, filters, sort, open contract" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
-        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Back to the default filters and sort (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
+        <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this exact view: version, search, filters, sort, grouping, view, open contract" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
+        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Back to the default filters, sort, grouping and view (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
       </>} />
   );
 
-  if (!ix) {
+  if (!ix || !model || !filtered) {
     return (
       <TooltipProvider>
         {appBar}
@@ -252,85 +188,94 @@ export function App() {
   }
 
   const d = ix.d;
-  const rail = <Controls st={st} set={set} facets={facets} onClear={resetFilters} heading={wide} />;
-  const detail = sel !== undefined ? <Details ix={ix} i={sel} channel={shown?.id ?? "live"} onOpen={open} /> : null;
-  const showPanel = wide && panel && !!detail;
   const bpName = st.bp ? bpNames.get(st.bp) : undefined;
-  const gridCols = wide ? (showPanel ? "grid-cols-[17.5rem_minmax(0,1fr)_23rem]" : "grid-cols-[17.5rem_minmax(0,1fr)]") : "grid-cols-1";
-  const sticky = "sticky top-[calc(var(--hdr,4rem)+1rem)] max-h-[calc(100dvh-var(--hdr,4rem)-2rem)] self-start overflow-y-auto";
+  const hasQ = st.q.trim() !== "";
+  const empty = (
+    <EmptyState title="No contract matches"
+      action={hasQ || nFilters > 0 ? <span className="flex flex-wrap justify-center gap-2">
+        {hasQ && <Button size="xs" onClick={() => set({ q: "" })}>Clear search</Button>}
+        {nFilters > 0 && <Button size="xs" variant={hasQ ? "ghost" : undefined} onClick={resetFilters}>Clear filters</Button>}
+      </span> : undefined}>
+      {[hasQ && nFilters > 0 ? "The search and the filters hide every contract." : hasQ ? `Nothing matches "${st.q.trim()}".` : nFilters > 0 ? "The filters hide every contract." : "",
+        st.src === "c" && !st.dev ? "Broker entries and unreleased records are hidden: see More filters." : ""].filter(Boolean).join(" ") || undefined}
+    </EmptyState>
+  );
+  const groupIds = groups?.map((g) => g.id) ?? [];
+  const foldSwitch = (
+    <Checkbox label="Fold variants" help="One row for contracts that differ only by system, place, payout, est. time or difficulty (same title, giver, type, standing, rewards and prerequisites); ×N shows them" checked={st.vars} onCheckedChange={(v) => set({ vars: v })} className="shrink-0" />
+  );
+  const nVariants = entries.length !== rows.length;
 
   return (
     <TooltipProvider>
       {appBar}
-      {!wide && slot && createPortal(
-        <Button ref={railOpener} variant="secondary" onClick={() => setRailOpen(true)} icon={<SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />}
-          aria-haspopup="dialog" aria-expanded={railOpen} aria-label={`Filters${nFilters ? ` (${nFilters} on)` : ""}`} title="Filters">
-          <span className="max-sm:sr-only">Filters</span>{nFilters > 0 && <span className="tabular-nums text-accent-300">{nFilters}</span>}
-        </Button>, slot)}
-      <main className={`mx-auto grid max-w-[1920px] gap-4 px-3 py-3 sm:px-4 sm:py-4 ${gridCols}`}>
-        {switchErr && (
-          <Alert tone="critical" className="col-span-full" action={<Button variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button>}>{switchErr}</Alert>
+      <main className="mx-auto flex max-w-[1920px] flex-col gap-3 px-3 py-3 sm:px-4">
+        {switchErr && <Alert tone="critical" action={<Button variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button>}>{switchErr}</Alert>}
+        {unknownM && (
+          <Alert tone="warning" title="Contract not in this build" action={<Button size="xs" variant="ghost" onClick={close}>Dismiss</Button>}>
+            The link opens contract <span className="font-mono">{st.m}</span>, which the {shown?.label} data ({d.build}) does not have.
+          </Alert>
         )}
-        {wide && <aside aria-label="Filters" className={`card min-w-0 p-3 ${sticky}`}>{rail}</aside>}
 
-        <div className="flex min-w-0 flex-col gap-4">
-          {unknownM && (
-            <Alert tone="warning" title="Contract not in this build" action={<Button size="xs" variant="ghost" onClick={close}>Dismiss</Button>}>
-              The link opens contract <span className="font-mono">{st.m}</span>, which the {shown?.label} data ({d.build}) does not have.
-            </Alert>
-          )}
-          <Card id="s-contracts" title="Contracts"
-            description={<>{shown?.label} {d.build} · {fmtInt(d.counts.contracts)} contracts, {fmtInt(d.counts.broker)} broker entries · {fmtInt(released)} released contracts shown by default</>}>
-            <div className="mb-2 flex min-h-7 flex-wrap items-center gap-2 text-xs text-muted">
-              <span aria-live="polite" className="tabular-nums"><b className="text-fg">{fmtInt(list.length)}</b> {list.length === 1 ? "contract matches" : "contracts match"}</span>
+        <section ref={finderRef} aria-label="Find contracts" className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-line bg-card/70 p-2.5 sm:p-3">
+          <TopBar st={st} set={set} searchRef={searchRef} onDown={() => listRef.current?.focusIndex(0)} listId="mi-list" />
+          {!phone && <FilterRow st={st} set={set} d={d} counts={filtered.counts} />}
+          <div className={phone ? "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2" : "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-soft pt-2.5"}>
+            {phone && (
+              <PhoneFilters st={st} set={set} d={d} counts={filtered.counts} facets={facets} nFilters={nFilters} onClear={resetFilters} fold={foldSwitch}>
+                {groups && st.view !== "ladder" && groupIds.length > 1 && <FoldAllButton ids={groupIds} fold={fold} />}
+              </PhoneFilters>
+            )}
+            <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted" aria-live="polite">
+              <span><b className="font-semibold text-fg tabular-nums">{fmtInt(entries.length)}</b> {entries.length === 1 ? "contract" : "contracts"}</span>
+              {nVariants && <span className="tabular-nums">({fmtInt(rows.length)} with variants)</span>}
               {st.bp && (
                 <span className="inline-flex items-center gap-1">
                   <Tag tone="info">awards: {bpName ?? st.bp}</Tag>
                   <Button size="icon" variant="ghost" aria-label="Remove the blueprint filter" title="Remove the blueprint filter" onClick={() => set({ bp: "" })}><X aria-hidden className="h-3.5 w-3.5" /></Button>
                 </span>
               )}
-              {!wide && nFilters > 0 && <Button size="xs" variant="ghost" className="ml-auto" onClick={resetFilters}>Clear filters</Button>}
-            </div>
-            {st.bp && !bpName && <Note className="mb-2 mt-0">No contract pool in this build holds blueprint <span className="font-mono">{st.bp}</span>.</Note>}
-            <DataTable
-              caption="Contracts from the game files" columns={COLUMNS} rows={page.rows} rowKey={rowKey} presorted
-              sort={{ key: st.sort, dir: st.dir === "asc" ? 1 : -1 }} onSortChange={(x) => set({ sort: x.key as SortKey, dir: x.dir > 0 ? "asc" : "desc" })}
-              rowState={(v) => (v.id === st.m ? "selected" : undefined)}
-              onRowClick={openRow} rowActionLabel={rowActionLabel}
-              maxHeight={wide ? "calc(100dvh - var(--hdr, 4rem) - 9rem)" : "70vh"}
-              empty={<EmptyState title="No contract matches these filters" action={nFilters > 0 ? <Button size="xs" onClick={resetFilters}>Clear filters</Button> : undefined}>
-                {st.src === "c" && !st.dev ? "Broker entries and unreleased records are hidden: see Source and include unreleased." : undefined}
-              </EmptyState>}
-            />
-            {page.more > 0 && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button onClick={() => setLim({ key: pageKey, n: limit + MORE })}>Show {fmtInt(Math.min(MORE, page.more))} more</Button>
-                <span className="text-xs text-muted tabular-nums">{fmtInt(page.rows.length)} of {fmtInt(list.length)} shown</span>
-              </div>
+            </p>
+            {!phone && foldSwitch}
+            {!phone && (
+              <ListTools st={st} set={set} facets={facets} nFilters={nFilters} onClear={resetFilters}>
+                {groups && st.view !== "ladder" && groupIds.length > 1 && <FoldAllButton ids={groupIds} fold={fold} />}
+              </ListTools>
             )}
-            <Note>
-              Click a contract for its offer, requirements, rewards and blueprint odds. Payouts are stated amounts only; most contracts use a calculated reward the files carry no amount for.
-              Untitled rows show their <span className="font-mono">record name</span>: the game builds their title at run time.
-            </Note>
-          </Card>
-          <Card id="s-how" title="How to read this" description={`What the ${shown?.label ?? ""} game files say, and what this page assumes`}>
-            <DefList items={d.redacted ? [{ term: "Text in this build", tag: "data" as const, children: <>The published {shown?.label} data carries name text only ({d.redacted}). Descriptions are not shown, and contracts whose title key has no published text show their record name.</> }, ...CAVEATS] : CAVEATS} />
-          </Card>
+          </div>
+          {st.bp && !bpName && <p className="m-0 text-xs text-muted">No contract pool in this build holds blueprint <span className="font-mono">{st.bp}</span>.</p>}
+          <FoldedNotice hidden={hiddenInFolds} onExpand={() => fold.expandAll()} noun="contract" />
+        </section>
+
+        <div ref={listTop} className={wide && sel !== undefined ? "grid grid-cols-[minmax(0,1fr)_24rem] items-start gap-3" : "min-w-0"}>
+          <div className="min-w-0">
+            {st.view === "table" && (
+              <TableView items={tableItems} st={st} set={set} q={q} onToggleGroup={fold.toggle} expanded={expanded} onToggleSet={toggleSet}
+                onOpen={open} listRef={listRef} resetKey={resetKey} reveal={reveal} empty={empty} height={height}
+                compact={!roomy || (wide && sel !== undefined)} phone={phone} via={via} />
+            )}
+            {st.view === "cards" && (
+              <CardsView items={items} q={q} sel={st.m} onOpen={open} onToggleGroup={fold.toggle} listRef={listRef} resetKey={resetKey}
+                reveal={reveal} empty={<div className="p-3">{empty}</div>} height={height} via={via} />
+            )}
+            {st.view === "ladder" && (
+              <LadderView entries={entries} rows={rows} st={st} set={set} chains={model.chains} givers={facets.givers} q={q} onOpen={open}
+                listRef={listRef} height={height} empty={empty} />
+            )}
+          </div>
+          <DetailPanel open={sel !== undefined} onClose={close} title={sel !== undefined ? views[sel]?.title ?? "" : ""}
+            subtitle={sel !== undefined && views[sel] ? detailSubtitle(views[sel]) : undefined} focusOnOpen={false} wrapTitle>
+            {sel !== undefined && (
+              <Details ix={ix} i={sel} q={q} channel={shown?.id ?? "live"} onOpen={open} variants={selEntry?.vars} hidden={selHidden}
+                onReveal={nFilters > 0 || hasQ ? () => setSt({ ...clearFilters(st), q: "" }) : undefined} revealLabel={hasQ ? (nFilters > 0 ? "Clear search and filters" : "Clear search") : "Clear filters"} />
+            )}
+          </DetailPanel>
         </div>
 
-        {showPanel && (
-          <aside aria-label="Selected contract" className={`card min-w-0 p-3 ${sticky}`}>
-            <div className="mb-1 flex justify-end">
-              <Button ref={panelClose} size="icon" variant="ghost" aria-label="Close the contract detail" title="Close (Escape)" onClick={closePanel}><X aria-hidden className="h-4 w-4" /></Button>
-            </div>
-            {detail}
-          </aside>
-        )}
+        <Card id="s-how" title="How to read this" description={`What the ${shown?.label ?? ""} game files say, and what this page assumes · ${shown?.label} ${d.build}: ${fmtInt(d.counts.contracts)} contracts, ${fmtInt(d.counts.broker)} broker entries, ${fmtInt(released)} released contracts shown by default`}>
+          <DefList items={d.redacted ? [{ term: "Text in this build", tag: "data" as const, children: <>The published {shown?.label} data carries name text only ({d.redacted}). Descriptions are not shown, and contracts whose title key has no published text show their record name.</> }, ...CAVEATS] : CAVEATS} />
+        </Card>
       </main>
-      {!wide && <Sheet open={railOpen} onOpenChange={setRailOpen} title="Filters" returnFocus={railOpener}>{rail}</Sheet>}
-      {!panel && (
-        <Sheet open={!!detail} onOpenChange={(o) => { if (!o) close(); }} title="Contract" side="right" returnFocus={opener}>{detail}</Sheet>
-      )}
     </TooltipProvider>
   );
 }

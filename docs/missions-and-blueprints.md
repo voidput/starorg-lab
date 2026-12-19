@@ -102,7 +102,7 @@ The full field list of both files is in the spec, sections `missions.json` and `
   of the saved view; any other parameter makes it a shared view that wins outright. A shared view is not written to
   localStorage until the user changes something, so following a link never overwrites the saved view.
   Owned blueprints: `lab:blueprints:owned:v1`, one list for both channels.
-- A row opened from a link is mounted (the page limit grows to reach it), shown selected and scrolled into view.
+- A row opened from a link is shown selected and scrolled into view (Missions: the windowed list scrolls to it).
 - Missions filter options count the rows under the current source / unreleased settings and leave out values with
   none; a value from a link that the view lacks is offered first, marked "not in this view" (Blueprints: "not in
   this build").
@@ -115,6 +115,101 @@ The full field list of both files is in the spec, sections `missions.json` and `
   - `blueprints.html?bp=<blueprint id>`: that blueprint's detail.
   - `blueprints.html?m=<row id>`: the blueprints that contract can award.
 - An unknown `m` / `bp` on the loaded channel shows an alert, not a detail.
+
+### Missions page
+
+Built like the Codex app's Blueprints screen from the [list kit](ui-kit.md); logic in `src/missions/model.ts`
+(row views with their search text, filters and chip counts, sorts, variant sets, groupings, chains and steps, the
+ladder, card rows), state in `state.ts`, views in `TableView.tsx`, `CardsView.tsx`, `LadderView.tsx`, finder bar in
+`Controls.tsx`, detail in `Details.tsx`.
+
+- Search (`/` focuses, Escape clears, Down moves into the list): every word must be in the contract's title, record,
+  giver, factions, type, places, systems, or the names of the blueprints and items it awards. Matches are marked.
+- One filter row for every view: Type chips (the six biggest with a count, `+N more` for the rest; types with a
+  zero count come after every non-zero one, dimmed: `typeChips`), System, Law and Rewards
+  (Blueprints / Items / Reputation / States a payout, all must hold) chips with counts; each chip counts what it
+  gives with the other chip groups applied. Then Group by (None, Giver, Type, System, Faction, Standing needed,
+  Chain), Sort (Contract, Giver, Type, System, Payout, Reputation, Standing needed, Blueprints, Difficulty, Est.
+  time) and its direction, More filters (giver, faction, most reputation needed, no standing needed, minimum payout,
+  source, unreleased) and Clear filters (always shown, disabled when nothing is set; keeps the search, sort,
+  grouping, view, variant folding, open contract). The tools row has the same order on both pages: Group, Sort,
+  Collapse all, More filters, Clear filters. With nothing listed the empty state offers Clear search and / or Clear
+  filters. Below 640 px the finder is the search, the view picker and one "Filters (n)" button that opens every
+  chip row, Fold variants, Group, Sort and the More filters fields in a Sheet, so the list starts near the top.
+- Fold variants (`vars=0` turns it off): contracts with the same title, giver and type that also need the same
+  standing, pay the same reputation, award the same blueprints and items and have the same prerequisites and chain
+  step (`MissionView.vsig`) become one entry (×N), so a set differs only by system, place, record or payout (the
+  row shows the payout range; when est. time or difficulty differ across the set, the row's title, the detail facts
+  and each variant line show the range and each variant's own values: `varRange`, `diffRanges`); a set never spans
+  two groups. 2,497 released LIVE contracts fold into 1,477 entries.
+  The ladder's ranks therefore hold exactly the contracts that need that standing, and a rank's reputation is its
+  standing's.
+- Groups fold per grouping (`lab:missions:fold:<group>` in localStorage), Collapse all / Expand all; while searching,
+  a notice counts matches in folded groups. The column the grouping names is left out of the table.
+- Views (`view=table|cards|ladder`): a windowed grouped table (compact columns with the detail open or below
+  1440 px, so 1280 px needs no sideways scroll; payout ranges in full, `≤max` in compact columns with the range in
+  the title; below 640 px only Contract and Rewards, the title taking the width left and wrapping to two lines;
+  ×N lists the variants under their row, its button 44 px tall on touch); every list fills the
+  window below the finder bar (`src/ui/useFillHeight.ts`); windowed cards; a ladder for
+  one giver (or the faction filter): no-standing contracts, then one scale per faction and reputation scope with its
+  ranks by reputation, then the giver's chains as steps. Reputation scopes read as words
+  ("Bounty Hunters Guild · Bounty Hunter", not the record's `BountyHunter_...`).
+- A contract with no title shows a name derived from its record (`src/contracts/names.ts readableRecord`: split on
+  `_` and camelCase, the giver's prefix dropped, title case, parts joined with " · "), in italics with a tooltip
+  saying so; the detail shows the raw record and search still matches it. Nothing is invented: only the record's
+  own words are used. With no giver picked the ladder lists givers to pick.
+- Detail (kit DetailPanel): facts (giver, type, payout or "calculated", reputation, standing needed, law, systems and
+  places, difficulty, est. time, cooldown, once only), description, variants, requirements, unlocks, rewards with the
+  Blueprints page's award tags (Guaranteed / From a pool / By chance), odds and pool size, each blueprint linking to
+  Blueprints, items, records. The title is shown once and wraps. A filter change that hides an open contract the
+  list showed closes it (`state.ts closesOpen`); a link may open a hidden one, which says so and offers to clear
+  what hides it (search and / or filters). Focus stays in the list when a row opens.
+- URL: the old parameters still parse (`type=` takes one or several keys, comma separated; `sort=law|items` still
+  sort); new ones: `group` (`none` for no grouping), `view`, `vars`, `maxrep`, `sort=diff|time`. A shared link
+  keeps the visitor's saved view (Table / Cards / Ladder) unless it sets one.
+
+### Blueprints page
+
+Built like the Codex app's Blueprints screen from the [list kit](ui-kit.md); logic in `src/blueprints/model.ts`
+(rows, scan, facet counts, sorts, groupings, contract list), state in `state.ts`, owned list and its file in
+`owned.ts`.
+
+- One filter row for every view: mode (All / Owned / Not owned, with counts), search, Category and Where from chips
+  (Guaranteed / From a pool / By chance / No known mission, from the surest released award; "other outcome" counts
+  as by chance), Group by (None, Category, Type, Maker, Where from), Sort, Collapse all, More filters (type, maker,
+  size, material, giver, system), Clear filters (keeps mode, search, sort, grouping, view). Below 640 px the toolbar
+  is the search, one "Filters (n)" button (mode, chips, Group, Sort, More filters fields, export / import in a
+  Sheet), the owned count and the view picker. Each chip counts the
+  rows that every other filter lets through; zero chips stay, dimmed. Award badges: "Pool · 1 of N", and for a
+  chance award the odds per run for that blueprint ("Chance · ≈2.8 %" = pool chance x its share).
+- Search: every word must match the blueprint (name, record, type, maker, materials) or one released contract that
+  awards it (title, record, giver, system and, once the missions file is in, factions and type). A row found via a
+  contract names it ("via ..."). `/` focuses, Escape clears, Down moves into the list.
+- Views (`view=table|collection|plan`): a windowed grouped table whose columns fit the measured room
+  (`model.ts tableFit`: Best way to get it is the flexible column, at least 340 px; optional columns Size, Type,
+  Maker, Craft time, Materials join in that order while they fit; "Contr." below 760 px; name + award badge and
+  Owned below 600 px: never a sideways scroll from 360 to 1600 px, with or without the detail); a collection of tiles with overall and per-category progress; a plan with a list
+  (`list=bp|missions`) beside a detail pane. Every list fills the window below the toolbar, and keyboard moves keep
+  the focused row on screen. The Missions list holds the released contracts that award a listed blueprint, most
+  still missing first, contracts with the same title, giver and blueprints folded into one entry (×N, their
+  systems; `foldContracts`); entries that still read alike get a note line with what differs (standing needed,
+  or "with <first blueprint> +N more": `setNotes`), titles wrap to two lines, and with nothing listed the empty
+  state offers Clear search / Clear filters / Show all; picking one (`pc=`) shows Still missing / Already owned with odds and its variants,
+  and a blueprint opened from it offers "Back to" the contract. While it is shown Group, Sort and Collapse all are
+  disabled (it has its own order). The Plan's blueprint pane adds "Rest of <type>" (owned ticks, a click opens
+  it). Escape in the Plan closes the blueprint (back to the contract), then the contract.
+- The selection is scrolled into view after an "Also awards" jump (also when it had to clear a filter), a link
+  and a view switch (Table / Collection / Plan, Open in Plan, Show in Table). Opening a row keeps focus in the list.
+- Groups fold; folds are kept per grouping (`lab:blueprints:fold:<group>`), and matches hidden in folded groups
+  are counted with an Expand button. Opening a blueprint from "Also awards" clears only the filters that hide it.
+- URL params added: `from` (comma list of where-from ids; old `from=mission` reads as the three award classes),
+  `sys`, `group` (`none` for no grouping), `view`, `list`, `pc` (link-only, like `bp` and `m`).
+- Owned list export / import: `{"kind":"starorg-lab/blueprints-owned","v":1,"exported":...,"ids":[...]}`; import
+  refuses an object without that exact `kind` (a bare `{"ids":[...]}` included) or with another `v`, saying which,
+  also takes a bare array of ids, skips non-ids, keeps ids unknown to the loaded version and shows a preview (new,
+  already owned, owned but not in the file) before Add or Replace.
+- Contract factions, standing and type come from the same channel's missions file, fetched after the blueprints
+  file; until it loads (or if it fails) those lines are left out.
 
 ## Gaps the pages state instead of guessing
 
@@ -130,3 +225,7 @@ these in its "How to read this" card, marked game data or inferred.
   ship; the six files are in the commit step's `git add`.
 - `tests/contracts.test.ts` (schema, joins, filters, both channels; compares recipes against the source when
   `SC_GAMEDATA` is set), `tests/missions_state.test.ts`, `tests/blueprints_state.test.ts`; all in `npm test`.
+
+## See also
+
+- [List kit](ui-kit.md): the shared UI parts (facets, grouping, windowed table, sort, search, detail panel) both pages are built from.

@@ -1,21 +1,58 @@
-// Missions page view state: filters, sort, open contract, channel. Lives in the URL (a link is a share) and in
-// localStorage (a refresh or a later visit keeps it). Parse / serialise are pure (tests/missions_state.test.ts).
-// Filter fields and their defaults are MissionFilter / MISSION_FILTER of ../contracts/data.ts.
+// Missions page view state: search, filters, sort, grouping, view, open contract, channel. Lives in the URL (a link is
+// a share) and in localStorage (a refresh or a later visit keeps it). Parse / serialise are pure
+// (tests/missions_state.test.ts). The filtering itself is model.ts filterViews; the older single-type MissionFilter of
+// ../contracts/data.ts is still produced by toFilter for callers that use filterMissions.
 import { MISSION_FILTER, SYSTEMS, type HasKind, type MissionFilter, type SortDir, type SystemName } from "../contracts/data.ts";
 
-/** sortable columns (model.ts COLS has the same keys) */
-export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items"] as const;
+/** sort keys (model.ts SORT_FIELDS has the same keys); law and items stay for old links */
+export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items", "diff", "time"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
-export interface MissionsState extends MissionFilter {
+/** group-by modes ("" = none) */
+export const GROUP_KEYS = ["", "giver", "type", "sys", "faction", "standing", "chain"] as const;
+export type GroupKey = (typeof GROUP_KEYS)[number];
+
+export const VIEW_KEYS = ["table", "cards", "ladder"] as const;
+export type ViewKey = (typeof VIEW_KEYS)[number];
+
+export interface MissionsState {
   channel: string;
-  /** open contract (row id), "" none */
+  q: string;
+  giver: string;
+  /** faction record slug */
+  faction: string;
+  /** type keys, any of */
+  type: string[];
+  sys: SystemName[];
+  law: MissionFilter["law"];
+  /** minimum stated payout; 0 = off */
+  pay: number;
+  /** stated payout only */
+  paid: boolean;
+  /** no standing above 0 needed */
+  norep: boolean;
+  /** most reputation the standing needed may ask for; 0 = off */
+  maxrep: number;
+  /** all must hold */
+  has: HasKind[];
+  src: MissionFilter["src"];
+  dev: boolean;
+  /** blueprint id: contracts whose pools hold it (link-only) */
+  bp: string;
+  /** open contract (row id), "" none (link-only) */
   m: string;
   sort: SortKey;
   dir: SortDir;
+  group: GroupKey;
+  view: ViewKey;
+  /** fold contracts that differ only by system / variant into one row */
+  vars: boolean;
 }
 
-export const DEFAULT: MissionsState = { ...MISSION_FILTER, sys: [], has: [], channel: "live", m: "", sort: "giver", dir: "asc" };
+export const DEFAULT: MissionsState = {
+  channel: "live", q: "", giver: "", faction: "", type: [], sys: [], law: "", pay: 0, paid: false, norep: false, maxrep: 0,
+  has: [], src: "c", dev: false, bp: "", m: "", sort: "giver", dir: "asc", group: "giver", view: "table", vars: true,
+};
 export const LS_KEY = "lab:missions:v1";
 /** what localStorage keeps: the whole view but the link-only parts (open contract, blueprint filter) */
 export type Saved = Partial<Omit<MissionsState, "m" | "bp">>;
@@ -23,6 +60,7 @@ export type Saved = Partial<Omit<MissionsState, "m" | "bp">>;
 const HAS: HasKind[] = ["bp", "item", "rep"];
 const ID = /^[0-9a-f-]{8,64}$/;
 const CHANNEL = /^[a-z0-9-]{1,16}$/;
+const TYPE = /^[A-Za-z0-9_.-]{1,48}$/;
 const MAX_TEXT = 200;
 
 const csv = (v: string | null) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -33,13 +71,22 @@ const sysList = (v: unknown): SystemName[] | undefined => {
   return SYSTEMS.filter((s) => low.includes(s.toLowerCase()));
 };
 const hasList = (v: unknown): HasKind[] | undefined => (Array.isArray(v) ? HAS.filter((h) => v.includes(h)) : undefined);
+/** type keys: a string (old saves kept one type) or a list; odd-looking values dropped, duplicates removed */
+const typeList = (v: unknown): string[] | undefined => {
+  const list = typeof v === "string" ? (v ? [v] : []) : Array.isArray(v) ? v : undefined;
+  if (!list) return undefined;
+  return [...new Set(list.filter((x): x is string => typeof x === "string" && TYPE.test(x)))].slice(0, 32);
+};
 const law = (v: unknown): MissionFilter["law"] | undefined => (v === "lawful" || v === "illegal" || v === "" ? v : undefined);
 const src = (v: unknown): MissionFilter["src"] | undefined => (v === "c" || v === "b" || v === "all" ? v : undefined);
-const pay = (v: unknown): number | undefined => {
+const num = (v: unknown): number | undefined => {
   const n = typeof v === "string" ? (v.trim() === "" ? NaN : Number(v)) : typeof v === "number" ? v : NaN;
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 };
 const sortKey = (v: unknown): SortKey | undefined => (SORT_KEYS.includes(v as SortKey) ? (v as SortKey) : undefined);
+/** "none" (the URL word for no grouping) and "" both mean none */
+const groupKey = (v: unknown): GroupKey | undefined => (v === "none" || v === "" ? "" : GROUP_KEYS.includes(v as GroupKey) ? (v as GroupKey) : undefined);
+const viewKey = (v: unknown): ViewKey | undefined => (VIEW_KEYS.includes(v as ViewKey) ? (v as ViewKey) : undefined);
 const dir = (v: unknown): SortDir | undefined => (v === "asc" || v === "desc" ? v : undefined);
 const id = (v: unknown) => (typeof v === "string" && ID.test(v) ? v : undefined);
 
@@ -50,19 +97,24 @@ export function parseQuery(search: string): Partial<MissionsState> {
   const set = <K extends keyof MissionsState>(k: K, v: MissionsState[K] | undefined) => { if (v !== undefined) out[k] = v; };
   const ch = q.get("channel");
   if (ch && CHANNEL.test(ch)) out.channel = ch;
-  for (const k of ["q", "giver", "faction", "type"] as const) if (q.has(k)) set(k, text(q.get(k)));
+  for (const k of ["q", "giver", "faction"] as const) if (q.has(k)) set(k, text(q.get(k)));
+  if (q.has("type")) set("type", typeList(csv(q.get("type"))));
   if (q.has("sys")) set("sys", sysList(csv(q.get("sys"))));
   if (q.has("has")) set("has", hasList(csv(q.get("has"))));
   if (q.has("law")) set("law", law(q.get("law")));
   if (q.has("src")) set("src", src(q.get("src")));
-  if (q.has("pay")) set("pay", pay(q.get("pay")));
+  if (q.has("pay")) set("pay", num(q.get("pay")));
+  if (q.has("maxrep")) set("maxrep", num(q.get("maxrep")));
   if (q.has("paid")) out.paid = q.get("paid") === "1";
   if (q.has("norep")) out.norep = q.get("norep") === "1";
   if (q.has("dev")) out.dev = q.get("dev") === "1";
+  if (q.has("vars")) out.vars = q.get("vars") !== "0";
   if (q.has("bp")) set("bp", id(q.get("bp")?.toLowerCase()));
   if (q.has("m")) set("m", id(q.get("m")?.toLowerCase()));
   if (q.has("sort")) set("sort", sortKey(q.get("sort")));
   if (q.has("dir")) set("dir", dir(q.get("dir")));
+  if (q.has("group")) set("group", groupKey(q.get("group")));
+  if (q.has("view")) set("view", viewKey(q.get("view")));
   return out;
 }
 
@@ -73,15 +125,19 @@ export function cleanSaved(s: unknown): Saved {
   const out: Saved = {};
   const set = <K extends keyof Saved>(k: K, v: Saved[K] | undefined) => { if (v !== undefined) out[k] = v; };
   if (typeof o.channel === "string" && CHANNEL.test(o.channel)) out.channel = o.channel;
-  for (const k of ["q", "giver", "faction", "type"] as const) set(k, text(o[k]));
+  for (const k of ["q", "giver", "faction"] as const) set(k, text(o[k]));
+  set("type", typeList(o.type));
   set("sys", sysList(o.sys));
   set("has", hasList(o.has));
   set("law", law(o.law));
   set("src", src(o.src));
-  set("pay", pay(o.pay));
-  for (const k of ["paid", "norep", "dev"] as const) if (typeof o[k] === "boolean") out[k] = o[k];
+  set("pay", num(o.pay));
+  set("maxrep", num(o.maxrep));
+  for (const k of ["paid", "norep", "dev", "vars"] as const) if (typeof o[k] === "boolean") out[k] = o[k];
   set("sort", sortKey(o.sort));
   set("dir", dir(o.dir));
+  set("group", groupKey(o.group));
+  set("view", viewKey(o.view));
   return out;
 }
 
@@ -91,13 +147,14 @@ export function isSharedView(search: string): boolean {
 }
 
 /** Page state: defaults < saved < URL. A URL that sets anything but the channel and the open contract is a whole
- *  shared view: the saved filters do not mix into it (the channel still falls back to the saved one). A link that only
- *  opens a contract (?m=) opens it on top of the saved view. */
+ *  shared view: the saved filters do not mix into it (the channel and the picked view still come from the save when
+ *  the link does not set them: how a person likes to look at the list is theirs). A link that only opens a contract
+ *  (?m=) opens it on top of the saved view. */
 export function parseState(search: string, saved: unknown = {}): MissionsState {
   const url = parseQuery(search);
   const sv = cleanSaved(saved);
   const shared = isSharedView(search);
-  const base: Saved = shared ? (sv.channel ? { channel: sv.channel } : {}) : sv;
+  const base: Saved = shared ? { ...(sv.channel ? { channel: sv.channel } : {}), ...(sv.view ? { view: sv.view } : {}) } : sv;
   return { ...DEFAULT, ...base, ...url };
 }
 
@@ -108,11 +165,12 @@ export function toQuery(st: MissionsState): string {
   if (st.q.trim()) q.set("q", st.q.trim());
   if (st.giver) q.set("giver", st.giver);
   if (st.faction) q.set("faction", st.faction);
-  if (st.type) q.set("type", st.type);
+  if (st.type.length) q.set("type", st.type.join(","));
   const sys = SYSTEMS.filter((s) => st.sys.includes(s));
   if (sys.length) q.set("sys", sys.join(","));
   if (st.law) q.set("law", st.law);
   if (st.pay > 0) q.set("pay", String(Math.floor(st.pay)));
+  if (st.maxrep > 0) q.set("maxrep", String(Math.floor(st.maxrep)));
   if (st.paid) q.set("paid", "1");
   if (st.norep) q.set("norep", "1");
   const has = HAS.filter((h) => st.has.includes(h));
@@ -123,6 +181,9 @@ export function toQuery(st: MissionsState): string {
   if (st.m) q.set("m", st.m);
   if (st.sort !== DEFAULT.sort) q.set("sort", st.sort);
   if (st.dir !== DEFAULT.dir) q.set("dir", st.dir);
+  if (st.group !== DEFAULT.group) q.set("group", st.group || "none");
+  if (st.view !== DEFAULT.view) q.set("view", st.view);
+  if (st.vars !== DEFAULT.vars) q.set("vars", st.vars ? "1" : "0");
   return q.toString().replace(/%2C/g, ",");
 }
 
@@ -132,23 +193,49 @@ export function toSaved(st: MissionsState): Saved {
   return rest;
 }
 
-/** the filter part of the state (what filterMissions reads) */
+/** the older single-type filter of ../contracts/data.ts (type only when exactly one is picked) */
 export function toFilter(st: MissionsState): MissionFilter {
-  return { q: st.q, giver: st.giver, faction: st.faction, type: st.type, sys: st.sys, law: st.law, pay: st.pay, paid: st.paid, norep: st.norep, has: st.has, src: st.src, dev: st.dev, bp: st.bp };
+  return {
+    ...MISSION_FILTER, q: st.q, giver: st.giver, faction: st.faction, type: st.type.length === 1 ? st.type[0] : "", sys: st.sys, law: st.law,
+    pay: st.pay, paid: st.paid, norep: st.norep, has: st.has, src: st.src, dev: st.dev, bp: st.bp,
+  };
 }
 
-/** filters that narrow the default view (src and dev count when off their default) */
+/** the filters inside "More filters" that are set (giver, faction, standing, payout, source, unreleased) */
+export function moreCount(st: MissionsState): number {
+  return [!!st.giver, !!st.faction, st.norep, st.maxrep > 0, st.pay > 0, st.src !== DEFAULT.src, st.dev !== DEFAULT.dev].filter(Boolean).length;
+}
+
+/** filters that narrow the default view and that Clear filters clears (chips, More filters, blueprint link): not the
+ *  search, which has its own clear (Escape or the X), as on the Blueprints page */
 export function activeFilters(st: MissionsState): number {
-  const d = DEFAULT;
-  return [st.q.trim() !== "", !!st.giver, !!st.faction, !!st.type, st.sys.length > 0, !!st.law, st.pay > 0, st.paid, st.norep,
-    st.has.length > 0, st.src !== d.src, st.dev !== d.dev, !!st.bp].filter(Boolean).length;
+  return [st.type.length > 0, st.sys.length > 0, !!st.law, st.paid, st.has.length > 0, !!st.bp].filter(Boolean).length + moreCount(st);
 }
 
-/** Clear filters: every filter back to its default; channel, sort and the open contract stay */
-export const clearFilters = (st: MissionsState): MissionsState => ({ ...DEFAULT, channel: st.channel, sort: st.sort, dir: st.dir, m: st.m });
+/** Clear filters: every filter back to its default; the search, channel, sort, grouping, view, variant folding and
+ *  the open contract stay */
+export const clearFilters = (st: MissionsState): MissionsState => ({
+  ...DEFAULT, channel: st.channel, q: st.q, sort: st.sort, dir: st.dir, group: st.group, view: st.view, vars: st.vars, m: st.m,
+});
+
+/** the list as the open contract saw it at one render: the filter key, the contract, whether the list hides it */
+export interface SelSeen { key: string; m: string; hidden: boolean }
+/** does a filter change close the open contract: only when the same contract was listed before the change and the
+ *  new filters hide it (a link may open a hidden one; clearing some filters while the search still hides it keeps it) */
+export const closesOpen = (was: SelSeen | null, now: SelSeen): boolean =>
+  !!was && !!now.m && was.m === now.m && was.key !== now.key && !was.hidden && now.hidden;
+
+/** the More filters part back to defaults */
+export const clearMore = (): Partial<MissionsState> => ({
+  giver: "", faction: "", norep: false, maxrep: 0, pay: 0, src: DEFAULT.src, dev: DEFAULT.dev,
+});
 
 /** toggle one value in a list, keeping `order` */
 export function toggle<T>(list: readonly T[], v: T, order: readonly T[]): T[] {
   const on = list.includes(v);
   return order.filter((x) => (x === v ? !on : list.includes(x)));
 }
+
+/** "asc" / "desc" <-> the kit's 1 / -1 */
+export const dirNum = (d: SortDir): 1 | -1 => (d === "desc" ? -1 : 1);
+export const dirStr = (d: number): SortDir => (d < 0 ? "desc" : "asc");
