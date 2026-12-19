@@ -27,6 +27,8 @@ ok(cards.length === PAGES.length - 1, "every page but home has one home card");
 ok(cards.every((c) => c.title.length > 0 && c.blurb.length > 0), "every card has a title and a blurb");
 ok(cards.find((c) => c.id === "ordnance")?.title === "Missiles & countermeasures", "card title overrides the nav label");
 ok(NAV_PAGES.every((p) => !("nav" in p)) && NAV_PAGES.length < PAGES.length, "nav row leaves out home-only entries");
+ok(groups.at(-1)?.group === "Apps and extensions" && ["codex", "rsiplus"].every((id) => groups.at(-1)!.cards.some((c) => c.id === id) && !NAV_PAGES.some((p) => p.id === id)),
+  "app store links are home cards in the last group, off the nav row");
 ok(NAV_PAGES.some((p) => p.id === "home") && NAV_PAGES.some((p) => p.id === "sim"), "nav row keeps home and the sim link");
 // registry table of docs/plans/specs/unified-lab.md: loadout = loadout.html, "Loadout", Ships and builds, after the combat pages
 const lo = PAGES.find((p) => p.id === "loadout");

@@ -1,7 +1,7 @@
 // Lab home (index.html): what each page answers, grouped; cards come from the page registry (src/ui/pages.ts).
 import "../ui/fonts.ts";
 import "../ui/theme.css";
-import { ArrowRight, ArrowUpRight, Crosshair, FileCode2, Flame, Gamepad2, GitCompareArrows, Link2, ListOrdered, Map as MapIcon, Radar, Rocket, ScanEye, Shield, Timer, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpenText, Crosshair, FileCode2, Flame, Gamepad2, GitCompareArrows, Link2, ListOrdered, Map as MapIcon, Puzzle, Radar, Rocket, ScanEye, Shield, Timer, Wrench, type LucideIcon } from "lucide-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import logo from "../brand/starorg-logo.webp";
@@ -12,7 +12,7 @@ import { mountFooter } from "../footer.ts";
 
 const ICON: Partial<Record<PageId, LucideIcon>> = {
   ttk: Timer, fire: Flame, ordnance: Rocket, loadout: Wrench, ranking: ListOrdered, kit: Shield,
-  snares: Radar, map: MapIcon, hullprint: ScanEye, sim: Crosshair, binds: Gamepad2,
+  snares: Radar, map: MapIcon, hullprint: ScanEye, sim: Crosshair, binds: Gamepad2, codex: BookOpenText, rsiplus: Puzzle,
 };
 
 /** the three pages most people come for, each under the question it answers */

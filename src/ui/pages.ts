@@ -1,7 +1,8 @@
 // The StarOrg Lab page registry: one list for the page nav (AppBar) and the home page cards.
 // Order is nav order. `group` and `blurb` drive the home page; `nav: false` keeps an entry off the nav row
-// (home card only). External entries are tools still on their own sites; see docs/plans/specs/unified-lab.md.
-export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Navigation", "Training", "Controls"] as const;
+// (home card only). External entries are tools still on their own sites, or installable apps that link to their
+// store listing ("Apps and extensions"); see docs/plans/specs/unified-lab.md.
+export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Navigation", "Training", "Controls", "Apps and extensions"] as const;
 export type Group = (typeof GROUPS)[number];
 
 type Page = { id: string; label: string; href: string; group?: Group; title?: string; blurb?: string; nav?: boolean };
@@ -30,6 +31,10 @@ export const PAGES = [
     blurb: "Multicrew turret firing arcs and coverage on 3D ships (separate site)." },
   { id: "binds", label: "Bindings ↗", href: "https://bindscape.starorg.tools/", group: "Controls", nav: false,
     blurb: "See and edit your binds per stick and button (separate site)." },
+  { id: "codex", label: "StarOrg Codex ↗", href: "https://apps.microsoft.com/detail/9NWHZD6MLMLD", group: "Apps and extensions", nav: false,
+    blurb: "Windows app: clearer item, ship and mission text in game, built from your own install and removable in one click (Microsoft Store)." },
+  { id: "rsiplus", label: "RSI+ ↗", href: "https://chromewebstore.google.com/detail/jpdcafgdkkhgffohcddpebmippacbide", group: "Apps and extensions", nav: false,
+    blurb: "Browser extension for the RSI site: hangar and buyback explorers, CCU planner, Spectrum read tracking (Chrome Web Store; installs in Edge and Brave too)." },
 ] as const satisfies readonly Page[];
 export type PageId = (typeof PAGES)[number]["id"];
 
