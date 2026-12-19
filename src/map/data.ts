@@ -140,6 +140,8 @@ export function indexMap(raw: unknown): Index {
   D.locations = locs;
   D.descs = Array.isArray(D.descs) ? D.descs : [];
   D.amenities = Array.isArray(D.amenities) ? D.amenities : [];
+  // the star map lists some amenities twice on a place (two Vehicle Services kiosks): one flag each
+  for (const l of locs) if (l.am) l.am = Array.isArray(l.am) ? [...new Set(l.am)] : undefined;
   D.mining = D.mining && typeof D.mining === "object" ? D.mining : { ores: {}, providers: [], spots: {} };
   if (!Array.isArray(D.mining.providers)) D.mining.providers = [];
   D.mining.ores ??= {};

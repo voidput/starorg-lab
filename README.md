@@ -11,7 +11,7 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Ranking (`ranking.html`) | Every ship in one sortable table: stock burst and sustained DPS, shields, hull and effective hit points (model numbers are marked). |
 | FPS kit (`kit.html`) | An on-foot armour kit: share of each damage type let through per body zone, temperature range, radiation, storage and mass; kits shared as `?k=` links. Weight tiers, the speed-by-weight steps with the distance to the next one, and crafted quality sliders per item. Time to kill and the belt come later. |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
-| Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
+| Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, an amenity finder (freight elevator, loading dock, refinery, hangars, shops), mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
 
 The multicrew turret sim lives on its own site: https://mcsim.starorg.tools/
 

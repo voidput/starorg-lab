@@ -3,6 +3,7 @@
 import { Crosshair, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
 import { indexMap, SYSTEMS, type Index, type UexItems } from "./data.ts";
 import { Controls } from "./Controls.tsx";
 import { Details } from "./Details.tsx";
@@ -29,7 +30,7 @@ import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
 import { RAIL_QUERY, useMediaQuery } from "../ui/useMediaQuery.ts";
 
 const SKEY = "starorg:map:v1";
-const HEAT = { ore: "--color-warning", trade: "--color-nominal" };
+const HEAT = { ore: "--color-warning", trade: "--color-nominal", amenity: "--color-chart-3" };
 
 export function App() {
   const { list: chans, ready: chansReady } = useChannels("map");
@@ -68,7 +69,8 @@ export function App() {
           const surf = surfL && (surfL.k === "planet" || surfL.k === "moon") ? s.surf : "";
           const sys = sel ? nix.byId.get(sel)!.s : surf ? surfL!.s : s.sys;
           const ore = s.ore && nix.D.mining.ores[s.ore] ? s.ore : "";
-          return { ...s, sel, surf, sys, ore, channel: want.id };
+          const known = amenityIds(nix), am = s.am.filter((a) => known.has(a));
+          return { ...s, sel, surf, sys, ore, am: am.length === s.am.length ? s.am : am, channel: want.id };
         });
         setIx(nix);
         setLoadedChan(want);
@@ -145,6 +147,7 @@ export function App() {
   const layers = useMemo(() => new Set(st.layers), [st.layers]);
   const zones = useMemo(() => new Set<ZoneId>(st.zones), [st.zones]);
   const ore = st.tab === "mining" ? st.ore : "";
+  const am = useMemo(() => (st.tab === "places" ? st.am : []), [st.tab, st.am]);
   const offers = useMemo(() => (ix && st.tab === "trade" && st.item ? offersFor(items, ix, st.item) : []), [ix, st.tab, st.item, items]);
   const heat = useMemo(() => {
     if (!ix) return null;
@@ -154,10 +157,11 @@ export function App() {
       return new Map([...m].map(([k, v]) => [k, isFinite(v) && isFinite(best) && v > 0 ? best / v : 0.3]));
     }
     if (st.tab === "trade" && st.tt) return new Map([...placesWithType(ix, st.tt)].map((k) => [k, 1]));
+    if (am.length) return new Map(placesWithAmenities(ix, am).map((l) => [l.id, 1]));
     return null;
-  }, [ix, ore, st.tab, st.item, st.tt, offers]);
+  }, [ix, ore, st.tab, st.item, st.tt, offers, am]);
   /** CSS variable of the highlight colour (canvases resolve it) */
-  const heatColor = ore ? HEAT.ore : HEAT.trade;
+  const heatColor = ore ? HEAT.ore : am.length ? HEAT.amenity : HEAT.trade;
   const scene = useMemo(() => {
     if (!ix) return [];
     const keep = new Set<string>([st.sel, ...(heat?.keys() ?? [])]);
@@ -263,7 +267,7 @@ export function App() {
     <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
   const details = selL ? (
-    <Details ix={ix} id={selL.id} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} />
+    <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} />
   ) : (
     <p className="m-0 text-sm text-muted">Click a place on the map, or search for one, to see what it is, its zones, what you can mine there and its trade terminals.</p>
   );
@@ -277,8 +281,8 @@ export function App() {
       <i aria-hidden className="inline-block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: `var(${heatColor})` }} />
       {(() => {
         const here = [...heat.keys()].filter((id) => ix.byId.get(id)?.s === st.sys).length;
-        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : st.item ? st.item : termLabel(st.tt);
-        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore ? "" : " (UEX)"}`;
+        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : st.item ? st.item : termLabel(st.tt);
+        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length ? "" : " (UEX)"}`;
       })()}
     </span>
   );

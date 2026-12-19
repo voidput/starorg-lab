@@ -43,6 +43,8 @@ export interface MapState {
   tilt: boolean;
   tab: Tab;
   ore: string;
+  /** amenity finder: ids (amenities.ts amenityId) a place must all have */
+  am: string[];
   /** UEX terminal type filter ("" none) */
   tt: string;
   /** UEX item name ("" none) */
@@ -50,11 +52,13 @@ export interface MapState {
 }
 
 export const DEFAULT_STATE: MapState = {
-  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, tab: "places", ore: "", tt: "", item: "",
+  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, tab: "places", am: [], ore: "", tt: "", item: "",
 };
 
 const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
 const ZONE_IDS = new Set<string>(ZONES.map((z) => z.id));
+const AM_ID = /^[a-z0-9-]{1,60}$/;
+const amList = (v: unknown[]) => [...new Set(v.filter((x): x is string => typeof x === "string" && AM_ID.test(x)))].slice(0, 12);
 const csv = (v: string | null | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -73,6 +77,7 @@ export function parseState(search: string): Partial<MapState> {
   }
   if (q.has("layers")) out.layers = csv(q.get("layers")).filter((x): x is LayerId => LAYER_IDS.has(x));
   if (q.has("zones")) out.zones = csv(q.get("zones")).filter((x): x is ZoneId => ZONE_IDS.has(x));
+  if (q.has("am")) out.am = amList(csv(q.get("am")));
   if (q.has("hid")) out.hid = q.get("hid") === "1";
   if (q.has("tilt")) out.tilt = q.get("tilt") === "1";
   const tab = q.get("tab");
@@ -92,6 +97,7 @@ export function toSearch(st: MapState): string {
   if (st.hid) q.set("hid", "1");
   if (st.tilt) q.set("tilt", "1");
   if (st.tab !== "places") q.set("tab", st.tab);
+  if (st.am.length) q.set("am", st.am.join(","));
   if (st.ore) q.set("ore", st.ore);
   if (st.tt) q.set("tt", st.tt);
   if (st.item) q.set("item", st.item);
@@ -107,6 +113,7 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
     for (const key of ["sel", "surf", "ore", "tt", "item"] as const) if (typeof p[key] === "string") o[key] = p[key];
     if (Array.isArray(p.layers)) o.layers = p.layers.filter((x) => LAYER_IDS.has(x));
     if (Array.isArray(p.zones)) o.zones = p.zones.filter((x) => ZONE_IDS.has(x));
+    if (Array.isArray(p.am)) o.am = amList(p.am);
     if (typeof p.hid === "boolean") o.hid = p.hid;
     if (typeof p.tilt === "boolean") o.tilt = p.tilt;
     if (p.tab === "places" || p.tab === "mining" || p.tab === "trade") o.tab = p.tab;
@@ -114,6 +121,6 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
   };
   // a shared link is a whole view: selection / finders from a saved session don't leak into it
   const fromUrl = Object.keys(url).some((k) => k !== "channel");
-  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", ore: "", tt: "", item: "" } : clean(saved);
+  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "" } : clean(saved);
   return { ...DEFAULT_STATE, ...base, ...clean(url) };
 }
