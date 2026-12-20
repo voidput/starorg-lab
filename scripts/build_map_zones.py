@@ -23,7 +23,13 @@ What is read, and how sure it is:
   elsewhere; and saturated_01 is the one soil flagged bStagnantWater. No file states it; not checked in game.
 - the other soils and the vegetation tags are not baked: no thresholds for them are known.
 
-Output PNG (RGB, 2048 x 1024): R = geology id + 1 (0 = none), G = height 0..255, B = 1 on wetland.
+- wetness = channel 1 as it is (0..255). Its meaning is not stated anywhere; under the sites it reads about 35 in
+  the desert region, 150 in forest, 255 in swamp, and a quarter of the body is exactly 0. Baked raw so the page can
+  show it as a gradient; no soil is assigned from it.
+- rivers (riverParams of the planet file, 19 on Nyx I) are not baked: their node positions do not line up with the
+  height map in any axis convention clearly enough to place them (best r 0.78, next 0.77), so the frame is unknown.
+
+Output PNG (RGB, 2048 x 1024): R = geology id + 1 (0 = none), G = height 0..255, B = wetness (>= 240 = wetland).
 
   uv run --with numpy --with pillow python scripts/build_map_zones.py --raw <dir>
 """
@@ -97,7 +103,8 @@ def main() -> None:
         tex = raw / f"Data/Textures/planets/global/{system}/{stem}"
         gs = dds(tex / f"{stem}_geo_soil_type.dds", np.uint8, 4)
         g = gs[:, :, 0]
-        wet = np.array(Image.fromarray((gs[:, :, 1] >= 240).astype(np.uint8)).resize((W, H), Image.NEAREST))
+        moist = np.array(Image.fromarray(gs[:, :, 1]).resize((W, H), Image.NEAREST))
+        wet = moist >= 240
         e = dds(tex / f"{stem}_elev.dds", np.uint16, 1)
         data = ale(raw / f"Data/ObjectContainers/PU/system/{system}/{stem}.socpak", stem)
         gen = data["General"]
@@ -112,7 +119,7 @@ def main() -> None:
         eh, ew = e.shape
         e8 = (e.reshape(H, eh // H, W, ew // W).mean(axis=(1, 3)) / 257).round().astype(np.uint8)
         fit = sites_fit(body, e)
-        rgb = np.dstack([gz + 1, e8, wet])
+        rgb = np.dstack([gz + 1, e8, moist])
         out = IMG / f"{body}.png"
         Image.fromarray(rgb, "RGB").save(out, optimize=True)
         share = np.bincount(ids.ravel(), minlength=len(geology)) / ids.size

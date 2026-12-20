@@ -28,7 +28,7 @@ interface Props {
   /** the tiles of a surface site (guild hall, pads, ...): drawn as footprints once zoomed in far enough */
   tilesOf?(l: Loc): Tile[];
   /** ground map of the body: terrain relief and / or geology zones under the sites; `hot` = the geology ids to pick out */
-  ground?: { grid: ZoneGrid; relief: boolean; geo: boolean; hot?: Set<number>; wet: boolean };
+  ground?: { grid: ZoneGrid; relief: boolean; geo: boolean; hot?: Set<number>; wet: boolean; moist: boolean };
   className?: string;
 }
 
@@ -63,8 +63,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   /** the ground map on the visible half of the globe: one colour per GROUND_STEP cell, inverse orthographic per cell */
   const drawGround = (ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, rad: number) => {
     const gr = P.current.ground;
-    if (!gr || (!gr.relief && !gr.geo && !gr.wet)) return;
-    const { grid, relief, geo, hot, wet } = gr, wetCol = cssRgb(WET_COLOR), { w: gw, h: gh } = grid.body;
+    if (!gr || (!gr.relief && !gr.geo && !gr.wet && !gr.moist)) return;
+    const { grid, relief, geo, hot, wet, moist } = gr, wetCol = cssRgb(WET_COLOR), dry = cssRgb("--color-chart-6"), damp = cssRgb("--color-chart-1"), { w: gw, h: gh } = grid.body;
     const cw = Math.ceil(w / GROUND_STEP), ch = Math.ceil(h / GROUND_STEP);
     const off = (groundCanvas.current ??= document.createElement("canvas"));
     if (off.width !== cw || off.height !== ch) { off.width = cw; off.height = ch; }
@@ -98,6 +98,13 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           const c = cols[z % cols.length], m = hot ? (hot.has(z) ? 0.62 : 0.06) : 0.34;
           if (a) { r += (c[0] - r) * m; g += (c[1] - g) * m; b += (c[2] - b) * m; }
           else { r = c[0]; g = c[1]; b = c[2]; a = 255 * m; }
+        }
+        const mv = grid.moist[gi];
+        if (moist && mv > 0) {
+          // dry (orange) to wet (blue); 0 is left bare: the files do not say what it stands for
+          const t = mv / 255, c0 = dry[0] + (damp[0] - dry[0]) * t, c1 = dry[1] + (damp[1] - dry[1]) * t, c2 = dry[2] + (damp[2] - dry[2]) * t;
+          if (a) { r += (c0 - r) * 0.5; g += (c1 - g) * 0.5; b += (c2 - b) * 0.5; }
+          else { r = c0; g = c1; b = c2; a = 150; }
         }
         if (wet && grid.wet[gi]) {
           if (a) { r += (wetCol[0] - r) * 0.8; g += (wetCol[1] - g) * 0.8; b += (wetCol[2] - b) * 0.8; }
@@ -451,7 +458,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           const ll = orthoInverse((x - size.current.w / 2) / rad, -(y - size.current.h / 2) / rad, view.current.lat0, view.current.lon0);
           const name = id ? P.current.sites.find((s) => s.l.id === id)?.l.n : "";
           const gr = P.current.ground, z = ll && gr ? zoneAt(gr.grid, ll.lat, ll.lon) : undefined;
-          const under = z ? `${z.geo >= 0 ? ` · ${geoName(gr!.grid.body.geo[z.geo].k)}` : ""}${z.wet ? " · wetland" : ""}${z.alt !== undefined ? ` · ${z.alt >= 0 ? "+" : "−"}${fmtDist(Math.abs(Math.round(z.alt / 100) * 100))}` : ""}` : "";
+          const under = z ? `${z.geo >= 0 ? ` · ${geoName(gr!.grid.body.geo[z.geo].k)}` : ""}${z.wet ? " · wetland" : ""}${gr!.moist ? ` · wetness ${z.moist}` : ""}${z.alt !== undefined ? ` · ${z.alt >= 0 ? "+" : "−"}${fmtDist(Math.abs(Math.round(z.alt / 100) * 100))}` : ""}` : "";
           setReadout(ll ? `${name ? `${name} · ` : ""}${fmtLatLon(ll.lat, ll.lon, view.current.zoom > 40 ? 3 : 1)}${under}` : "");
         }}
         onPointerUp={(e) => {

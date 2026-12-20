@@ -67,6 +67,12 @@ the body, so search, hover cards, links and "from your position" work on them.
 - **What the in-game map shows.** These sites are not star map objects; which of them get a marker in game is not
   known from the files.
 
+## Site finders
+
+"Find sites with" in the rail rings the sites that hold a kind of tile or are of a kind: creature nests (quasi
+grazer), caves, meteorite sites, scrap, missing-person spots, turrets. Several on = sites matching all of them; they
+combine with the Guild halls and Armistice buttons. URL: `sf=nest,scrap`.
+
 ## Armistice
 
 A location is an armistice zone when its context data in the planet container (`<body>/hcd/<entity guid>.xml`)
@@ -120,6 +126,12 @@ How sure each part is:
 - The same channel is low over the desert region (about 35) and middling over forest (about 150), so it looks like a
   wetness value the soils are picked from; the cut-offs between arid, semi-arid and balanced are not known, so the
   ores tied to those soils are still not mapped.
+- **Ground wetness (raw)**: that channel as it is, orange (dry) to blue (wet), value 0 left bare. Off by default.
+  It is a hint for the soil-tied ores, not a zone: no soil is assigned from it.
+- Tried and dropped: tree / grass / rock cover from the planet's humidity-temperature map through its 128 x 128
+  brush table (no axis order makes the forest region come out as trees: the table colours the ground, it does not
+  place vegetation, and the object preset table is empty); rivers (19 in the planet file, but their coordinates fit
+  the height map equally badly in several axis orders, so they cannot be placed).
 - `<body>_splat.dds` (16 ids) is the landform tile (flatland, hills, mountain, marsh ...), not a harvest zone; not used.
 - Only Nyx I and Nyx II have a `_geo_soil_type` texture today, and only Nyx I has resource rows.
 

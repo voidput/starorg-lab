@@ -30,6 +30,9 @@ export function parseZones(raw: unknown): ZonesMeta | undefined {
   return bodies.size ? { build: String(d.build ?? ""), channel: String(d.channel ?? ""), bodies } : undefined;
 }
 
+/** wetness value from which the ground counts as wetland */
+export const WET_MIN = 240;
+
 /** the decoded map of one body */
 export interface ZoneGrid {
   body: ZoneBody;
@@ -39,15 +42,17 @@ export interface ZoneGrid {
   elev: Uint8Array;
   /** 1 on wetland */
   wet: Uint8Array;
+  /** raw wetness value of the ground texture, 0..255 (0 on a quarter of Nyx I: meaning unknown) */
+  moist: Uint8Array;
 }
 
 /** RGBA pixels of the baked PNG (R = geology id + 1, G = height) -> grid */
 export function gridFrom(body: ZoneBody, rgba: Uint8ClampedArray | Uint8Array): ZoneGrid | undefined {
   const n = body.w * body.h;
   if (rgba.length < n * 4) return undefined;
-  const geo = new Uint8Array(n), elev = new Uint8Array(n), wet = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { geo[i] = rgba[i * 4] <= body.geo.length ? rgba[i * 4] : 0; elev[i] = rgba[i * 4 + 1]; wet[i] = rgba[i * 4 + 2] ? 1 : 0; }
-  return { body, geo, elev, wet };
+  const geo = new Uint8Array(n), elev = new Uint8Array(n), wet = new Uint8Array(n), moist = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { geo[i] = rgba[i * 4] <= body.geo.length ? rgba[i * 4] : 0; elev[i] = rgba[i * 4 + 1]; moist[i] = rgba[i * 4 + 2]; wet[i] = moist[i] >= WET_MIN ? 1 : 0; }
+  return { body, geo, elev, wet, moist };
 }
 
 /** pixel index of a latitude / longitude (degrees, body frame: z = spin axis, longitude from +x towards +y) */
@@ -58,9 +63,9 @@ export function zonePixel(w: number, h: number, lat: number, lon: number): numbe
 }
 
 /** what lies at a point: geology id (-1 none) and altitude over the mean radius in metres (undefined without a fit) */
-export function zoneAt(g: ZoneGrid, lat: number, lon: number): { geo: number; wet: boolean; alt?: number } {
+export function zoneAt(g: ZoneGrid, lat: number, lon: number): { geo: number; wet: boolean; moist: number; alt?: number } {
   const i = zonePixel(g.body.w, g.body.h, lat, lon);
-  return { geo: g.geo[i] - 1, wet: !!g.wet[i], alt: g.body.alt ? (g.elev[i] / 255) * g.body.alt.span + g.body.alt.low : undefined };
+  return { geo: g.geo[i] - 1, wet: !!g.wet[i], moist: g.moist[i], alt: g.body.alt ? (g.elev[i] / 255) * g.body.alt.span + g.body.alt.low : undefined };
 }
 
 /** "limestone_02" -> "Limestone 02" */

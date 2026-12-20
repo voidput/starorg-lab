@@ -14,7 +14,7 @@ import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
-import { isSiteId, SITE_SYSTEMS, siteBody, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
+import { isSiteId, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
 import { loadGrid, oreGeology, parseZones, wetHarvest, type ZoneGrid, type ZonesMeta } from "./zones.ts";
@@ -200,6 +200,7 @@ export function App() {
   /** the guild hall finder rings sites only while no other finder is ringing places */
   const siteFinder = !ore && !am.length && !(st.tab === "trade" && (st.item || st.tt));
   const ghOn = st.gh && siteFinder, azOn = st.az && siteFinder;
+  const sfOn = useMemo(() => (siteFinder ? st.sf : []), [siteFinder, st.sf]);
   const heat = useMemo(() => {
     if (!ix) return null;
     if (ore) return oreHeat(ix, ore);
@@ -210,11 +211,11 @@ export function App() {
     if (st.tab === "trade" && st.tt) return new Map([...placesWithType(ix, st.tt)].map((k) => [k, 1]));
     if (am.length) return new Map(placesWithAmenities(ix, am).map((l) => [l.id, 1]));
     // both on: the sites that are both (every guild hall site is an armistice zone today)
-    if (ghOn || azOn) return new Map(ix.D.locations.filter((l) => l.site && (!ghOn || l.site.gh) && (!azOn || l.site.az)).map((l) => [l.id, 1]));
+    if (ghOn || azOn || sfOn.length) return new Map(ix.D.locations.filter((l) => l.site && (!ghOn || l.site.gh) && (!azOn || l.site.az) && sfOn.every((f) => siteFinds(ix, l, f))).map((l) => [l.id, 1]));
     return null;
-  }, [ix, ore, st.tab, st.item, st.tt, offers, am, ghOn, azOn]);
+  }, [ix, ore, st.tab, st.item, st.tt, offers, am, ghOn, azOn, sfOn]);
   /** CSS variable of the highlight colour (canvases resolve it) */
-  const heatColor = ore ? HEAT.ore : am.length || ghOn || azOn ? HEAT.amenity : HEAT.trade;
+  const heatColor = ore ? HEAT.ore : am.length || ghOn || azOn || sfOn.length ? HEAT.amenity : HEAT.trade;
   /** "only matches": a finder is ringing places and the rest are taken off the map (bodies stay, to place them) */
   const only = st.only && !!heat && heat.size > 0;
   const scene = useMemo(() => {
@@ -238,7 +239,7 @@ export function App() {
     if (!grid || !ix || !surfBody) return undefined;
     const hot = ore ? oreGeology(grid.body, ix.minesAt.get(surfBody.id) ?? []).get(ore) : undefined;
     const wetOre = !!ore && !!grid.body.wet && wetHarvest(ix.minesAt.get(surfBody.id) ?? []).ores.has(ore);
-    return { grid, relief: st.zn.includes("relief"), geo: st.zn.includes("geo") || !!hot, hot, wet: !!grid.body.wet && (st.zn.includes("wet") || wetOre) };
+    return { grid, relief: st.zn.includes("relief"), geo: st.zn.includes("geo") || !!hot, hot, wet: !!grid.body.wet && (st.zn.includes("wet") || wetOre), moist: st.zn.includes("moist") };
   }, [grid, ix, surfBody, ore, st.zn]);
   const siteBodies = useMemo(() => (ix?.sites ? [...ix.sites.bodies.keys()].map((id) => ix.byId.get(id)).filter((l): l is Loc => !!l && l.s === st.sys).map((l) => ({ id: l.id, n: l.n, n_sites: sitesOn(ix, l.id).length })) : []), [ix, st.sys]);
   const tileCache = useRef(new WeakMap<Loc, Tile[]>());
@@ -361,8 +362,8 @@ export function App() {
       <i aria-hidden className="inline-block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: `var(${heatColor})` }} />
       {(() => {
         const here = [...heat.keys()].filter((id) => ix.byId.get(id)?.s === st.sys).length;
-        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : ghOn && azOn ? "Guild halls in armistice" : ghOn ? "Guild halls" : azOn ? "Armistice sites" : st.item ? st.item : termLabel(st.tt);
-        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length || ghOn || azOn ? "" : " (UEX)"}`;
+        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : ghOn || azOn || sfOn.length ? [ghOn && "Guild halls", azOn && "Armistice", ...sfOn.map((f) => SITE_FINDS.find((x) => x.id === f)?.label)].filter(Boolean).join(" + ") : st.item ? st.item : termLabel(st.tt);
+        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length || ghOn || azOn || sfOn.length ? "" : " (UEX)"}`;
       })()}
     </span>
   );

@@ -1,7 +1,7 @@
 // Surface sites of the body on screen (Nyx I): the guild hall finder and the category toggles with counts.
 import { Landmark, ShieldCheck } from "lucide-react";
-import type { Loc } from "./data.ts";
-import { DEFAULT_SITE_CATS, SITE_CATS } from "./sites.ts";
+import type { Index, Loc } from "./data.ts";
+import { DEFAULT_SITE_CATS, SITE_CATS, SITE_FINDS, siteFinds } from "./sites.ts";
 import { Button } from "../ui/Button.tsx";
 import { Checkbox } from "../ui/Checkbox.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
@@ -25,6 +25,25 @@ export function ArmisticeButton({ sites, on, onChange }: { sites: Loc[]; on: boo
     <Button size="xs" active={on} icon={<ShieldCheck aria-hidden className="h-3.5 w-3.5" />} onClick={() => onChange(!on)} title="Ring every site that is an armistice zone: no weapons, melee, takedowns or self-destruct">
       Armistice <span className="font-mono font-normal text-muted tabular-nums">{n}</span>
     </Button>
+  );
+}
+
+/** rail block: ring the sites that have a kind of tile (creature nest, scrap, turret ...) or are of a kind (cave) */
+export function SiteFinders({ ix, sites, on, onChange }: { ix: Index; sites: Loc[]; on: string[]; onChange(next: string[]): void }) {
+  const rows = SITE_FINDS.map((f) => ({ f, n: sites.filter((l) => siteFinds(ix, l, f.id)).length })).filter((r) => r.n > 0);
+  if (!rows.length) return null;
+  const picked = new Set(on);
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Find sites with</SectionHeading></legend>
+      <div className="flex flex-wrap gap-1">
+        {rows.map(({ f, n }) => (
+          <Button key={f.id} size="xs" active={picked.has(f.id)} title={`Ring the ${n} ${f.hint}`} onClick={() => onChange(picked.has(f.id) ? on.filter((x) => x !== f.id) : [...on, f.id])}>
+            {f.label} <span className="font-mono font-normal text-muted tabular-nums">{n}</span>
+          </Button>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

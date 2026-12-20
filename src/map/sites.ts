@@ -184,6 +184,31 @@ export function tilesOf(ix: Index, l: Loc): Tile[] {
   return out;
 }
 
+/** site finders of the rail: a site matches by one of its tiles (`tile` = start of the tile kind) or by its category */
+export const SITE_FINDS: { id: string; label: string; tile?: string; cat?: string; hint: string }[] = [
+  { id: "nest", label: "Creature nests", tile: "creature_", hint: "sites with a creature nest tile (quasi grazer)" },
+  { id: "cave", label: "Caves", cat: "cave", hint: "cave entrances" },
+  { id: "meteor", label: "Meteorite sites", cat: "meteorite", hint: "meteorite impact sites" },
+  { id: "scrap", label: "Scrap", tile: "scrap", hint: "sites with a scrap tile" },
+  { id: "missing", label: "Missing person", tile: "missingperson", hint: "sites with a missing-person tile" },
+  { id: "turret", label: "Turrets", tile: "turret", hint: "sites with at least one turret tile" },
+];
+const kindCache = new WeakMap<Loc, Set<string>>();
+/** tile kinds of a site */
+export function siteKinds(ix: Index, l: Loc): Set<string> {
+  let s = kindCache.get(l);
+  if (!s) { s = new Set(tilesOf(ix, l).map((t) => t.kind)); kindCache.set(l, s); }
+  return s;
+}
+/** does the site match the finder (unknown id: no) */
+export function siteFinds(ix: Index, l: Loc, id: string): boolean {
+  const f = SITE_FINDS.find((x) => x.id === id);
+  if (!f || !l.site) return false;
+  if (f.cat) return l.site.c === f.cat;
+  for (const k of siteKinds(ix, l)) if (k.startsWith(f.tile!)) return true;
+  return false;
+}
+
 /** half-width (metres) of the square about the site that holds every tile */
 export function siteExtent(tiles: Tile[]): number {
   let m = 0;

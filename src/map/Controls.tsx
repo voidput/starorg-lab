@@ -4,7 +4,7 @@ import type { Index, SystemId, UexItems } from "./data.ts";
 import { SYSTEMS } from "./data.ts";
 import { fmtShare, MINE_KINDS, MINE_LABEL, oreOptions, rankOre } from "./mining.ts";
 import { layerCounts, searchOptions } from "./scene.ts";
-import { SiteCats } from "./SiteChips.tsx";
+import { SiteCats, SiteFinders } from "./SiteChips.tsx";
 import { GroundPanel } from "./GroundPanel.tsx";
 import type { ZonesMeta } from "./zones.ts";
 import { sitesOn } from "./sites.ts";
@@ -62,6 +62,7 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts, ground 
         zn={st.zn} onZn={(zn) => set({ zn })} ore={st.tab === "mining" ? st.ore : ""} />}
       {st.tab === "places" && (
         <>
+          {surfSites.length > 0 && <SiteFinders ix={ix} sites={surfSites} on={st.sf} onChange={(sf) => set({ sf })} />}
           {surfSites.length > 0 && <SiteCats body={ix.byId.get(st.surf)?.n ?? st.surf} sites={surfSites} shown={st.sc} onShown={(sc) => set({ sc })} />}
           <AmenityFinder ix={ix} st={st} set={set} go={go} />
           <fieldset className="m-0 min-w-0 border-0 p-0">

@@ -6,7 +6,7 @@ import { latLon } from "../src/map/geo.ts";
 import { hoverInfo } from "../src/map/hover.ts";
 import { groundLabel } from "../src/map/mining.ts";
 import { layerCounts, prioOf, searchOptions, shown, surfaceSites, systemScene } from "../src/map/scene.ts";
-import { catOf, clusterMates, clusterOf, DEFAULT_SITE_CATS, isSiteId, regionOf, SITE_CAT, siteBody, siteExtent, sitesOn, tileSummary, tilesOf, withSites } from "../src/map/sites.ts";
+import { catOf, clusterMates, clusterOf, DEFAULT_SITE_CATS, isSiteId, regionOf, SITE_CAT, SITE_FINDS, siteBody, siteFinds, siteExtent, sitesOn, tileSummary, tilesOf, withSites } from "../src/map/sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch } from "../src/map/state.ts";
 
 let fails = 0;
@@ -89,6 +89,14 @@ ok(isSiteId("s:Nyx1:4482b01581") && !isSiteId("Stanton1") && !isSiteId("s:Nyx1:<
   ok(az.every((l) => !["cache", "cave", "probe", "empty", "camp"].includes(l.site!.c)), "no stash, cave or probe is one");
   ok(parseState(toSearch({ ...DEFAULT_STATE, az: true })).az === true && !toSearch(DEFAULT_STATE).includes("az="), "state: armistice finder round-trips");
   ok(mergeState({ az: true }, { sys: "Nyx" }).az === false, "state: a shared link resets the armistice finder");
+}
+
+{
+  const ix = withSites(indexMap(read("map.json")), raw), on = sitesOn(ix, "Nyx1");
+  const n = (id: string) => on.filter((l) => siteFinds(ix, l, id)).length;
+  ok(SITE_FINDS.every((f) => n(f.id) > 0), `every site finder matches something (${SITE_FINDS.map((f) => `${f.id} ${n(f.id)}`).join(", ")})`);
+  ok(n("cave") === on.filter((l) => l.site!.c === "cave").length && n("nope") === 0, "cave finder = the cave category; unknown finders match nothing");
+  ok(parseState(toSearch({ ...DEFAULT_STATE, sf: ["scrap", "nest"] })).sf?.join() === "nest,scrap" && parseState("?sf=x,cave").sf?.join() === "cave", "state: site finders round-trip, unknown ones dropped");
 }
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }

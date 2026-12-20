@@ -57,6 +57,7 @@ export function GroundPanel({ body, zone, providers, ores, zn, onZn, ore }: {
           </li>
         )}
       </ul>
+      {on.has("moist") && <p className="m-0 mt-1 text-xs text-muted">Wetness: orange is dry, blue is wet, bare is value 0. The game picks soil (arid, semi-arid, balanced, saturated) from a value like this, but the cut-offs are not in the files, so read it as a hint: copper and aluminium need arid soil, tin and savrilium balanced, titanium, agricium and laranite semi-arid.</p>}
       {wetHot && <p className="m-0 mt-1 text-xs text-muted">{name(ore)}: spawns on stagnant water, the wetland patches.</p>}
       {hot && <p className="m-0 mt-1 text-xs text-muted">{name(ore)}: the coloured rock is where it can spawn.</p>}
       {ore && !hot && !wetHot && off.has(ore) && <p className="m-0 mt-1 text-xs text-muted">{name(ore)} follows {[...off.get(ore)!].map(groundLabel).join(", ")}: soil and plant cover have no map in the files.</p>}
