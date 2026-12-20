@@ -7,6 +7,8 @@ export interface ZoneBody {
   img: string; w: number; h: number;
   /** geology sets of the body, by the id the map holds */
   geo: { k: string; share: number }[];
+  /** share of the body that is wetland (saturated ground, stagnant water); absent: the map holds none */
+  wet?: number;
   /** altitude over the mean radius = height / 255 * span + low (m); a fit, good to about 100 m */
   alt?: { low: number; span: number };
 }
@@ -23,7 +25,7 @@ export function parseZones(raw: unknown): ZonesMeta | undefined {
     const geo = Array.isArray(b.geo) ? b.geo.filter((g) => g && typeof g.k === "string").map((g) => ({ k: g.k, share: Number(g.share) || 0 })) : [];
     if (!geo.length) continue;
     const alt = b.alt && isFinite(b.alt.low) && isFinite(b.alt.span) && b.alt.span > 0 ? { low: b.alt.low, span: b.alt.span } : undefined;
-    bodies.set(id, { img: b.img, w: b.w!, h: b.h!, geo, alt });
+    bodies.set(id, { img: b.img, w: b.w!, h: b.h!, geo, alt, wet: typeof b.wet === "number" && b.wet > 0 ? b.wet : undefined });
   }
   return bodies.size ? { build: String(d.build ?? ""), channel: String(d.channel ?? ""), bodies } : undefined;
 }
@@ -35,15 +37,17 @@ export interface ZoneGrid {
   geo: Uint8Array;
   /** height 0..255 per pixel */
   elev: Uint8Array;
+  /** 1 on wetland */
+  wet: Uint8Array;
 }
 
 /** RGBA pixels of the baked PNG (R = geology id + 1, G = height) -> grid */
 export function gridFrom(body: ZoneBody, rgba: Uint8ClampedArray | Uint8Array): ZoneGrid | undefined {
   const n = body.w * body.h;
   if (rgba.length < n * 4) return undefined;
-  const geo = new Uint8Array(n), elev = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { geo[i] = rgba[i * 4] <= body.geo.length ? rgba[i * 4] : 0; elev[i] = rgba[i * 4 + 1]; }
-  return { body, geo, elev };
+  const geo = new Uint8Array(n), elev = new Uint8Array(n), wet = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { geo[i] = rgba[i * 4] <= body.geo.length ? rgba[i * 4] : 0; elev[i] = rgba[i * 4 + 1]; wet[i] = rgba[i * 4 + 2] ? 1 : 0; }
+  return { body, geo, elev, wet };
 }
 
 /** pixel index of a latitude / longitude (degrees, body frame: z = spin axis, longitude from +x towards +y) */
@@ -54,9 +58,9 @@ export function zonePixel(w: number, h: number, lat: number, lon: number): numbe
 }
 
 /** what lies at a point: geology id (-1 none) and altitude over the mean radius in metres (undefined without a fit) */
-export function zoneAt(g: ZoneGrid, lat: number, lon: number): { geo: number; alt?: number } {
+export function zoneAt(g: ZoneGrid, lat: number, lon: number): { geo: number; wet: boolean; alt?: number } {
   const i = zonePixel(g.body.w, g.body.h, lat, lon);
-  return { geo: g.geo[i] - 1, alt: g.body.alt ? (g.elev[i] / 255) * g.body.alt.span + g.body.alt.low : undefined };
+  return { geo: g.geo[i] - 1, wet: !!g.wet[i], alt: g.body.alt ? (g.elev[i] / 255) * g.body.alt.span + g.body.alt.low : undefined };
 }
 
 /** "limestone_02" -> "Limestone 02" */
@@ -77,12 +81,26 @@ export function oreGeology(body: ZoneBody, providers: Provider[]): Map<string, S
   return out;
 }
 
+/** a ground tag that means standing water ("Stagnant Water", "Water_Stagnant") */
+export const isWetTag = (g: string | undefined) => !!g && /stagnant/i.test(g);
+export const WET_COLOR = "--color-chart-4";
+
+/** what grows or spawns on stagnant water at these providers: ore keys and plant names */
+export function wetHarvest(providers: Provider[]): { ores: Set<string>; plants: string[] } {
+  const ores = new Set<string>(), plants = new Set<string>();
+  for (const p of providers) {
+    for (const r of p.rows ?? []) if (isWetTag(r.g)) for (const o of r.ores ?? []) ores.add(o[0]);
+    for (const h of p.harv ?? []) if (isWetTag(h.g)) plants.add(h.n);
+  }
+  return { ores, plants: [...plants].sort((a, b) => a.localeCompare(b)) };
+}
+
 /** ores that spawn on a ground the map does not hold (soil, vegetation): name -> ground tags */
 export function oreOffMap(body: ZoneBody, providers: Provider[]): Map<string, Set<string>> {
   const have = new Set(body.geo.map((g) => g.k.toLowerCase()));
   const out = new Map<string, Set<string>>();
   for (const p of providers) for (const r of p.rows ?? []) {
-    if (!r.g || have.has(r.g.toLowerCase())) continue;
+    if (!r.g || have.has(r.g.toLowerCase()) || (body.wet && isWetTag(r.g))) continue;
     for (const o of r.ores ?? []) { if (!out.has(o[0])) out.set(o[0], new Set()); out.get(o[0])!.add(r.g); }
   }
   return out;

@@ -17,7 +17,7 @@ import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
 import { isSiteId, SITE_SYSTEMS, siteBody, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
-import { loadGrid, oreGeology, parseZones, type ZoneGrid, type ZonesMeta } from "./zones.ts";
+import { loadGrid, oreGeology, parseZones, wetHarvest, type ZoneGrid, type ZonesMeta } from "./zones.ts";
 import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
@@ -237,7 +237,8 @@ export function App() {
   const ground = useMemo(() => {
     if (!grid || !ix || !surfBody) return undefined;
     const hot = ore ? oreGeology(grid.body, ix.minesAt.get(surfBody.id) ?? []).get(ore) : undefined;
-    return { grid, relief: st.zn.includes("relief"), geo: st.zn.includes("geo") || !!hot, hot };
+    const wetOre = !!ore && !!grid.body.wet && wetHarvest(ix.minesAt.get(surfBody.id) ?? []).ores.has(ore);
+    return { grid, relief: st.zn.includes("relief"), geo: st.zn.includes("geo") || !!hot, hot, wet: !!grid.body.wet && (st.zn.includes("wet") || wetOre) };
   }, [grid, ix, surfBody, ore, st.zn]);
   const siteBodies = useMemo(() => (ix?.sites ? [...ix.sites.bodies.keys()].map((id) => ix.byId.get(id)).filter((l): l is Loc => !!l && l.s === st.sys).map((l) => ({ id: l.id, n: l.n, n_sites: sitesOn(ix, l.id).length })) : []), [ix, st.sys]);
   const tileCache = useRef(new WeakMap<Loc, Tile[]>());

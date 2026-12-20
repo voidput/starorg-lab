@@ -86,8 +86,10 @@ parsed datasets hold anything that reads as one.
 - **Geology zones**: which of the body's geology sets lies where (Nyx I: limestone 01 / 02, granite 01 / 02). The
   rail lists the share of each and the ores whose rocks spawn on it. With an ore picked in the Mining tab the
   rock it spawns on is picked out and the rest fades.
-- The readout under the cursor adds the geology and the altitude.
-- URL: `zn=relief,geo` (left out at the default, `zn=none` for neither).
+- **Wetland (stagnant water)**: the patches where the ground is saturated, which is where the harvestables tagged
+  "Stagnant Water" belong (Nyx I: Sadaryx, Pouchweed). Picking Sadaryx in the Mining tab turns it on.
+- The readout under the cursor adds the geology, wetland and the altitude.
+- URL: `zn=relief,geo,wet` (left out at the default, `zn=none` for neither).
 
 Source: the planet's global textures in Data.p4k (`Data/Textures/planets/global/nyx/nyx1/`), which the parsed dumps
 do not carry, so this is a local bake like the sites:
@@ -110,6 +112,14 @@ How sure each part is:
 - Geology id = channel 0 of `<body>_geo_soil_type.dds` >> 6, an index into the planet's `uniqueGeologySetGUIDs`.
   Read off the value counts (four values hold 99.6 % of the pixels, the planet has four sets); no file states it.
   Not checked in game.
+- Wetland = channel 1 of the same texture >= 240 (2.4 % of Nyx I, nearly all exactly 255, with an empty band below
+  it). Inferred from three things that agree: 85 % of the marsh landform lies in it (0 to 7 % of any other landform),
+  52 % of the swamp region's sites stand on it (under 5 % of any other region's; a test repeats this), and the one
+  soil flagged for stagnant water is the saturated one. No file states it. Not checked in game: a spot or two with
+  Pouchweed would settle it.
+- The same channel is low over the desert region (about 35) and middling over forest (about 150), so it looks like a
+  wetness value the soils are picked from; the cut-offs between arid, semi-arid and balanced are not known, so the
+  ores tied to those soils are still not mapped.
 - `<body>_splat.dds` (16 ids) is the landform tile (flatland, hills, mountain, marsh ...), not a harvest zone; not used.
 - Only Nyx I and Nyx II have a `_geo_soil_type` texture today, and only Nyx I has resource rows.
 

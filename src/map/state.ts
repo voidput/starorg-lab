@@ -28,10 +28,11 @@ export const ZONES: { id: ZoneId; label: string; color: string; hint: string }[]
   { id: "jam", label: "Jammed", color: "--color-critical", hint: "jammerRadius: comms jammed (Grim HEX)" },
 ];
 
-export type GroundId = "relief" | "geo";
+export type GroundId = "relief" | "geo" | "wet";
 export const GROUND: { id: GroundId; label: string; def: boolean }[] = [
   { id: "relief", label: "Terrain relief", def: true },
   { id: "geo", label: "Geology zones", def: false },
+  { id: "wet", label: "Wetland (stagnant water)", def: false },
 ];
 const GROUND_IDS = new Set<string>(GROUND.map((g) => g.id));
 const DEFAULT_GROUND = GROUND.filter((g) => g.def).map((g) => g.id);

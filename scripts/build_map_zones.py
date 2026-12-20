@@ -17,9 +17,13 @@ What is read, and how sure it is:
   row 0 = north pole; lat / lon in the body frame the sites use (z = spin axis). Measured: the height map sampled
   under the surface sites correlates with their altitude at r = 0.998 (next best of 32 orientations 0.57).
 - altitude = value / 65535 * span + low, a straight-line fit to the site altitudes (residual about 100 m).
-- soil and vegetation zones are not baked: the files give no per-pixel soil id (it is picked from humidity at run time).
+- wetland = channel 1 >= 240 (2.4 % of Nyx I, nearly all exactly 255, set apart from the rest by an empty band
+  192..239). Inferred, from three things that agree: 85 % of the marsh landform (splat id of techv5_flatland_marsh)
+  is in it against 0..7 % of every other landform; 52 % of the sites of the swamp region stand on it against 0..2 %
+  elsewhere; and saturated_01 is the one soil flagged bStagnantWater. No file states it; not checked in game.
+- the other soils and the vegetation tags are not baked: no thresholds for them are known.
 
-Output PNG (RGB, 2048 x 1024): R = geology id + 1 (0 = none), G = height 0..255, B = 0.
+Output PNG (RGB, 2048 x 1024): R = geology id + 1 (0 = none), G = height 0..255, B = 1 on wetland.
 
   uv run --with numpy --with pillow python scripts/build_map_zones.py --raw <dir>
 """
@@ -91,7 +95,9 @@ def main() -> None:
     IMG.mkdir(exist_ok=True)
     for body, (system, stem) in BODIES.items():
         tex = raw / f"Data/Textures/planets/global/{system}/{stem}"
-        g = dds(tex / f"{stem}_geo_soil_type.dds", np.uint8, 4)[:, :, 0]
+        gs = dds(tex / f"{stem}_geo_soil_type.dds", np.uint8, 4)
+        g = gs[:, :, 0]
+        wet = np.array(Image.fromarray((gs[:, :, 1] >= 240).astype(np.uint8)).resize((W, H), Image.NEAREST))
         e = dds(tex / f"{stem}_elev.dds", np.uint16, 1)
         data = ale(raw / f"Data/ObjectContainers/PU/system/{system}/{stem}.socpak", stem)
         gen = data["General"]
@@ -106,12 +112,14 @@ def main() -> None:
         eh, ew = e.shape
         e8 = (e.reshape(H, eh // H, W, ew // W).mean(axis=(1, 3)) / 257).round().astype(np.uint8)
         fit = sites_fit(body, e)
-        rgb = np.dstack([gz + 1, e8, np.zeros_like(e8)])
+        rgb = np.dstack([gz + 1, e8, wet])
         out = IMG / f"{body}.png"
         Image.fromarray(rgb, "RGB").save(out, optimize=True)
         share = np.bincount(ids.ravel(), minlength=len(geology)) / ids.size
         entry: dict = {"img": f"map-zones/{body}.png", "w": W, "h": H,
                        "geo": [{"k": n, "share": round(float(s), 4)} for n, s in zip(geology, share)]}
+        if wet.any():
+            entry["wet"] = round(float(wet.mean()), 4)
         if fit:
             low, span, r = fit
             entry["alt"] = {"low": round(low - radius), "span": round(span), "r": round(r, 4)}

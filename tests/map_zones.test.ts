@@ -6,7 +6,7 @@ import { indexMap } from "../src/map/data.ts";
 import { latLon } from "../src/map/geo.ts";
 import { sitesOn, withSites } from "../src/map/sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch } from "../src/map/state.ts";
-import { geoName, gridFrom, oreGeology, oreOffMap, parseZones, zoneAt, zonePixel } from "../src/map/zones.ts";
+import { geoName, gridFrom, oreGeology, oreOffMap, parseZones, wetHarvest, zoneAt, zonePixel } from "../src/map/zones.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } else console.log("ok  ", m); };
@@ -27,7 +27,7 @@ function png(buf: Buffer): { w: number; h: number; rgba: Uint8Array } {
       const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
       cur[i] = (cur[i] + (f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0)) & 255;
     }
-    for (let x = 0; x < w; x++) { out[(y * w + x) * 4] = cur[x * 3]; out[(y * w + x) * 4 + 1] = cur[x * 3 + 1]; out[(y * w + x) * 4 + 3] = 255; }
+    for (let x = 0; x < w; x++) { out[(y * w + x) * 4] = cur[x * 3]; out[(y * w + x) * 4 + 1] = cur[x * 3 + 1]; out[(y * w + x) * 4 + 2] = cur[x * 3 + 2]; out[(y * w + x) * 4 + 3] = 255; }
     prev = cur;
   }
   return { w, h, rgba: out };
@@ -67,6 +67,24 @@ const gi = (k: string) => zb.geo.findIndex((g) => g.k === k);
 ok(!!og.get("gold")?.has(gi("granite_01")) && !!og.get("gold")?.has(gi("granite_02")) && !og.get("gold")?.has(gi("limestone_02")), "gold: on both granites, not on limestone");
 ok(!!og.get("aslarite")?.has(gi("limestone_02")), "aslarite: on limestone 02");
 ok(off.size > 0 && [...off.values()].every((s) => [...s].every((g) => gi(g) < 0)), `${off.size} ores follow soil or plant cover (no map)`);
+
+// wetland: a small share of the body, where the swamp region's sites are and hardly anyone else's
+const wetN = grid.wet.reduce((n, v) => n + v, 0) / grid.wet.length;
+ok(!!zb.wet && Math.abs(wetN - zb.wet) < 0.002 && wetN > 0.005 && wetN < 0.1, `wetland is ${(wetN * 100).toFixed(1)} % of Nyx I`);
+const sb = ix.sites!.bodies.get("Nyx1")!;
+const wetBy = new Map<string, [number, number]>();
+for (const l of sitesOn(ix, "Nyx1")) {
+  const cl = l.site!.cl === undefined ? undefined : sb.clusters[l.site!.cl], rg = cl?.r === undefined ? undefined : sb.regions[cl.r];
+  if (!rg || l.site!.c === "terraformer" || l.site!.c === "graveyard") continue;
+  const ll = latLon(l.loc!, R), cur = wetBy.get(rg.b) ?? [0, 0];
+  cur[0] += zoneAt(grid, ll.lat, ll.lon).wet ? 1 : 0; cur[1]++;
+  wetBy.set(rg.b, cur);
+}
+const share = (b: string) => { const c = wetBy.get(b); return c ? c[0] / c[1] : 0; };
+ok(share("swamp") > 0.3 && [...wetBy.keys()].filter((b) => b !== "swamp").every((b) => share(b) < 0.05), `swamp region: ${(share("swamp") * 100).toFixed(0)} % of its sites on wetland, every other region under 5 %`);
+const wh = wetHarvest(prov);
+ok(wh.ores.has("sadaryx") && wh.plants.includes("Pouchweed"), "sadaryx and pouchweed are tied to stagnant water");
+ok(!off.has("sadaryx"), "so sadaryx is no longer listed as unmapped");
 
 ok(toSearch(DEFAULT_STATE).indexOf("zn=") < 0, "state: default ground layers are not in the link");
 ok(parseState(toSearch({ ...DEFAULT_STATE, zn: ["relief", "geo"] })).zn?.join() === "relief,geo", "state: geology zones round-trip");

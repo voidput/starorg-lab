@@ -4,7 +4,7 @@ import { Checkbox, SectionHeading } from "../ui/index.ts";
 import type { Mining, Provider } from "./data.ts";
 import { groundLabel } from "./mining.ts";
 import { GROUND, type GroundId } from "./state.ts";
-import { GEO_COLORS, geoName, oreGeology, oreOffMap, type ZoneBody } from "./zones.ts";
+import { GEO_COLORS, geoName, oreGeology, oreOffMap, WET_COLOR, wetHarvest, type ZoneBody } from "./zones.ts";
 
 export function GroundPanel({ body, zone, providers, ores, zn, onZn, ore }: {
   body: string;
@@ -21,13 +21,15 @@ export function GroundPanel({ body, zone, providers, ores, zn, onZn, ore }: {
   const name = (k: string) => ores?.[k]?.n ?? k;
   const oresOf = (i: number) => [...byOre].filter(([, s]) => s.has(i)).map(([k]) => name(k)).sort((a, b) => a.localeCompare(b));
   const hot = ore ? byOre.get(ore) : undefined;
+  const wet = wetHarvest(providers), wetHot = !!ore && !!zone.wet && wet.ores.has(ore);
+  const wetList = [...[...wet.ores].map(name).sort((a, b) => a.localeCompare(b)), ...wet.plants];
   const offList = [...off].filter(([k]) => !byOre.has(k)).map(([k, g]) => `${name(k)} (${[...g].map(groundLabel).join(", ")})`).sort((a, b) => a.localeCompare(b));
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
       <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Ground · {body}</SectionHeading></legend>
       <div className="flex flex-col">
-        {GROUND.map((g) => (
-          <Checkbox key={g.id} checked={on.has(g.id) || (g.id === "geo" && !!hot)} disabled={g.id === "geo" && !!hot}
+        {GROUND.filter((g) => g.id !== "wet" || !!zone.wet).map((g) => (
+          <Checkbox key={g.id} checked={on.has(g.id) || (g.id === "geo" && !!hot) || (g.id === "wet" && wetHot)} disabled={(g.id === "geo" && !!hot) || (g.id === "wet" && wetHot)}
             onCheckedChange={(v) => onZn(v ? [...zn.filter((x) => x !== g.id), g.id] : zn.filter((x) => x !== g.id))} label={g.label} />
         ))}
       </div>
@@ -44,9 +46,20 @@ export function GroundPanel({ body, zone, providers, ores, zn, onZn, ore }: {
             </li>
           );
         })}
+        {!!zone.wet && (
+          <li className={`flex gap-2 ${hot && !wetHot ? "opacity-45" : ""}`}>
+            <i aria-hidden className="mt-0.5 inline-block h-3 w-3 shrink-0 rounded-sm" style={{ background: `var(${WET_COLOR})` }} />
+            <span className="min-w-0">
+              <span className="text-fg">Wetland</span> <span className="font-mono text-muted tabular-nums">{(zone.wet * 100).toFixed(1)}%</span>
+              <span className="block text-muted">{wetList.length ? wetList.join(", ") : "nothing tied to it"}</span>
+              <span className="block text-muted">Read from the wettest class of the ground texture; it matches the marsh terrain and the swamp region. Not checked in game.</span>
+            </span>
+          </li>
+        )}
       </ul>
+      {wetHot && <p className="m-0 mt-1 text-xs text-muted">{name(ore)}: spawns on stagnant water, the wetland patches.</p>}
       {hot && <p className="m-0 mt-1 text-xs text-muted">{name(ore)}: the coloured rock is where it can spawn.</p>}
-      {ore && !hot && off.has(ore) && <p className="m-0 mt-1 text-xs text-muted">{name(ore)} follows {[...off.get(ore)!].map(groundLabel).join(", ")}: soil and plant cover have no map in the files.</p>}
+      {ore && !hot && !wetHot && off.has(ore) && <p className="m-0 mt-1 text-xs text-muted">{name(ore)} follows {[...off.get(ore)!].map(groundLabel).join(", ")}: soil and plant cover have no map in the files.</p>}
       {offList.length > 0 && (
         <details className="mt-1 text-xs text-muted">
           <summary className="cursor-pointer">Not on this map ({offList.length})</summary>
