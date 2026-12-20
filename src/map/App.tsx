@@ -4,15 +4,17 @@ import { Crosshair, Filter, Info, Link2, Maximize2, Minus, Plus, RotateCcw, Slid
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
-import { indexMap, SYSTEMS, type Index, type UexItems } from "./data.ts";
+import { indexMap, SYSTEMS, type Index, type Loc, type UexItems } from "./data.ts";
 import { Controls } from "./Controls.tsx";
 import { Details } from "./Details.tsx";
 import { HoverCard } from "./HoverCard.tsx";
 import { FromYou } from "./FromYou.tsx";
-import { fmtDist } from "./geo.ts";
+import { fmtDist, latLon } from "./geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
+import { GuildHallButton } from "./SiteChips.tsx";
+import { isSiteId, SITE_SYSTEMS, siteBody, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
 import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
@@ -42,7 +44,10 @@ export function App() {
   const chan = chans.find((c) => c.id === st.channel) ?? chans.find((c) => c.id === "live") ?? chans[0];
   const [loadedChan, setLoadedChan] = useState<Channel | null>(null);
   const shownChan = loadedChan ?? chan;
-  const [ix, setIx] = useState<Index | null>(null);
+  const [baseIx, setIx] = useState<Index | null>(null);
+  // surface sites (map-sites.json): fetched once a system that has them is open, then merged into the index
+  const [sitesRaw, setSitesRaw] = useState<{ raw: unknown; err: string } | null>(null);
+  const ix = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw) : baseIx), [baseIx, sitesRaw]);
   const [err, setErr] = useState("");
   const [switchErr, setSwitchErr] = useState("");
   const [loading, setLoading] = useState(false);
@@ -65,10 +70,11 @@ export function App() {
         if (!nix.D.locations.length) throw new Error(`${file}: no locations`);
         // keep what still exists in this bake
         setSt((s) => {
-          const sel = nix.byId.has(s.sel) ? s.sel : "";
+          // a surface site is not in this file: keep it until map-sites.json says whether it exists
+          const sel = nix.byId.has(s.sel) || isSiteId(s.sel) ? s.sel : "";
           const surfL = nix.byId.get(s.surf);
           const surf = surfL && (surfL.k === "planet" || surfL.k === "moon") ? s.surf : "";
-          const sys = sel ? nix.byId.get(sel)!.s : surf ? surfL!.s : s.sys;
+          const sys = nix.byId.get(sel)?.s ?? (surf ? surfL!.s : s.sys);
           const ore = s.ore && nix.D.mining.ores[s.ore] ? s.ore : "";
           const known = amenityIds(nix), am = s.am.filter((a) => known.has(a));
           return { ...s, sel, surf, sys, ore, am: am.length === s.am.length ? s.am : am, channel: want.id };
@@ -88,6 +94,21 @@ export function App() {
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, nonce]);
+
+  const needSites = !!baseIx && SITE_SYSTEMS.includes(st.sys);
+  useEffect(() => {
+    if (!needSites || sitesRaw) return;
+    const ctl = new AbortController();
+    fetch(`${import.meta.env.BASE_URL}map-sites.json`, { signal: ctl.signal })
+      .then((r) => { if (!r.ok) throw new Error(`map-sites.json: HTTP ${r.status}`); return r.json(); })
+      .then((raw: unknown) => setSitesRaw({ raw, err: "" }))
+      .catch((e: Error) => { if (e.name !== "AbortError") setSitesRaw({ raw: null, err: String(e.message || e) }); });
+    return () => ctl.abort();
+  }, [needSites, sitesRaw]);
+  // a selected site the file does not hold (old link, failed load): drop the selection
+  const sitesSettled = !!sitesRaw;
+  const selGone = !!ix && sitesSettled && isSiteId(st.sel) && !ix.byId.has(st.sel);
+  useEffect(() => { if (selGone) set({ sel: "" }); }, [selGone, set]);
 
   // UEX item prices: loaded once, when the trade panel (or a shared item link) needs them
   const [items, setItems] = useState<UexItems | null>(null);
@@ -150,6 +171,9 @@ export function App() {
   const ore = st.tab === "mining" ? st.ore : "";
   const am = useMemo(() => (st.tab === "places" ? st.am : []), [st.tab, st.am]);
   const offers = useMemo(() => (ix && st.tab === "trade" && st.item ? offersFor(items, ix, st.item) : []), [ix, st.tab, st.item, items]);
+  const cats = useMemo(() => new Set(st.sc), [st.sc]);
+  /** the guild hall finder rings sites only while no other finder is ringing places */
+  const ghOn = st.gh && !ore && !am.length && !(st.tab === "trade" && (st.item || st.tt));
   const heat = useMemo(() => {
     if (!ix) return null;
     if (ore) return oreHeat(ix, ore);
@@ -159,20 +183,36 @@ export function App() {
     }
     if (st.tab === "trade" && st.tt) return new Map([...placesWithType(ix, st.tt)].map((k) => [k, 1]));
     if (am.length) return new Map(placesWithAmenities(ix, am).map((l) => [l.id, 1]));
+    if (ghOn) return new Map(ix.D.locations.filter((l) => l.site?.gh).map((l) => [l.id, 1]));
     return null;
-  }, [ix, ore, st.tab, st.item, st.tt, offers, am]);
+  }, [ix, ore, st.tab, st.item, st.tt, offers, am, ghOn]);
   /** CSS variable of the highlight colour (canvases resolve it) */
-  const heatColor = ore ? HEAT.ore : am.length ? HEAT.amenity : HEAT.trade;
+  const heatColor = ore ? HEAT.ore : am.length || ghOn ? HEAT.amenity : HEAT.trade;
   /** "only matches": a finder is ringing places and the rest are taken off the map (bodies stay, to place them) */
   const only = st.only && !!heat && heat.size > 0;
   const scene = useMemo(() => {
     if (!ix) return [];
     const keep = new Set<string>([st.sel, ...(heat?.keys() ?? [])]);
-    const all = systemScene(ix, st.sys, layers, st.hid, keep);
+    const all = systemScene(ix, st.sys, layers, st.hid, keep, cats);
     return only ? all.filter(({ l }) => keep.has(l.id) || l.k === "star" || l.k === "planet" || l.k === "moon") : all;
-  }, [ix, st.sys, layers, st.hid, st.sel, heat, only]);
+  }, [ix, st.sys, layers, st.hid, st.sel, heat, only, cats]);
   const surfBody = ix && st.surf ? ix.byId.get(st.surf) : undefined;
-  const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only]);
+  const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid, cats))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only, cats]);
+  // the body's own site data (Nyx I): regions for the globe, every site for the category counts
+  const bodySites = useMemo(() => (ix && surfBody ? sitesOn(ix, surfBody.id) : []), [ix, surfBody]);
+  const regions = useMemo(() => {
+    const sb = ix && surfBody ? siteBody(ix, surfBody.id) : undefined;
+    if (!sb || !surfBody) return undefined;
+    const R = surfBody.body?.radius ?? surfBody.r;
+    return sb.regions.map((r) => { const ll = latLon(r.loc, R); return { n: r.n, lat: ll.lat, lon: ll.lon }; });
+  }, [ix, surfBody]);
+  const tileCache = useRef(new WeakMap<Loc, Tile[]>());
+  const tilesFor = useCallback((l: Loc) => {
+    const x = cur.current.ix;
+    let t = tileCache.current.get(l);
+    if (!t && x) { t = tilesOf(x, l); tileCache.current.set(l, t); }
+    return t ?? [];
+  }, []);
   const zoneCounts = useMemo(() => {
     const out = { arm: 0, mon: 0, jam: 0 } as Record<ZoneId, number>;
     for (const l of ix?.bySystem.get(st.sys) ?? []) for (const z of ZONES) if (l[z.id] && ix!.world.has(l.id)) out[z.id]++;
@@ -286,8 +326,8 @@ export function App() {
       <i aria-hidden className="inline-block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: `var(${heatColor})` }} />
       {(() => {
         const here = [...heat.keys()].filter((id) => ix.byId.get(id)?.s === st.sys).length;
-        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : st.item ? st.item : termLabel(st.tt);
-        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length ? "" : " (UEX)"}`;
+        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : ghOn ? "Guild halls" : st.item ? st.item : termLabel(st.tt);
+        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length || ghOn ? "" : " (UEX)"}`;
       })()}
     </span>
   );
@@ -314,8 +354,9 @@ export function App() {
                 <span className="text-xs text-muted">{sites.filter((s) => !s.orbit).length} sites · lat / long in the body's frame</span>
               </>
             ) : <span className="text-sm font-semibold text-fg">{st.sys} system</span>}
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
               {legendHeat}
+              <GuildHallButton sites={bodySites} on={st.gh} onChange={(gh) => set({ gh })} />
               {legendHeat && <Tooltip content={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}><Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })}>Only matches</Button></Tooltip>}
               <Tooltip content="Zoom in"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => canvas.current?.zoom(1.6)}><Plus aria-hidden className="h-4 w-4" /></Button></Tooltip>
               <Tooltip content="Zoom out"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => canvas.current?.zoom(1 / 1.6)}><Minus aria-hidden className="h-4 w-4" /></Button></Tooltip>
@@ -326,6 +367,7 @@ export function App() {
           </div>
           {surfBody ? (
             <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="min-h-0 flex-1"
+              regions={regions} tilesOf={bodySites.length ? tilesFor : undefined}
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
           ) : (
             <SystemCanvas ref={canvas} ix={ix} sys={st.sys} scene={scene} zones={zones} tilt={st.tilt} om={layers.has("om")} sel={st.sel} heat={heat} heatColor={heatColor}
@@ -339,12 +381,14 @@ export function App() {
           )}
           {surfBody && (orbiting.length > 0 || unplaced.length > 0) && (
             <p className="m-0 text-xs text-muted">
-              {orbiting.length > 0 && <>In orbit (not on the globe): {orbiting.map((s, i) => <span key={s.l.id}>{i > 0 && ", "}<button type="button" className="text-fg/85 hover:text-accent-300 hover:underline" onClick={() => go(s.l.id, false)}>{s.l.n}</button></span>)}. </>}
+              {orbiting.length > 0 && <>In orbit (not on the globe): {orbiting.slice(0, 6).map((s, i) => <span key={s.l.id}>{i > 0 && ", "}<button type="button" className="text-fg/85 hover:text-accent-300 hover:underline" onClick={() => go(s.l.id, false)}>{s.l.n}</button></span>)}{orbiting.length > 6 && ` and ${orbiting.length - 6} more`}. </>}
               {unplaced.length > 0 && <>{unplaced.length} more with no position in the game files (listed under the body's details).</>}
             </p>
           )}
           <p className="m-0 text-xs text-muted">
             {ix.D.channel.toUpperCase()} game data {ix.D.build}: star map, bodies and mining spawns from the game files. Places that turn with a planet are drawn where the files put them; in game they move as it turns.
+            {bodySites.length > 0 && ix.sites && <> Surface sites of {surfBody!.n}: from the planet's object container, {ix.sites.channel.toUpperCase()} build {ix.sites.build}{ix.sites.build !== ix.D.build ? " (not this build: the layout may have moved since)" : ""}. Zoom in on a site for its tiles; a tile is drawn as a square of its nominal size, the files give no outline.</>}
+            {surfBody && SITE_SYSTEMS.includes(st.sys) && sitesRaw?.err && <> Surface sites could not be loaded ({sitesRaw.err}).</>}
           </p>
         </section>
         {wide && (

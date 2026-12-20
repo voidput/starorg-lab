@@ -6,7 +6,8 @@ Sources: parsed sc-gamedata datasets only.
   jammer radii, jurisdiction, amenities, description), systems.
 - data/game-bodies.json: planet / moon radius, gravity, atmosphere, rotation, quantum pressure altitude.
 - data/game-mining-spawns.json: harvestable providers per body / belt / field (ship, ROC, hand mineables with
-  tier, deposit, signature, ores with % range, spawn share) and the per-ore ranking (ores[].belts).
+  tier, deposit, signature, ores with % range, spawn share, and the ground type a rock spawns on where the
+  planet's file names one) and the per-ore ranking (ores[].belts); plants and fungi per body (`harv`).
 - data/game-commodities.json: ore display names.
 - data/uex-terminals.json: UEX community snapshot (not game files): terminals per location. Only LIVE has one;
   the PTU bake carries the LIVE snapshot and says so.
@@ -211,6 +212,20 @@ def body_info(bd: dict) -> dict[str, dict]:
     return out
 
 
+# harvestable keys whose words run together or differ between planet files
+PLANT_NAME = {"heartofthewoods": "Heart of the Woods", "heart_of_woods": "Heart of the Woods", "sunsetberry": "Sunset Berry",
+              "goldenmedmon": "Golden Medmon", "gatalafungus": "Gatala Fungus"}
+PLANT_GROUPS = ("Harvestables", "Havestables", "PlanetResources")  # "Havestables": the Pyro files' own spelling
+
+
+def plant_name(key: str) -> str | None:
+    """harvestable key of a plant / fungus -> display name; None for salvage, scrap and mining entries."""
+    k = key.removeprefix("plant_")
+    if k != key or key in PLANT_NAME or not re.match(r"(salvage|scrap|mining)", key):
+        return PLANT_NAME.get(k) or k.replace("_", " ").title()
+    return None
+
+
 def mining(ms: dict, names: dict[str, str], kept: set[str]) -> dict:
     """game-mining-spawns -> providers (per place, per kind entries) + per-ore rankings."""
     el2ore: dict[str, str] = {}
@@ -225,8 +240,16 @@ def mining(ms: dict, names: dict[str, str], kept: set[str]) -> dict:
     providers: list[dict] = []
     for l in ms["locations"]:
         rows = []
+        harv: list[dict] = []
         for en in l["entries"]:
             kd = en.get("kind")
+            if kd is None and en.get("group") in PLANT_GROUPS and (pn := plant_name(en.get("harvestable") or "")):
+                h = {"n": pn}
+                if en.get("ground"):
+                    h["g"] = en["ground"]
+                if h not in harv:
+                    harv.append(h)
+                continue
             if kd not in ("ship", "vehicle", "hand"):
                 continue
             parts: dict[str, list[float]] = {}
@@ -244,8 +267,10 @@ def mining(ms: dict, names: dict[str, str], kept: set[str]) -> dict:
                 row["share"] = num(en["spawnShare"], 4)
             if en.get("signature"):
                 row["sig"] = num(en["signature"], 0)
+            if en.get("ground"):
+                row["g"] = en["ground"]
             rows.append(row)
-        if not rows:
+        if not rows and not harv:
             continue
         anchor = sid(l.get("starmapRecord")) if l.get("starmapRecord") else None
         if anchor and anchor not in kept:
@@ -260,6 +285,8 @@ def mining(ms: dict, names: dict[str, str], kept: set[str]) -> dict:
         if anchor:
             p["at"] = anchor
         p["rows"] = rows
+        if harv:
+            p["harv"] = sorted(harv, key=lambda h: h["n"])
         providers.append(p)
     # providers that share a place name (8 × "Lagrange points") get the key's tail: "Lagrange points (B)"
     seen: dict[str, int] = {}

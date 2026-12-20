@@ -1,6 +1,8 @@
 // Map page data: the baked public/map.json (scripts/build_map.py) and an index over it.
 // Pure (no DOM, no React) so node tests can import it.
 
+import type { SiteInfo, SitesMeta } from "./sites.ts";
+
 export type Vec3 = [number, number, number];
 export type SystemId = "Stanton" | "Pyro" | "Nyx";
 export const SYSTEMS: SystemId[] = ["Stanton", "Pyro", "Nyx"];
@@ -50,6 +52,8 @@ export interface Loc {
   /** belts: ring radius about the star, metres, read off a mission marker (ringFrom) */
   ring?: number;
   ringFrom?: string;
+  /** a surface site from map-sites.json (sites.ts), not a star map object */
+  site?: SiteInfo;
 }
 
 export type MineKind = "ship" | "vehicle" | "hand";
@@ -61,7 +65,11 @@ export interface MineRow {
   tier?: string;
   share?: number;
   sig?: number;
+  /** ground type the rock spawns on, as the planet's file names it (granite_01, LooseRock); only some planets say */
+  g?: string;
 }
+/** a plant or fungus that grows on a body */
+export interface Harvest { n: string; /** ground / vegetation tags it grows on, as the file names them */ g?: string }
 export interface Provider {
   key: string;
   place: string;
@@ -70,6 +78,8 @@ export interface Provider {
   /** map location the provider is drawn on */
   at?: string;
   rows: MineRow[];
+  /** plants and fungi (not mined) */
+  harv?: Harvest[];
 }
 export interface Mining {
   ores: Record<string, { n: string; full: string }>;
@@ -128,6 +138,8 @@ export interface Index {
   minesAt: Map<string, Provider[]>;
   /** UEX terminals by location */
   termsAt: Map<string, Terminal[]>;
+  /** surface sites merged in from map-sites.json (sites.ts withSites) */
+  sites?: SitesMeta;
 }
 
 const isSys = (s: unknown): s is SystemId => s === "Stanton" || s === "Pyro" || s === "Nyx";

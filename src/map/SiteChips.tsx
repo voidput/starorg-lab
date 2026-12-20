@@ -1,0 +1,47 @@
+// Surface sites of the body on screen (Nyx I): the guild hall finder and the category toggles with counts.
+import { Landmark } from "lucide-react";
+import type { Loc } from "./data.ts";
+import { DEFAULT_SITE_CATS, SITE_CATS } from "./sites.ts";
+import { Button } from "../ui/Button.tsx";
+import { Checkbox } from "../ui/Checkbox.tsx";
+import { SectionHeading } from "../ui/SectionHeading.tsx";
+
+/** header button: ring every site that has a guild hall */
+export function GuildHallButton({ sites, on, onChange }: { sites: Loc[]; on: boolean; onChange(on: boolean): void }) {
+  const halls = sites.filter((l) => l.site?.gh).length;
+  if (!halls) return null;
+  return (
+    <Button size="xs" active={on} icon={<Landmark aria-hidden className="h-3.5 w-3.5" />} onClick={() => onChange(!on)} title="Ring every site that has a guild hall">
+      Guild halls <span className="font-mono font-normal text-muted tabular-nums">{halls}</span>
+    </Button>
+  );
+}
+
+/** rail block: which site categories the globe draws */
+export function SiteCats({ body, sites, shown, onShown }: {
+  body: string;
+  /** every site of the body */
+  sites: Loc[];
+  shown: string[];
+  onShown(next: string[]): void;
+}) {
+  const n = new Map<string, number>();
+  for (const l of sites) n.set(l.site!.c, (n.get(l.site!.c) ?? 0) + 1);
+  const have = SITE_CATS.filter((c) => n.has(c.id)), on = new Set(shown);
+  if (!have.length) return null;
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Surface sites · {body}</SectionHeading></legend>
+      <div className="flex flex-col">
+        {have.map((c) => (
+          <Checkbox key={c.id} checked={on.has(c.id)} onCheckedChange={(v) => onShown(v ? [...shown.filter((x) => x !== c.id), c.id] : shown.filter((x) => x !== c.id))}
+            label={<span className="inline-flex items-center gap-2"><i aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: `var(${c.color})` }} />{c.label} <span className="font-mono text-xs text-muted tabular-nums">{n.get(c.id)}</span></span>} />
+        ))}
+      </div>
+      <div className="mt-1 flex gap-1.5">
+        <Button size="xs" variant="ghost" onClick={() => onShown(have.map((c) => c.id))}>All</Button>
+        <Button size="xs" variant="ghost" onClick={() => onShown(DEFAULT_SITE_CATS)}>Default</Button>
+      </div>
+    </fieldset>
+  );
+}

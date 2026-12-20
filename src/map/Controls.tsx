@@ -4,6 +4,8 @@ import type { Index, SystemId, UexItems } from "./data.ts";
 import { SYSTEMS } from "./data.ts";
 import { fmtShare, MINE_KINDS, MINE_LABEL, oreOptions, rankOre } from "./mining.ts";
 import { layerCounts, searchOptions } from "./scene.ts";
+import { SiteCats } from "./SiteChips.tsx";
+import { sitesOn } from "./sites.ts";
 import { LAYERS, ZONES, type LayerId, type MapState, type Tab, type ZoneId } from "./state.ts";
 import { fmtAuec, offersFor, placesWithType, snapDate, TERM_TYPES } from "./trade.ts";
 import { Checkbox } from "../ui/Checkbox.tsx";
@@ -32,6 +34,7 @@ const Swatch = ({ v }: { v: string }) => <i aria-hidden className="inline-block 
 export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts }: Props) {
   const search = useMemo(() => searchOptions(ix, st.sys, st.hid), [ix, st.sys, st.hid]);
   const counts = useMemo(() => layerCounts(ix, st.sys, st.hid), [ix, st.sys, st.hid]);
+  const surfSites = useMemo(() => (st.surf ? sitesOn(ix, st.surf) : []), [ix, st.surf]);
   const layers = new Set(st.layers);
   const zones = new Set(st.zones);
   const toggle = <T extends string>(list: T[], id: T, on: boolean) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id));
@@ -52,6 +55,7 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts }: Props
 
       {st.tab === "places" && (
         <>
+          {surfSites.length > 0 && <SiteCats body={ix.byId.get(st.surf)?.n ?? st.surf} sites={surfSites} shown={st.sc} onShown={(sc) => set({ sc })} />}
           <AmenityFinder ix={ix} st={st} set={set} go={go} />
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Layers</SectionHeading></legend>

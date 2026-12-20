@@ -3,6 +3,7 @@
 import { amenitiesOf, amenityShort } from "./amenities.ts";
 import type { Index, Kind } from "./data.ts";
 import { pathOf } from "./data.ts";
+import { catOf, clusterOf, regionOf } from "./sites.ts";
 import { termLabel } from "./trade.ts";
 
 export interface HoverInfo {
@@ -21,6 +22,8 @@ export interface HoverInfo {
   terms: string[];
   /** places inside / around it */
   kids: number;
+  /** a surface site: what it is (category), where on the body, and whether it has a guild hall */
+  site?: { what: string; where: string; guildHall: boolean; pad?: number; tiles: number };
 }
 
 export function hoverInfo(ix: Index, id: string): HoverInfo | null {
@@ -36,5 +39,9 @@ export function hoverInfo(ix: Index, id: string): HoverInfo | null {
     zones: (["arm", "mon", "jam"] as const).filter((z) => !!l[z]),
     amenities: names.map(amenityShort), refinery: names.includes("Refinery") || (ix.termsAt.get(id) ?? []).some((t) => t.t === "refinery"),
     ores, terms, kids: ix.kids.get(id)?.length ?? 0,
+    site: l.site ? {
+      what: catOf(l.site.c).one, where: [regionOf(ix, l)?.n, clusterOf(ix, l)?.n].filter(Boolean).join(" › "),
+      guildHall: !!l.site.gh, pad: l.site.pad, tiles: (l.site.t?.length ?? 0) / 4,
+    } : undefined,
   };
 }

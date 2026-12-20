@@ -99,8 +99,8 @@ export function orthoInverse(x: number, y: number, lat0: number, lon0: number): 
 export const wrapLon = (lon: number) => { const v = ((((lon + 180) % 360) + 360) % 360) - 180; return v === -180 ? 180 : v; };
 
 /** "12.3° N 45.6° W" */
-export function fmtLatLon(lat: number, lon: number): string {
-  const a = (v: number) => Math.abs(v).toFixed(1);
+export function fmtLatLon(lat: number, lon: number, digits = 1): string {
+  const a = (v: number) => Math.abs(v).toFixed(digits);
   return `${a(lat)}° ${lat >= 0 ? "N" : "S"} ${a(lon)}° ${lon >= 0 ? "E" : "W"}`;
 }
 

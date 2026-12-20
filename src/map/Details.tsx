@@ -4,8 +4,10 @@ import { useState, type ReactNode } from "react";
 import { amenityId } from "./amenities.ts";
 import type { Index, Loc } from "./data.ts";
 import { pathOf } from "./data.ts";
-import { fmtDist } from "./geo.ts";
-import { fmtShare, MINE_KINDS, MINE_LABEL, minesBy } from "./mining.ts";
+import { fmtDist, fmtLatLon, latLon } from "./geo.ts";
+import { SitePlan } from "./SitePlan.tsx";
+import { catOf, clusterMates, clusterOf, regionOf, siteBody, sitesOn, tileLabel, tileSummary, tilesOf } from "./sites.ts";
+import { fmtShare, groundLabel, MINE_KINDS, MINE_LABEL, minesBy } from "./mining.ts";
 import { snapDate, termLabel } from "./trade.ts";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -58,13 +60,28 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   const surfaceKids = isBody ? ix.D.locations.filter((x) => x.tw === id).length : 0;
   const R = l.body?.radius ?? (isBody ? l.r : undefined);
   const by = minesBy(mines);
+  const harvest = mines.flatMap((p) => (Array.isArray(p.harv) ? p.harv : []));
+  const hasGround = harvest.some((h) => h.g) || mines.some((p) => p.rows.some((r) => r.g));
   const uex = ix.D.uex;
+  // a surface site (map-sites.json): what it is comes from its category, not the star map type
+  const site = l.site;
+  const kindLabel = site ? catOf(site.c).one : KIND_LABEL[l.k];
+  const tiles = site ? tilesOf(ix, l) : [];
+  const region = site ? regionOf(ix, l) : undefined, cluster = site ? clusterOf(ix, l) : undefined;
+  const mates = site ? clusterMates(ix, l) : [];
+  const ll = site && l.loc && l.tw ? latLon(l.loc, ix.byId.get(l.tw)?.body?.radius ?? ix.byId.get(l.tw)?.r ?? 0) : undefined;
+  // a body that has such sites: its regions and guild halls, summed up
+  const sb = isBody ? siteBody(ix, id) : undefined;
+  const onBody = sb ? sitesOn(ix, id) : [];
+  const halls = onBody.filter((x) => x.site!.gh);
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Tag tone="info">{KIND_LABEL[l.k]}</Tag>
+          <Tag tone="info">{kindLabel}</Tag>
+          {site?.gh && <Badge variant="warning">guild hall</Badge>}
+          {site?.hub && <Tag>hub</Tag>}
           {l.h && <Tag dashed title="hiddenInStarmap: the in-game star map doesn't show it">hidden in game map</Tag>}
           {!placed && <Tag tone="warning" title="the game files give no position for it">no position</Tag>}
           {l.arm && <Badge variant="nominal">armistice</Badge>}
@@ -90,7 +107,13 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
       </div>
       {desc && <p className="m-0 text-[13px] leading-relaxed whitespace-pre-line text-fg/85">{desc}</p>}
       <dl className="m-0 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-3 gap-y-1">
-        <Fact k="Type">{KIND_LABEL[l.k]}</Fact>
+        <Fact k="Type">{kindLabel}</Fact>
+        {region && <Fact k="Region">{region.n}{region.b ? ` (${region.b})` : ""}</Fact>}
+        {cluster?.n && <Fact k="Cluster">{cluster.n}</Fact>}
+        {ll && <Fact k="Lat / long">{fmtLatLon(ll.lat, ll.lon, 3)}</Fact>}
+        {ll && <Fact k="Altitude">{fmtDist(ll.alt)} over the mean radius</Fact>}
+        {site?.pad && <Fact k="Largest pad">{site.pad} m</Fact>}
+        {site?.fac && <Fact k="Held by">{site.fac}</Fact>}
         <Fact k="System">{l.s}</Fact>
         {R !== undefined && <Fact k="Radius">{fmtDist(R)}</Fact>}
         {l.q !== undefined && <Fact k="Quantum arrival">{fmtDist(l.q)}</Fact>}
@@ -106,6 +129,65 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         {l.body?.atmo?.qAlt !== undefined && <Fact k="Quantum from">{fmtDist(l.body.atmo.qAlt)} up (air thin enough)</Fact>}
         {l.loc && l.tw && <Fact k="Turns with">{ix.byId.get(l.tw)?.n ?? l.tw}</Fact>}
       </dl>
+      {site && tiles.length > 0 && (
+        <div>
+          <SectionHeading as="h3" description="North up. Each tile is a square of its nominal size about its anchor: the files give no outline. Hover a tile for what it is.">Site plan ({tiles.length} tiles)</SectionHeading>
+          <SitePlan tiles={tiles} name={l.n} />
+          <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-1 p-0">
+            {tileSummary(tiles).map((t) => (
+              <li key={`${t.kind}${t.size}`}><Tag tone={t.kind === "guildhall" ? "orange" : "neutral"}>{tileLabel(t.kind)} {t.size} m{t.n > 1 ? ` × ${t.n}` : ""}</Tag></li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {mates.length > 0 && (
+        <div>
+          <SectionHeading as="h3">Same cluster{cluster?.n ? `: ${cluster.n}` : ""} ({mates.length})</SectionHeading>
+          <ul className="m-0 flex list-none flex-col p-0 text-xs">
+            {(allKids ? mates : mates.slice(0, 12)).map((k) => (
+              <li key={k.id}>
+                <button type="button" onClick={() => onSurface(k.tw!, k.id)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left hover:bg-elevated/60 pointer-coarse:py-2.5">
+                  <span className="min-w-0 truncate text-fg/90">{k.n}</span>
+                  <span className="shrink-0 text-muted">{catOf(k.site!.c).one}{k.site!.gh ? " · guild hall" : ""}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {mates.length > 12 && <Button size="xs" variant="ghost" onClick={() => setAllKids((v) => !v)}>{allKids ? "Show fewer" : `Show all ${mates.length}`}</Button>}
+        </div>
+      )}
+      {sb && onBody.length > 0 && (
+        <div>
+          <SectionHeading as="h3" description={`From the planet's object container (${ix.sites!.channel.toUpperCase()} ${ix.sites!.build}), not the star map: the in-game map may show none of them.`}>Surface sites ({onBody.length})</SectionHeading>
+          {halls.length > 0 && (
+            <>
+              <p className="m-0 mb-1 text-xs font-semibold text-fg/90">Guild halls ({halls.length})</p>
+              <ul className="m-0 mb-2 flex list-none flex-col p-0 text-xs">
+                {halls.map((k) => (
+                  <li key={k.id}>
+                    <button type="button" onClick={() => onSurface(id, k.id)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left hover:bg-elevated/60 pointer-coarse:py-2.5">
+                      <span className="min-w-0 truncate text-fg/90">{k.n}</span>
+                      <span className="shrink-0 text-muted">{regionOf(ix, k)?.n ?? ""}{k.site!.pad ? ` · pad ${k.site!.pad} m` : ""}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="m-0 mb-1 text-xs font-semibold text-fg/90">Regions</p>
+          <table className="w-full border-collapse text-xs">
+            <tbody>
+              {sb.regions.map((r, i) => (
+                <tr key={r.n} className="border-t border-line-soft">
+                  <td className="py-1 pr-2">{r.n}</td>
+                  <td className="py-1 pr-2 text-muted">{r.b}</td>
+                  <td className="py-1 text-right font-mono tabular-nums">{onBody.filter((x) => x.site!.reg === i).length} sites</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {l.am && l.am.length > 0 && (
         <div>
           <SectionHeading as="h3">Amenities</SectionHeading>
@@ -126,7 +208,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
       )}
       {mines.length > 0 && (
         <div>
-          <SectionHeading as="h3" description="Spawn share: compare only within one mining kind. % = the ore's share of a rock.">Mining</SectionHeading>
+          <SectionHeading as="h3" description="Spawn share: compare only within one mining kind. % = the ore's share of a rock.">Mining &amp; harvesting</SectionHeading>
           {MINE_KINDS.map((k) => by[k].length > 0 && (
             <div key={k} className="mb-2">
               <p className="m-0 mb-1 text-xs font-semibold text-fg/90">{MINE_LABEL[k]}</p>
@@ -137,7 +219,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
                 <tbody>
                   {by[k].map((r, i) => (
                     <tr key={i} className="border-t border-line-soft align-top">
-                      <td className="py-1 pr-2">{r.dep}{r.tier && <span className="ml-1 text-muted">· {r.tier}</span>}</td>
+                      <td className="py-1 pr-2">{r.dep}{r.tier && <span className="ml-1 text-muted">· {r.tier}</span>}{r.g && <span className="block text-muted">on {groundLabel(r.g)}</span>}</td>
                       <td className="py-1 pr-2 font-mono tabular-nums">{r.ores.map(([o, a, b]) => `${ix.D.mining.ores[o]?.n ?? o} ${a}–${b}`).join(", ") || "—"}</td>
                       <td className="py-1 text-right font-mono tabular-nums">{fmtShare(r.share)}</td>
                     </tr>
@@ -146,6 +228,20 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
               </table>
             </div>
           ))}
+          {harvest.length > 0 && (
+            <div className="mb-2">
+              <p className="m-0 mb-1 text-xs font-semibold text-fg/90">Plants &amp; fungi (picked by hand)</p>
+              <ul className="m-0 flex list-none flex-col p-0 text-xs">
+                {harvest.map((h) => (
+                  <li key={`${h.n}${h.g ?? ""}`} className="flex items-baseline justify-between gap-2 border-t border-line-soft py-1">
+                    <span className="text-fg/90">{h.n}</span>
+                    {h.g && <span className="min-w-0 text-right text-muted">on {groundLabel(h.g)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {hasGround && <p className="m-0 text-xs text-muted">"On …" is the ground or vegetation type the planet's file ties the spawn to. The files hold no map of where each type lies{sb ? "; the region names below carry a biome word (forest, swamp, desert…) that hints at it" : ""}.</p>}
         </div>
       )}
       {terms.length > 0 && uex && (

@@ -2,6 +2,7 @@
 // localStorage (a refresh keeps it). Parse / serialise are pure (tests/map_state.test.ts).
 import type { Kind, SystemId } from "./data.ts";
 import { SYSTEMS } from "./data.ts";
+import { DEFAULT_SITE_CATS, SITE_CATS } from "./sites.ts";
 
 export type LayerId = "bodies" | "station" | "lz" | "outpost" | "poi" | "lagrange" | "jump" | "asteroid" | "comm" | "om";
 export interface LayerDef { id: LayerId; label: string; kinds: Kind[]; def: boolean; /** CSS colour variable */ color: string; hint?: string }
@@ -51,14 +52,19 @@ export interface MapState {
   tt: string;
   /** UEX item name ("" none) */
   item: string;
+  /** surface site categories drawn (sites.ts SITE_CATS) */
+  sc: string[];
+  /** ring the sites with a guild hall */
+  gh: boolean;
 }
 
 export const DEFAULT_STATE: MapState = {
-  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", item: "",
+  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", item: "", sc: DEFAULT_SITE_CATS, gh: false,
 };
 
 const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
 const ZONE_IDS = new Set<string>(ZONES.map((z) => z.id));
+const CAT_IDS = new Set<string>(SITE_CATS.map((c) => c.id));
 const AM_ID = /^[a-z0-9-]{1,60}$/;
 const amList = (v: unknown[]) => [...new Set(v.filter((x): x is string => typeof x === "string" && AM_ID.test(x)))].slice(0, 12);
 const csv = (v: string | null | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -80,6 +86,8 @@ export function parseState(search: string): Partial<MapState> {
   if (q.has("layers")) out.layers = csv(q.get("layers")).filter((x): x is LayerId => LAYER_IDS.has(x));
   if (q.has("zones")) out.zones = csv(q.get("zones")).filter((x): x is ZoneId => ZONE_IDS.has(x));
   if (q.has("am")) out.am = amList(csv(q.get("am")));
+  if (q.has("sc")) out.sc = csv(q.get("sc")).filter((x) => CAT_IDS.has(x));
+  if (q.has("gh")) out.gh = q.get("gh") === "1";
   if (q.has("hid")) out.hid = q.get("hid") === "1";
   if (q.has("tilt")) out.tilt = q.get("tilt") === "1";
   if (q.has("only")) out.only = q.get("only") === "1";
@@ -105,7 +113,9 @@ export function toSearch(st: MapState): string {
   if (st.ore) q.set("ore", st.ore);
   if (st.tt) q.set("tt", st.tt);
   if (st.item) q.set("item", st.item);
-  return q.toString().replace(/%2C/g, ",");
+  if (!sameSet(st.sc, DEFAULT_STATE.sc)) q.set("sc", SITE_CATS.map((c) => c.id).filter((id) => st.sc.includes(id)).join(","));
+  if (st.gh) q.set("gh", "1");
+  return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
 }
 
 /** saved (localStorage) < URL < defaults filled in */
@@ -118,6 +128,8 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
     if (Array.isArray(p.layers)) o.layers = p.layers.filter((x) => LAYER_IDS.has(x));
     if (Array.isArray(p.zones)) o.zones = p.zones.filter((x) => ZONE_IDS.has(x));
     if (Array.isArray(p.am)) o.am = amList(p.am);
+    if (Array.isArray(p.sc)) o.sc = p.sc.filter((x) => CAT_IDS.has(x));
+    if (typeof p.gh === "boolean") o.gh = p.gh;
     if (typeof p.hid === "boolean") o.hid = p.hid;
     if (typeof p.tilt === "boolean") o.tilt = p.tilt;
     if (typeof p.only === "boolean") o.only = p.only;
@@ -126,6 +138,6 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
   };
   // a shared link is a whole view: selection / finders from a saved session don't leak into it
   const fromUrl = Object.keys(url).some((k) => k !== "channel");
-  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "", only: false } : clean(saved);
+  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "", only: false, gh: false } : clean(saved);
   return { ...DEFAULT_STATE, ...base, ...clean(url) };
 }

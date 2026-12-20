@@ -55,6 +55,9 @@ export function oreOptions(mining: Mining): { value: string; label: string }[] {
   return [...have].filter((k) => mining.ores?.[k]).map((k) => ({ value: k, label: mining.ores[k].n })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** "granite_01" -> "granite 01", "LooseRock" -> "loose rock", "Water_Stagnant" -> "water stagnant": the file's own tag, readable */
+export const groundLabel = (g: string) => g.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+
 /** rows of the providers drawn on a location, by kind, each kind's rows by share high first */
 export function minesBy(providers: Provider[]): Record<MineKind, (MineRow & { place: string })[]> {
   const out: Record<MineKind, (MineRow & { place: string })[]> = { ship: [], vehicle: [], hand: [] };
