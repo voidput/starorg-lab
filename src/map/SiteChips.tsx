@@ -1,5 +1,5 @@
 // Surface sites of the body on screen (Nyx I): the guild hall finder and the category toggles with counts.
-import { Landmark } from "lucide-react";
+import { Landmark, ShieldCheck } from "lucide-react";
 import type { Loc } from "./data.ts";
 import { DEFAULT_SITE_CATS, SITE_CATS } from "./sites.ts";
 import { Button } from "../ui/Button.tsx";
@@ -13,6 +13,17 @@ export function GuildHallButton({ sites, on, onChange }: { sites: Loc[]; on: boo
   return (
     <Button size="xs" active={on} icon={<Landmark aria-hidden className="h-3.5 w-3.5" />} onClick={() => onChange(!on)} title="Ring every site that has a guild hall">
       Guild halls <span className="font-mono font-normal text-muted tabular-nums">{halls}</span>
+    </Button>
+  );
+}
+
+/** header button: ring every site inside an armistice (green) zone */
+export function ArmisticeButton({ sites, on, onChange }: { sites: Loc[]; on: boolean; onChange(on: boolean): void }) {
+  const n = sites.filter((l) => l.site?.az).length;
+  if (!n) return null;
+  return (
+    <Button size="xs" active={on} icon={<ShieldCheck aria-hidden className="h-3.5 w-3.5" />} onClick={() => onChange(!on)} title="Ring every site that is an armistice zone: no weapons, melee, takedowns or self-destruct">
+      Armistice <span className="font-mono font-normal text-muted tabular-nums">{n}</span>
     </Button>
   );
 }

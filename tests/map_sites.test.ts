@@ -81,5 +81,15 @@ ok(!toSearch(DEFAULT_STATE).includes("sc=") && !toSearch(DEFAULT_STATE).includes
 ok(parseState("?sc=hab,bogus").sc!.join() === "hab", "unknown categories are dropped");
 ok(isSiteId("s:Nyx1:4482b01581") && !isSiteId("Stanton1") && !isSiteId("s:Nyx1:<script>"), "site ids are recognisable");
 
+{
+  const ix = withSites(indexMap(read("map.json")), raw);
+  const az = sitesOn(ix, "Nyx1").filter((l) => l.site!.az);
+  ok(az.length >= 25 && az.length < 200, `${az.length} sites are armistice zones`);
+  ok(sitesOn(ix, "Nyx1").filter((l) => l.site!.gh).every((l) => l.site!.az), "every guild hall site is an armistice zone");
+  ok(az.every((l) => !["cache", "cave", "probe", "empty", "camp"].includes(l.site!.c)), "no stash, cave or probe is one");
+  ok(parseState(toSearch({ ...DEFAULT_STATE, az: true })).az === true && !toSearch(DEFAULT_STATE).includes("az="), "state: armistice finder round-trips");
+  ok(mergeState({ az: true }, { sys: "Nyx" }).az === false, "state: a shared link resets the armistice finder");
+}
+
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("map sites: all ok");

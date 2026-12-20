@@ -29,7 +29,9 @@ import os
 import re
 import sys
 import xml.etree.ElementTree as ET
+import struct
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,7 +116,22 @@ def cat_of(stem: str) -> str:
     return "other"
 
 
-def bake(xml_bytes: bytes) -> dict:
+def member(pak: Path, info: zipfile.ZipInfo) -> bytes:
+    """One entry of a socpak, read by hand: zipfile refuses the nested ones (local header names use backslashes)."""
+    with pak.open("rb") as f:
+        f.seek(info.header_offset)
+        h = f.read(30)
+        n, m = struct.unpack("<HH", h[26:30])
+        f.seek(n + m, 1)
+        data = f.read(info.compress_size)
+    if info.compress_type == zipfile.ZIP_STORED:
+        return data
+    if info.compress_type == zipfile.ZIP_DEFLATED:
+        return zlib.decompress(data, -15)
+    raise SystemExit(f"{pak.name}: {info.filename} uses compression {info.compress_type}")
+
+
+def bake(xml_bytes: bytes, green: set[str] = frozenset()) -> dict:
     root = ET.fromstring(xml_bytes)
     regions: list[dict] = []
     clusters: list[dict] = []
@@ -143,6 +160,9 @@ def bake(xml_bytes: bytes) -> dict:
             e["n"] += f" {int(num.group(1))}"
         if cl is not None:
             e["cl"] = cl
+        # armistice: the location's context data (hcd/<guid>.xml) carries green zone flags (no weapons, no melee ...)
+        if (ch.get("guid") or "").lower() in green:
+            e["az"] = 1
         if HUB.search(stem) and "sublocation" not in stem:
             e["hub"] = 1
         if sz := SIZE.search(stem):
@@ -222,7 +242,10 @@ def main() -> None:
             continue
         with zipfile.ZipFile(pak) as z:
             inner = next(n for n in z.namelist() if "/" not in n.replace("\\", "/") and n.endswith(".xml") and not n.endswith("_editor.xml"))
-            doc["bodies"][body] = bake(z.read(inner))
+            # hcd/<entity guid>.xml: context data of a location; a GreenZoneContextData block makes it an armistice zone
+            green = {i.filename.rsplit("/", 1)[-1][:-4].lower() for i in z.infolist()
+                     if "/hcd/" in i.filename.lower() and i.filename.endswith(".xml") and b"greenZoneSettings" in member(pak, i)}
+            doc["bodies"][body] = bake(z.read(inner), green)
         d = doc["bodies"][body]
         print(f"{body}: {len(d['regions'])} regions, {len(d['clusters'])} clusters, {len(d['sites'])} sites "
               f"({sum(1 for s in d['sites'] if s.get('gh'))} with a guild hall), {sum(len(s.get('t', [])) // 4 for s in d['sites'])} tiles of {len(d['tiles'])} kinds")

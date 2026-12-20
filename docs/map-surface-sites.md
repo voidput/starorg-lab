@@ -67,6 +67,17 @@ the body, so search, hover cards, links and "from your position" work on them.
 - **What the in-game map shows.** These sites are not star map objects; which of them get a marker in game is not
   known from the files.
 
+## Armistice
+
+A location is an armistice zone when its context data in the planet container (`<body>/hcd/<entity guid>.xml`)
+holds a `GreenZoneContextData` block. On Nyx I that is 58 locations: every guild hall hub (25) and 33 of their
+sub-locations (habitation, extraction, logistics, farms). All carry the same flags: `noFPSWeapons`, `noShipWeapons`,
+`noMelee`, `noTakedown`, `noShipSelfDestruct`. The page tags those sites "armistice" and the "Armistice" button over
+the map rings them (`az=1`). The files give no radius for the zone, so none is drawn.
+
+Zones that block quantum interdiction: not found. Neither the planet container, the guild hall tile container nor the
+parsed datasets hold anything that reads as one.
+
 ## Ground zones
 
 `public/map-zones.json` + `public/map-zones/Nyx1.png` (`scripts/build_map_zones.py`), drawn under the sites:

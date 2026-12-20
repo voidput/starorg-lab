@@ -81,6 +81,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         <div className="flex flex-wrap items-center gap-1.5">
           <Tag tone="info">{kindLabel}</Tag>
           {site?.gh && <Badge variant="warning">guild hall</Badge>}
+          {site?.az && <Tag tone="nominal" title="Green zone flags on the location: no FPS or ship weapons, no melee, no takedowns, no ship self-destruct. The files give no radius.">armistice</Tag>}
           {site?.hub && <Tag>hub</Tag>}
           {l.h && <Tag dashed title="hiddenInStarmap: the in-game star map doesn't show it">hidden in game map</Tag>}
           {!placed && <Tag tone="warning" title="the game files give no position for it">no position</Tag>}
@@ -114,6 +115,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         {ll && <Fact k="Altitude">{fmtDist(ll.alt)} over the mean radius</Fact>}
         {site?.pad && <Fact k="Largest pad">{site.pad} m</Fact>}
         {site?.fac && <Fact k="Held by">{site.fac}</Fact>}
+        {site?.az && <Fact k="Armistice">no weapons, melee, takedowns, self-destruct</Fact>}
         <Fact k="System">{l.s}</Fact>
         {R !== undefined && <Fact k="Radius">{fmtDist(R)}</Fact>}
         {l.q !== undefined && <Fact k="Quantum arrival">{fmtDist(l.q)}</Fact>}

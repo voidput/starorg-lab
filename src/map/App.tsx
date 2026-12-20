@@ -13,7 +13,7 @@ import { fmtDist, latLon } from "./geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
-import { GuildHallButton } from "./SiteChips.tsx";
+import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
 import { isSiteId, SITE_SYSTEMS, siteBody, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
@@ -198,7 +198,8 @@ export function App() {
   const offers = useMemo(() => (ix && st.tab === "trade" && st.item ? offersFor(items, ix, st.item) : []), [ix, st.tab, st.item, items]);
   const cats = useMemo(() => new Set(st.sc), [st.sc]);
   /** the guild hall finder rings sites only while no other finder is ringing places */
-  const ghOn = st.gh && !ore && !am.length && !(st.tab === "trade" && (st.item || st.tt));
+  const siteFinder = !ore && !am.length && !(st.tab === "trade" && (st.item || st.tt));
+  const ghOn = st.gh && siteFinder, azOn = st.az && siteFinder;
   const heat = useMemo(() => {
     if (!ix) return null;
     if (ore) return oreHeat(ix, ore);
@@ -208,11 +209,12 @@ export function App() {
     }
     if (st.tab === "trade" && st.tt) return new Map([...placesWithType(ix, st.tt)].map((k) => [k, 1]));
     if (am.length) return new Map(placesWithAmenities(ix, am).map((l) => [l.id, 1]));
-    if (ghOn) return new Map(ix.D.locations.filter((l) => l.site?.gh).map((l) => [l.id, 1]));
+    // both on: the sites that are both (every guild hall site is an armistice zone today)
+    if (ghOn || azOn) return new Map(ix.D.locations.filter((l) => l.site && (!ghOn || l.site.gh) && (!azOn || l.site.az)).map((l) => [l.id, 1]));
     return null;
-  }, [ix, ore, st.tab, st.item, st.tt, offers, am, ghOn]);
+  }, [ix, ore, st.tab, st.item, st.tt, offers, am, ghOn, azOn]);
   /** CSS variable of the highlight colour (canvases resolve it) */
-  const heatColor = ore ? HEAT.ore : am.length || ghOn ? HEAT.amenity : HEAT.trade;
+  const heatColor = ore ? HEAT.ore : am.length || ghOn || azOn ? HEAT.amenity : HEAT.trade;
   /** "only matches": a finder is ringing places and the rest are taken off the map (bodies stay, to place them) */
   const only = st.only && !!heat && heat.size > 0;
   const scene = useMemo(() => {
@@ -358,8 +360,8 @@ export function App() {
       <i aria-hidden className="inline-block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: `var(${heatColor})` }} />
       {(() => {
         const here = [...heat.keys()].filter((id) => ix.byId.get(id)?.s === st.sys).length;
-        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : ghOn ? "Guild halls" : st.item ? st.item : termLabel(st.tt);
-        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length || ghOn ? "" : " (UEX)"}`;
+        const what = ore ? ix.D.mining.ores[ore]?.n ?? ore : am.length ? am.map((a) => amenityLabel(ix, a)).join(" + ") : ghOn && azOn ? "Guild halls in armistice" : ghOn ? "Guild halls" : azOn ? "Armistice sites" : st.item ? st.item : termLabel(st.tt);
+        return `${what}: ${here} in ${st.sys}${heat.size > here ? `, ${heat.size - here} elsewhere` : ""}${ore || am.length || ghOn || azOn ? "" : " (UEX)"}`;
       })()}
     </span>
   );
@@ -399,6 +401,7 @@ export function App() {
             <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
               {legendHeat}
               <GuildHallButton sites={bodySites} on={st.gh} onChange={(gh) => set({ gh })} />
+              <ArmisticeButton sites={bodySites} on={st.az} onChange={(az) => set({ az })} />
               {legendHeat && <Tooltip content={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}><Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })}>Only matches</Button></Tooltip>}
               <Tooltip content="Zoom in"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => canvas.current?.zoom(1.6)}><Plus aria-hidden className="h-4 w-4" /></Button></Tooltip>
               <Tooltip content="Zoom out"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => canvas.current?.zoom(1 / 1.6)}><Minus aria-hidden className="h-4 w-4" /></Button></Tooltip>

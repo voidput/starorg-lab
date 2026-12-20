@@ -57,6 +57,8 @@ export interface SiteInfo {
   hub?: 1;
   /** guild hall tiles */
   gh?: number;
+  /** armistice: the location carries green zone flags (no weapons, melee, takedowns or self-destruct) */
+  az?: boolean;
   /** biggest landing pad, metres */
   pad?: number;
   /** template size: xs, s, m, l, xl */
@@ -79,7 +81,7 @@ export interface SiteBody {
 }
 export interface SitesMeta { build: string; channel: string; extracted?: string; bodies: Map<string, SiteBody> }
 
-interface RawSite { id?: unknown; n?: unknown; c?: unknown; cl?: unknown; hub?: unknown; gh?: unknown; pad?: unknown; sz?: unknown; fac?: unknown; g?: unknown; loc?: unknown; t?: unknown }
+interface RawSite { id?: unknown; n?: unknown; c?: unknown; cl?: unknown; hub?: unknown; gh?: unknown; az?: unknown; pad?: unknown; sz?: unknown; fac?: unknown; g?: unknown; loc?: unknown; t?: unknown }
 
 const isVec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && isFinite(x));
 const SITE_ID = /^s:[A-Za-z0-9_]+:[0-9a-f]{6,32}$/;
@@ -115,6 +117,7 @@ export function withSites(ix: Index, raw: unknown): Index {
       if (cl !== undefined) { site.cl = cl; if (clusters[cl].r !== undefined) site.reg = clusters[cl].r; }
       if (s.hub) site.hub = 1;
       if (typeof s.gh === "number" && s.gh > 0) site.gh = s.gh;
+      if (s.az) site.az = true;
       if (typeof s.pad === "number" && s.pad > 0) site.pad = s.pad;
       if (typeof s.sz === "string") site.sz = s.sz;
       if (typeof s.fac === "string") site.fac = s.fac;
