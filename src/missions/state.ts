@@ -5,7 +5,7 @@
 import { MISSION_FILTER, SYSTEMS, type HasKind, type MissionFilter, type SortDir, type SystemName } from "../contracts/data.ts";
 
 /** sort keys (model.ts SORT_FIELDS has the same keys); law and items stay for old links */
-export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items", "diff", "time"] as const;
+export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items", "diff", "time", "respawn"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
 /** group-by modes ("" = none) */

@@ -1,7 +1,7 @@
 ---
 title: "Missions and blueprints: data pipeline and files"
 tags: [docs, missions, blueprints, data]
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Missions and blueprints: data pipeline and files
@@ -65,6 +65,11 @@ The baker refuses to write (exits non-zero) when:
 - Reputation: stated amounts -> `rep`; `results.calculatedReputation` -> `crep: [[faction, scope]]` (no amount;
   counts for the has=rep filter). Broker requirements with no faction (NPC reliability / fired scopes) keep faction
   index -1 and show the scope.
+- Timers (contracts only; broker entries state none): `rs` respawn and `lt` offer lifetime as `[time, variation]`,
+  `cd` / `cdv` personal cooldown and its variation (only with `hasPersonalCooldown`), `ra` re-accept bits (1 after
+  abandoning, 2 after failing), `ab` abandon cooldown (only when it can be accepted again after abandoning). The
+  detail's Timers section shows them as `time ± variation min`; the Sort select has Respawn. A folded set whose
+  variants state other timers says so (39 of 309 sets on LIVE).
 - Makers: the crafted item's `manufacturerCode`, else its `manufacturer` (items with source "blueprint" carry only
   that); the name from any item's `manufacturerName` for that code, else `game-manufacturers.json`, else the code.
 - Unreleased contracts (`notForRelease` / `workInProgress`) stay in both files, flagged `nr`. On Blueprints they do
@@ -87,7 +92,7 @@ so `useChannels` treats it as stale and hides the switch until a newer PTU is ba
 | File | LIVE | PTU |
 | --- | --- | --- |
 | `missions*.json` rows | 5,559 (3,394 contracts, 419 legacy, 2,165 broker; 2,497 released; 525 untitled) | 5,559 (3,394 / 419 / 2,165; 2,497 released; 234 untitled) |
-| `missions*.json` size | 1.4 MB (no descriptions) | 2.4 MB |
+| `missions*.json` size | 1.5 MB (no descriptions) | 2.4 MB |
 | `blueprints*.json` rows | 1,721 (762 awarded by a released contract, 38 more only by unreleased ones, 166 pools) | same counts |
 | `blueprints*.json` size | 0.52 MB | 0.52 MB |
 

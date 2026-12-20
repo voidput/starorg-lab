@@ -503,6 +503,19 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
             row["once"] = 1
         if av.get("hasPersonalCooldown") and av.get("personalCooldownTime") is not None:
             row["cd"] = num(av["personalCooldownTime"], 2)
+            if av.get("personalCooldownTimeVariation"):
+                row["cdv"] = num(av["personalCooldownTimeVariation"], 2)
+        # timers as the records state them (no unit stated; how a variation applies is not stated either)
+        if c.get("respawnTime") is not None:
+            row["rs"] = [num(c["respawnTime"], 2), num(c.get("respawnTimeVariation") or 0, 2)]
+        if c.get("lifeTime") is not None:
+            row["lt"] = [num(c["lifeTime"], 2), num(c.get("lifeTimeVariation") or 0, 2)]
+        ra = (1 if av.get("canReacceptAfterAbandoning") else 0) | (2 if av.get("canReacceptAfterFailing") else 0)
+        if ra:
+            row["ra"] = ra
+        # the abandon cooldown only where the contract can be taken again after abandoning
+        if ra & 1 and av.get("abandonedCooldownTime") is not None:
+            row["ab"] = [num(av["abandonedCooldownTime"], 2), num(av.get("abandonedCooldownTimeVariation") or 0, 2)]
         if c.get("canBeShared") is False:
             row["sh"] = 0
         mp = av.get("maxPlayersPerInstance")
@@ -618,7 +631,7 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
             o["it"] = [[items.add(cls, [cls, item_name(cls)]), a, ch, w] + ([1] if oc else []) for cls, a, ch, w, oc in r["_it"]]
         if r["_sp"]:
             o["sp"] = [[sc, p] for sc, p in r["_sp"]]
-        for k in ("df", "dl", "ttc", "once", "cd", "sh", "mp", "sub"):
+        for k in ("df", "dl", "ttc", "once", "cd", "cdv", "rs", "lt", "ra", "ab", "sh", "mp", "sub"):
             if k in r:
                 o[k] = r[k]
         rows.append(o)

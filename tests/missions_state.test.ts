@@ -9,7 +9,7 @@ import {
 } from "../src/contracts/data.ts";
 import {
   blueprintNames, buildModel, cardRows, type MissionView, chainSteps, diffRanges, entryBest, entryPay, entrySpread, facets, rangeText, typeChips, varRange, filterViews, fmtMoney, groupEntries, groupExtra,
-  itemGroups, ladderRungs, ladderTracks, rewardsOf, SORT_FIELDS, SORT_OPTIONS, sortViews, toEntries, variantKey, withCurrent, withVariants,
+  itemGroups, ladderRungs, ladderTracks, longSpan, rewardsOf, timerText, SORT_FIELDS, SORT_OPTIONS, sortViews, toEntries, variantKey, withCurrent, withVariants,
 } from "../src/missions/model.ts";
 import {
   activeFilters, cleanSaved, clearFilters, clearMore, closesOpen, DEFAULT, GROUP_KEYS, isSharedView, moreCount, parseQuery, parseState, SORT_KEYS,
@@ -315,6 +315,10 @@ for (const file of ["missions.json", "missions-ptu.json"]) {
   const sp = entrySpread(e(vs));
   ok(!!sp && sp.ttc?.lo === 10 && sp.diff, "entrySpread: time range and differing difficulty");
 }
+
+// ---- timers
+ok(timerText([5, 2]) === "5 ± 2" && timerText([240, 0]) === "240" && timerText([0, 0]) === "0" && timerText([2880, 1]) === "2,880 ± 1", "timerText: time ± variation, no ± when the variation is 0");
+ok(longSpan(45) === null && longSpan(120) === "2 h" && longSpan(440) === "7.3 h" && longSpan(2880) === "2 d" && longSpan(10080) === "7 d", "longSpan: hours from 120, whole days as days");
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("all ok");

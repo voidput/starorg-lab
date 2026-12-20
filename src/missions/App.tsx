@@ -202,7 +202,7 @@ export function App() {
   );
   const groupIds = groups?.map((g) => g.id) ?? [];
   const foldSwitch = (
-    <Checkbox label="Fold variants" help="One row for contracts that differ only by system, place, payout, est. time or difficulty (same title, giver, type, standing, rewards and prerequisites); ×N shows them" checked={st.vars} onCheckedChange={(v) => set({ vars: v })} className="shrink-0" />
+    <Checkbox label="Fold variants" help="One row for contracts that differ only by system, place, payout, est. time, timers or difficulty (same title, giver, type, standing, rewards and prerequisites); ×N shows them" checked={st.vars} onCheckedChange={(v) => set({ vars: v })} className="shrink-0" />
   );
   const nVariants = entries.length !== rows.length;
 

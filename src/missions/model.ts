@@ -66,6 +66,8 @@ export interface MissionView {
   df: number[] | null;
   /** time to complete as the files give it (unit not stated) */
   ttc: number | null;
+  /** generator respawn time as the files give it (unit not stated); null = none stated (broker entries) */
+  respawn: number | null;
   s: MissionRow["s"];
   unreleased: boolean;
   /** prerequisite chain id (-1 = not in a chain) and step in it (0 = first) */
@@ -157,7 +159,7 @@ export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView
     factions, factionSlugs: fs.map((f) => factionSlug(d.factions[f]?.[0] ?? "")).filter(Boolean),
     bps: ix.bpIds[i]?.length ?? 0, best,
     items: r.it?.length ?? 0,
-    diff: difficulty(r), df: r.df && r.df.some((x) => x > 0) ? [...r.df] : null, ttc: r.ttc ?? null,
+    diff: difficulty(r), df: r.df && r.df.some((x) => x > 0) ? [...r.df] : null, ttc: r.ttc ?? null, respawn: r.rs ? r.rs[0] : null,
     s: r.s, unreleased: !!r.nr,
     chain: chain?.id[i] ?? -1, step: chain?.step[i] ?? 0,
     vsig: JSON.stringify([
@@ -386,6 +388,7 @@ export const SORT_FIELDS: Record<SortKey, (v: MissionView) => SortValue> = {
   items: (v) => v.items || null,
   diff: (v) => v.diff,
   time: (v) => v.ttc,
+  respawn: (v) => v.respawn,
 };
 
 /** the sort select (law and items sort only from old links and the table heads) */
@@ -400,6 +403,7 @@ export const SORT_OPTIONS: { value: SortKey; label: string; firstDir: 1 | -1 }[]
   { value: "bp", label: "Blueprints", firstDir: -1 },
   { value: "diff", label: "Difficulty", firstDir: 1 },
   { value: "time", label: "Est. time", firstDir: 1 },
+  { value: "respawn", label: "Respawn", firstDir: 1 },
 ];
 export const firstDirOf = (k: string): 1 | -1 => SORT_OPTIONS.find((o) => o.value === k)?.firstDir ?? (k === "items" ? -1 : 1);
 
@@ -477,6 +481,10 @@ export function varRange(vars: readonly MissionView[], f: (v: MissionView) => nu
 }
 
 /** "10–25" or "15" */
+/** a timer as the files state it: "5 ± 2", or "5" when its variation is 0; 120 and up also in hours or days */
+export const timerText = ([n, v]: readonly [number, number]): string => `${fmtNum(n)}${v > 0 ? ` ± ${fmtNum(v)}` : ""}`;
+/** minutes of 2 hours and up in hours or days ("48 h", "7 d"), else null */
+export const longSpan = (min: number): string | null => (min < 120 ? null : min % 1440 === 0 ? `${fmtNum(min / 1440)} d` : `${fmtNum(Math.round(min / 6) / 10)} h`);
 export const rangeText = (r: { lo: number; hi: number }, fmt: (n: number) => string = fmtNum): string => (r.lo === r.hi ? fmt(r.lo) : `${fmt(r.lo)}–${fmt(r.hi)}`);
 
 /** per difficulty digit (DIFFICULTY order), its spread over the variants that state difficulty; null when none does */

@@ -113,7 +113,7 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
       cellClass: () => (phone ? "w-[calc(100vw-12.75rem)] min-w-[8rem] max-w-[calc(100vw-12.75rem)]" : compact ? "max-w-[10.5rem] min-w-[8rem] sm:max-w-[13rem] sm:min-w-[9rem]" : "max-w-[24rem] sm:max-w-[24rem] min-w-[14rem]"),
     },
     {
-      key: "vars", header: <span className="sr-only">Variants</span>, align: "center", help: "Contracts that differ only by system, place, payout, est. time or difficulty (same title, giver, type, standing, rewards and prerequisites), folded into one row",
+      key: "vars", header: <span className="sr-only">Variants</span>, align: "center", help: "Contracts that differ only by system, place, payout, est. time, timers or difficulty (same title, giver, type, standing, rewards and prerequisites), folded into one row",
       cell: (r) => {
         if (r.child || r.e.vars.length < 2) return null;
         const open = expanded.has(r.e.key);

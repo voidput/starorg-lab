@@ -8,8 +8,8 @@ import { blueprintsHref, oddsText, poolAwards, type MissionIndex } from "../cont
 import { Button, Highlight, SectionHeading, Tag } from "../ui/index.ts";
 import { AwardBadge } from "./AwardBadge.tsx";
 import {
-  DIFFICULTY, diffRanges, factionName, fmtInt, fmtMoney, fmtNum, grantersOf, itemGroups, rangeText, RQ_LABEL, scopeName, SOURCE_LABEL,
-  standingLabel, varRange, viewOf, type MissionView,
+  DIFFICULTY, diffRanges, factionName, fmtInt, fmtMoney, fmtNum, grantersOf, itemGroups, longSpan, rangeText, RQ_LABEL, scopeName, SOURCE_LABEL,
+  standingLabel, timerText, varRange, viewOf, type MissionView,
 } from "./model.ts";
 
 const LINK = "text-accent-300 hover:underline";
@@ -34,6 +34,11 @@ const Lines = ({ children }: { children: ReactNode }) => <dl className="m-0 grid
 const Muted = ({ children }: { children: ReactNode }) => <span className="text-muted">{children}</span>;
 /** minutes: the files state no unit; the values fit minutes */
 const Minutes = ({ n }: { n: number }) => <>{fmtNum(n)} <Muted>min (unit assumed)</Muted></>;
+/** a timer with its variation ("5 ± 2 min"); 2 hours and up also in hours or days */
+const Timer = ({ t }: { t: readonly [number, number] }) => {
+  const span = longSpan(t[0]);
+  return <>{timerText(t)} <Muted>min{span ? ` (${span})` : ""}</Muted></>;
+};
 
 /** a variant's own est. time and difficulty digits (where its set's differ) */
 export function VariantNumbers({ v, className }: { v: MissionView; className?: string }) {
@@ -144,6 +149,11 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
   const dfR = set ? diffRanges(set) : null;
   const ttcVaries = !!ttcR && (ttcR.lo !== ttcR.hi || ttcR.n < set!.length);
   const dfVaries = !!dfR && (dfR.some((x) => x && x.lo !== x.hi) || set!.some((x) => !x.df));
+  // timers come from contract generators: broker entries state none
+  const timers = r.rs !== undefined || r.cd !== undefined || r.lt !== undefined || r.ra !== undefined;
+  const ra = r.ra ?? 0;
+  const timerSig = (x: MissionView) => { const y = d.rows[x.i]; return JSON.stringify([y?.rs, y?.cd, y?.cdv, y?.ra, y?.ab, y?.lt]); };
+  const timersVary = !!set && new Set(set.map(timerSig)).size > 1;
   const repLine = v.rep > 0 ? `+${fmtInt(v.rep)}` : v.crep ? "calculated" : null;
 
   return (
@@ -196,7 +206,6 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
             {r.ttc !== undefined && <Muted> · this one {fmtNum(r.ttc)}</Muted>}
           </Fact>
         ) : r.ttc !== undefined && <Fact k="Est. time"><Minutes n={r.ttc} /></Fact>}
-        {r.cd !== undefined && <Fact k="Cooldown"><Minutes n={r.cd} /></Fact>}
         <Fact k="Once only">{r.once ? "yes" : <Muted>not stated</Muted>}</Fact>
         {r.mp !== undefined && <Fact k="Max players">{r.mp}</Fact>}
         {r.sh === 0 && <Fact k="Sharing">cannot be shared</Fact>}
@@ -207,7 +216,7 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
 
       {others.length > 0 && (
         <Section title={`Variants (${others.length + 1})`}>
-          <p className="m-0 text-xs text-muted">Same title, giver, type, standing, rewards and prerequisites; they differ only by system, place, record, payout, est. time or difficulty.</p>
+          <p className="m-0 text-xs text-muted">Same title, giver, type, standing, rewards and prerequisites; they differ only by system, place, record, payout, est. time, timers or difficulty.</p>
           <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
             {[v, ...others].map((x) => (
               <li key={x.id}>
@@ -221,6 +230,19 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+
+      {timers && (
+        <Section title="Timers">
+          <Lines>
+            {r.rs && <Line k="Respawn"><span title="The contract generator's respawnTime and its variation: read as the wait before the board offers this contract again">{r.rs[0] > 0 || r.rs[1] > 0 ? <Timer t={r.rs} /> : <>0 <Muted>min (no wait stated)</Muted></>}</span></Line>}
+            <Line k="Cooldown">{r.once ? <Muted>once only</Muted> : r.cd !== undefined ? <span title="Personal cooldown after completing it"><Timer t={[r.cd, r.cdv ?? 0]} /></span> : <Muted>no personal cooldown</Muted>}</Line>
+            <Line k="If abandoned">{ra & 1 ? <>can be accepted again{r.ab && (r.ab[0] > 0 || r.ab[1] > 0) && <> after <Timer t={r.ab} /></>}</> : <Muted>cannot be accepted again</Muted>}</Line>
+            <Line k="If failed">{ra & 2 ? "can be accepted again" : <Muted>cannot be accepted again</Muted>}</Line>
+            {r.lt && <Line k="Offer lifetime"><span title="The contract's instance lifetime and its variation"><Timer t={r.lt} /></span></Line>}
+          </Lines>
+          <p className="m-0 mt-1.5 text-[11px] text-muted">The files' numbers. No unit is stated (the values fit minutes), nor how a ± variation is applied.{timersVary && " Its variants state other timers: these are this variant's."}</p>
         </Section>
       )}
 

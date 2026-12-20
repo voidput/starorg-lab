@@ -257,6 +257,11 @@ of which descriptions 0.84 MB; blueprints is well under 1 MB. The baker prints s
 | `ttc` | number | Time to complete | `timeToComplete` |
 | `once` | 1 | Once only | `availability.onceOnly` |
 | `cd` | number | Personal cooldown, only when `hasPersonalCooldown` | `availability.personalCooldownTime` |
+| `cdv` | number | Variation of `cd`, when above 0 | `availability.personalCooldownTimeVariation` |
+| `rs` | `[time, variation]` | Generator respawn; on every `c` and `l` row, zeros kept | `respawnTime`, `respawnTimeVariation` |
+| `lt` | `[time, variation]` | Offer (instance) lifetime, when stated | `lifeTime`, `lifeTimeVariation` |
+| `ra` | 1, 2 or 3 | Can be accepted again: bit 1 after abandoning, bit 2 after failing; absent = neither | `availability.canReacceptAfterAbandoning`, `canReacceptAfterFailing` |
+| `ab` | `[time, variation]` | Cooldown after abandoning, only when `ra` has bit 1 | `availability.abandonedCooldownTime`, `abandonedCooldownTimeVariation` |
 | `sh` | 0 | Cannot be shared (absent = shareable or not stated) | `canBeShared === false` |
 | `mp` | number | Max players per instance when not 1 | `availability.maxPlayersPerInstance` |
 | `sub` | number | Number of subcontracts | `subContracts.length` |
@@ -490,7 +495,9 @@ Missions ("How to read this"):
    game still offers them. Hidden unless the source filter includes them.
 3. Rewards are those on the first outcome slot of a result, read as success. The five outcome slots are not named
    in the files; a pool or item on another slot is marked "other outcome".
-4. Times (cooldown, time to complete) are the files' numbers. No unit is stated; the values fit minutes.
+4. Times (time to complete, respawn, cooldowns, offer lifetime) are the files' numbers. No unit is stated; the
+   values fit minutes. How a variation is applied and what starts the respawn clock are not stated; the page writes
+   `time ± variation` and reads respawn as the wait before the board offers the contract again.
 5. Places: when a contract lists several localities or locations the files do not say whether all or any apply.
    The system filter matches any; places of location variants (subcontracts) count. A row with no system states
    no place.

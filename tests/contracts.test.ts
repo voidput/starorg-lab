@@ -67,6 +67,17 @@ for (const mc of mIdx) {
     && n.released === rel.length && n.payout === rel.filter(statesPay).length && n.calculated === rel.filter((r) => r.calc).length
     && n.untitled === cl.filter((r) => r.t === undefined).length, `${tag}: counts match the rows ${JSON.stringify(n)}`);
   ok(n.contracts > 2500 && n.released > 2000 && n.legacy > 300 && n.calculated > 1500, `${tag}: counts sane`);
+  // timers: every contract states a respawn, broker entries none; a pair is [time >= 0, variation >= 0]
+  const pair = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === "number" && x >= 0);
+  ok(cl.every((r) => pair(r.rs)) && rows.filter((r) => r.s === "b").every((r) => r.rs === undefined && r.lt === undefined && r.ra === undefined && r.ab === undefined && r.cd === undefined),
+    `${tag}: every contract states a respawn timer, broker entries state no timers`);
+  ok(cl.every((r) => (r.lt === undefined || pair(r.lt)) && (r.ab === undefined || (pair(r.ab) && ((r.ra ?? 0) & 1) === 1)) && (r.ra === undefined || [1, 2, 3].includes(r.ra))
+    && (r.cdv === undefined || (r.cd !== undefined && r.cdv > 0))), `${tag}: lifetime, abandon cooldown (only with re-accept after abandoning) and cooldown variation are well formed`);
+  {
+    // "Clear the Board" (Eckhart Security, multi locate and eliminate): respawn 5 ± 2, no personal cooldown, no re-accept
+    const ctb = rows.find((r) => r.id === "9fb393dd-ff74-43e8-a0f2-ab64b921028d");
+    ok(!!ctb && ctb.rs?.join() === "5,2" && ctb.cd === undefined && ctb.ra === undefined && ctb.ab === undefined, `${tag}: Clear the Board respawns in 5 ± 2 with no personal cooldown`);
+  }
   const bad: string[] = [];
   const chk = (c: boolean, what: string) => { if (!c && bad.length < 5) bad.push(what); };
   for (const r of rows) {

@@ -69,6 +69,15 @@ export interface MissionRow {
   dl?: number;
   /** time to complete, personal cooldown (unit not stated; values fit minutes) */
   ttc?: number; cd?: number;
+  /** variation of the personal cooldown, when above 0 (how it applies is not stated) */
+  cdv?: number;
+  /** generator respawn [time, variation] and offer lifetime [time, variation], as the records state them */
+  rs?: [time: number, variation: number];
+  lt?: [time: number, variation: number];
+  /** can be accepted again: bit 1 after abandoning, bit 2 after failing; absent = neither */
+  ra?: 1 | 2 | 3;
+  /** cooldown after abandoning [time, variation], only when it can be accepted again after abandoning */
+  ab?: [time: number, variation: number];
   once?: 1;
   /** 0 = cannot be shared */
   sh?: 0;
