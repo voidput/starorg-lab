@@ -1,6 +1,6 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
-import { Crosshair, Filter, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Crosshair, Filter, Globe2, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
@@ -206,6 +206,7 @@ export function App() {
     const R = surfBody.body?.radius ?? surfBody.r;
     return sb.regions.map((r) => { const ll = latLon(r.loc, R); return { n: r.n, lat: ll.lat, lon: ll.lon }; });
   }, [ix, surfBody]);
+  const siteBodies = useMemo(() => (ix?.sites ? [...ix.sites.bodies.keys()].map((id) => ix.byId.get(id)).filter((l): l is Loc => !!l && l.s === st.sys).map((l) => ({ id: l.id, n: l.n, n_sites: sitesOn(ix, l.id).length })) : []), [ix, st.sys]);
   const tileCache = useRef(new WeakMap<Loc, Tile[]>());
   const tilesFor = useCallback((l: Loc) => {
     const x = cur.current.ix;
@@ -353,7 +354,17 @@ export function App() {
                 <span className="text-sm font-semibold text-fg">{surfBody.n} surface</span>
                 <span className="text-xs text-muted">{sites.filter((s) => !s.orbit).length} sites · lat / long in the body's frame</span>
               </>
-            ) : <span className="text-sm font-semibold text-fg">{st.sys} system</span>}
+            ) : (
+              <>
+                <span className="text-sm font-semibold text-fg">{st.sys} system</span>
+                {/* bodies with surface sites (Nyx I): a way in that does not depend on knowing the double-click */}
+                {siteBodies.map((b) => (
+                  <Button key={b.id} size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(b.id)} title={`Open the surface of ${b.n}: settlements, guild halls, outposts`}>
+                    {b.n} surface <span className="font-mono font-normal tabular-nums opacity-80">{b.n_sites.toLocaleString("en-US")} sites</span>
+                  </Button>
+                ))}
+              </>
+            )}
             <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
               {legendHeat}
               <GuildHallButton sites={bodySites} on={st.gh} onChange={(gh) => set({ gh })} />
