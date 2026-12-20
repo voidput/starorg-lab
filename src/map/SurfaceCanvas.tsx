@@ -6,7 +6,8 @@ import { declutter, fmtDist, fmtLatLon, ortho, orthoInverse, type LabelBox } fro
 import { globeStart, prioOf, type Site } from "./scene.ts";
 import { catOf, MINOR_TILES, siteExtent, tileColor, tileLabel, type Tile } from "./sites.ts";
 import { LAYER_OF, LAYERS } from "./state.ts";
-import { cssColor } from "./colors.ts";
+import { cssColor, cssRgb } from "./colors.ts";
+import { GEO_COLORS, geoName, zoneAt, type ZoneGrid } from "./zones.ts";
 import { tipStyle } from "./HoverCard.tsx";
 import type { CanvasHandle } from "./SystemCanvas.tsx";
 
@@ -26,8 +27,13 @@ interface Props {
   regions?: { n: string; lat: number; lon: number }[];
   /** the tiles of a surface site (guild hall, pads, ...): drawn as footprints once zoomed in far enough */
   tilesOf?(l: Loc): Tile[];
+  /** ground map of the body: terrain relief and / or geology zones under the sites; `hot` = the geology ids to pick out */
+  ground?: { grid: ZoneGrid; relief: boolean; geo: boolean; hot?: Set<number> };
   className?: string;
 }
+
+/** CSS pixels a ground map cell covers on screen (drawn coarse, then smoothed up) */
+const GROUND_STEP = 3;
 
 /** zoom = globe radius as a share of the smaller view side: 0.42 is the whole globe, ZMAX about half a metre a pixel */
 const ZMIN = 0.2, ZMAX = 3000;
@@ -52,6 +58,57 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   const P = useRef(props);
   P.current = props;
   const textW = useRef(new Map<string, number>());
+  const groundCanvas = useRef<HTMLCanvasElement | null>(null);
+
+  /** the ground map on the visible half of the globe: one colour per GROUND_STEP cell, inverse orthographic per cell */
+  const drawGround = (ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, rad: number) => {
+    const gr = P.current.ground;
+    if (!gr || (!gr.relief && !gr.geo)) return;
+    const { grid, relief, geo, hot } = gr, { w: gw, h: gh } = grid.body;
+    const cw = Math.ceil(w / GROUND_STEP), ch = Math.ceil(h / GROUND_STEP);
+    const off = (groundCanvas.current ??= document.createElement("canvas"));
+    if (off.width !== cw || off.height !== ch) { off.width = cw; off.height = ch; }
+    const octx = off.getContext("2d");
+    if (!octx) return;
+    const img = octx.createImageData(cw, ch), px = img.data;
+    const lo = cssRgb("--color-void"), hi = cssRgb("--color-fg");
+    const cols = GEO_COLORS.map(cssRgb);
+    const k = Math.PI / 180, s0 = Math.sin(view.current.lat0 * k), c0 = Math.cos(view.current.lat0 * k), l0 = view.current.lon0 * k;
+    const twoPi = Math.PI * 2;
+    for (let j = 0; j < ch; j++) {
+      const y = -((j + 0.5) * GROUND_STEP - cy) / rad;
+      for (let i = 0; i < cw; i++) {
+        const x = ((i + 0.5) * GROUND_STEP - cx) / rad, r2 = x * x + y * y;
+        if (r2 > 1) continue;
+        const cz = Math.sqrt(1 - r2);
+        const lat = Math.asin(cz * s0 + y * c0);
+        let lon = l0 + Math.atan2(x, cz * c0 - y * s0);
+        lon -= Math.floor(lon / twoPi) * twoPi;
+        const col = Math.min(gw - 1, Math.floor((lon / twoPi) * gw)), row = Math.min(gh - 1, Math.max(0, Math.floor((0.5 - lat / Math.PI) * gh)));
+        const gi = row * gw + col, o = (j * cw + i) * 4;
+        let r = 0, g = 0, b = 0, a = 0;
+        if (relief) {
+          // height as brightness, plus light from the west so slopes read
+          const e = grid.elev[gi], slope = grid.elev[row * gw + (col + gw - 1) % gw] - grid.elev[row * gw + (col + 1) % gw];
+          const t = Math.min(1, Math.max(0, 0.06 + (e / 255) * 0.3 + slope * 0.012));
+          r = lo[0] + (hi[0] - lo[0]) * t; g = lo[1] + (hi[1] - lo[1]) * t; b = lo[2] + (hi[2] - lo[2]) * t; a = 255;
+        }
+        const z = grid.geo[gi] - 1;
+        if (geo && z >= 0) {
+          const c = cols[z % cols.length], m = hot ? (hot.has(z) ? 0.62 : 0.06) : 0.34;
+          if (a) { r += (c[0] - r) * m; g += (c[1] - g) * m; b += (c[2] - b) * m; }
+          else { r = c[0]; g = c[1]; b = c[2]; a = 255 * m; }
+        }
+        px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = a;
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, twoPi); ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(off, 0, 0, cw * GROUND_STEP, ch * GROUND_STEP);
+    ctx.restore();
+  };
 
   const invalidate = useCallback(() => {
     cancelAnimationFrame(frame.current);
@@ -84,6 +141,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = fg; ctx.globalAlpha = 0.35; ctx.stroke();
     ctx.restore();
+    drawGround(ctx, w, h, cx, cy, rad);
 
     // graticule every 30°, equator and prime meridian stronger
     const line = (pts: { x: number; y: number; front: boolean }[], alpha: number) => {
@@ -388,7 +446,9 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           const rad = R();
           const ll = orthoInverse((x - size.current.w / 2) / rad, -(y - size.current.h / 2) / rad, view.current.lat0, view.current.lon0);
           const name = id ? P.current.sites.find((s) => s.l.id === id)?.l.n : "";
-          setReadout(ll ? `${name ? `${name} · ` : ""}${fmtLatLon(ll.lat, ll.lon, view.current.zoom > 40 ? 3 : 1)}` : "");
+          const gr = P.current.ground, z = ll && gr ? zoneAt(gr.grid, ll.lat, ll.lon) : undefined;
+          const under = z ? `${z.geo >= 0 ? ` · ${geoName(gr!.grid.body.geo[z.geo].k)}` : ""}${z.alt !== undefined ? ` · ${z.alt >= 0 ? "+" : "−"}${fmtDist(Math.abs(Math.round(z.alt / 100) * 100))}` : ""}` : "";
+          setReadout(ll ? `${name ? `${name} · ` : ""}${fmtLatLon(ll.lat, ll.lon, view.current.zoom > 40 ? 3 : 1)}${under}` : "");
         }}
         onPointerUp={(e) => {
           const d = drag.current;

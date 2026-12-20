@@ -16,7 +16,7 @@ What the files do not give (and the page says so):
 - which ground / biome a harvestable spawns on, as a map: that is procedural (see build_map.py mining rows `g`).
 
 Usage:
-  uv run python scripts/build_map_sites.py --raw ~/git/sc-gamedata/extracted-data-ptu
+  uv run python scripts/build_map_sites.py --raw <raw>
   (or SC_RAW=<dir>; default <repo>/../sc-gamedata/extracted-data-ptu)
 """
 

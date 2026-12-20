@@ -19,3 +19,18 @@ export function cssColor(name: string): string {
   }
   return v;
 }
+
+const rgbCache = new Map<string, [number, number, number]>();
+/** a `--color-*` variable as 0..255 red, green, blue (for per-pixel drawing) */
+export function cssRgb(name: string): [number, number, number] {
+  let v = rgbCache.get(name);
+  if (!v) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 1;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    v = [128, 128, 128];
+    if (ctx) { ctx.fillStyle = cssColor(name); ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; v = [d[0], d[1], d[2]]; }
+    rgbCache.set(name, v);
+  }
+  return v;
+}

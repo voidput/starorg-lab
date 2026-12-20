@@ -5,6 +5,8 @@ import { SYSTEMS } from "./data.ts";
 import { fmtShare, MINE_KINDS, MINE_LABEL, oreOptions, rankOre } from "./mining.ts";
 import { layerCounts, searchOptions } from "./scene.ts";
 import { SiteCats } from "./SiteChips.tsx";
+import { GroundPanel } from "./GroundPanel.tsx";
+import type { ZonesMeta } from "./zones.ts";
 import { sitesOn } from "./sites.ts";
 import { LAYERS, ZONES, type LayerId, type MapState, type Tab, type ZoneId } from "./state.ts";
 import { fmtAuec, offersFor, placesWithType, snapDate, TERM_TYPES } from "./trade.ts";
@@ -27,11 +29,14 @@ interface Props {
   items: UexItems | null;
   itemsErr: string;
   zoneCounts: Record<ZoneId, number>;
+  /** ground maps (geology, terrain) of the bodies that have one */
+  ground?: ZonesMeta;
 }
 
 const Swatch = ({ v }: { v: string }) => <i aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: `var(${v})` }} />;
 
-export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts }: Props) {
+export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts, ground }: Props) {
+  const groundBody = st.surf ? ground?.bodies.get(st.surf) : undefined;
   const search = useMemo(() => searchOptions(ix, st.sys, st.hid), [ix, st.sys, st.hid]);
   const counts = useMemo(() => layerCounts(ix, st.sys, st.hid), [ix, st.sys, st.hid]);
   const surfSites = useMemo(() => (st.surf ? sitesOn(ix, st.surf) : []), [ix, st.surf]);
@@ -53,6 +58,8 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts }: Props
       <SegmentedControl<Tab> aria-label="Panel" fullWidth value={st.tab} onValueChange={(tab) => set({ tab })}
         options={[{ value: "places", label: "Places" }, { value: "mining", label: "Mining" }, { value: "trade", label: "Trade" }]} />
 
+      {groundBody && <GroundPanel body={ix.byId.get(st.surf)?.n ?? st.surf} zone={groundBody} providers={ix.minesAt.get(st.surf) ?? []} ores={ix.D.mining.ores}
+        zn={st.zn} onZn={(zn) => set({ zn })} ore={st.tab === "mining" ? st.ore : ""} />}
       {st.tab === "places" && (
         <>
           {surfSites.length > 0 && <SiteCats body={ix.byId.get(st.surf)?.n ?? st.surf} sites={surfSites} shown={st.sc} onShown={(sc) => set({ sc })} />}

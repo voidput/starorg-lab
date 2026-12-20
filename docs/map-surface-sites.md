@@ -41,7 +41,7 @@ name, category, cluster, flags (hub, guild hall count, largest pad, size, factio
 `[kind index, east m, north m, yaw]`.
 
 ```
-uv run python scripts/build_map_sites.py --raw ~/git/sc-gamedata/extracted-data-ptu
+uv run python scripts/build_map_sites.py --raw <raw>
 ```
 
 CI does not run it: the dumps CI bakes from carry no object containers. The file is a local bake, committed, and
@@ -59,15 +59,54 @@ the body, so search, hover cards, links and "from your position" work on them.
 - **Tile outlines.** A tile has an anchor and a nominal size in its name (`..._080m`). It is drawn as a square of
   that size centred on the anchor. The tile containers themselves are not in the extraction, so whether the anchor
   is the centre or a corner is not checked.
-- **Where each ground type lies.** Harvestables are tied to a ground or vegetation tag (`granite_01`,
-  `Stagnant Water`, `Deciduous Tree`); the planet's terrain decides where those are, and no map of it is in the
-  files. The region names carry a biome word (forest, swamp, desert, ...) from the sector template, shown as is.
+- **Where soil and plant cover lie.** Rocks tied to a geology set are mapped (see Ground zones below). Harvestables
+  tied to a soil (`semi_arid_01`, `arid_01`, `balanced_01`) or a vegetation tag (`Stagnant Water`, `Deciduous Tree`)
+  are not: the files hold no per-pixel soil id (it is picked from humidity at run time) and the vegetation chain
+  (humidity / temperature map through the climate tables and object presets) is not traced. The region names carry
+  a biome word (forest, swamp, desert, ...) from the sector template, shown as is.
 - **What the in-game map shows.** These sites are not star map objects; which of them get a marker in game is not
   known from the files.
-- **LIVE layout.** The only raw extraction of a 5.0 build at hand is PTU 5.0.205.26720. LIVE is 5.0.205.33738;
-  the layout may have moved between them.
+
+## Ground zones
+
+`public/map-zones.json` + `public/map-zones/Nyx1.png` (`scripts/build_map_zones.py`), drawn under the sites:
+
+- **Terrain relief** (on by default): the planet's height map, brighter = higher, lit from the west.
+- **Geology zones**: which of the body's geology sets lies where (Nyx I: limestone 01 / 02, granite 01 / 02). The
+  rail lists the share of each and the ores whose rocks spawn on it. With an ore picked in the Mining tab the
+  rock it spawns on is picked out and the rest fades.
+- The readout under the cursor adds the geology and the altitude.
+- URL: `zn=relief,geo` (left out at the default, `zn=none` for neither).
+
+Source: the planet's global textures in Data.p4k (`Data/Textures/planets/global/nyx/nyx1/`), which the parsed dumps
+do not carry, so this is a local bake like the sites:
+
+```
+starbreaker p4k extract --p4k <Data.p4k> --output <raw> --filter '**/planets/global/nyx/nyx1/*'
+starbreaker p4k extract --p4k <Data.p4k> --output <raw> --filter '**/Libs/Planets/geology_sets/*'
+starbreaker p4k extract --p4k <Data.p4k> --output <raw> --filter '**/ObjectContainers/PU/system/nyx/nyx1.socpak'
+# <raw>/_build.json: {"build": "...", "channel": "LIVE"}
+uv run python scripts/build_map_sites.py --raw <raw>
+uv run --with numpy --with pillow python scripts/build_map_zones.py --raw <raw>
+```
+
+How sure each part is:
+
+- Projection: measured. Equirectangular, row 0 = north pole, column 0 = longitude 0, columns run east, in the frame
+  the sites use. The height map under the 1,615 ground sites follows their altitude at r = 0.998 (next best of 32
+  orientations 0.57); a test repeats the check.
+- Altitude: a straight-line fit of the height map to the site altitudes, about 110 m rms.
+- Geology id = channel 0 of `<body>_geo_soil_type.dds` >> 6, an index into the planet's `uniqueGeologySetGUIDs`.
+  Read off the value counts (four values hold 99.6 % of the pixels, the planet has four sets); no file states it.
+  Not checked in game.
+- `<body>_splat.dds` (16 ids) is the landform tile (flatland, hills, mountain, marsh ...), not a harvest zone; not used.
+- Only Nyx I and Nyx II have a `_geo_soil_type` texture today, and only Nyx I has resource rows.
+
+A mining row lists what the rock holds, so an ore is shown on the geology of every rock that carries it (titanium
+sits in the aslarite rock on limestone 02 as well as in its own rock on semi-arid soil).
 
 ## Tests
 
 `tests/map_sites.test.ts`: the merge (ids, positions on the ground, 25 guild halls at hubs, tiles resolve),
 scene filters, search, hover card, URL state, harvest fields.
+`tests/map_zones.test.ts`: pixel maths, file checks, image vs listed shares, the projection check, ore-to-geology.

@@ -17,6 +17,7 @@ import { GuildHallButton } from "./SiteChips.tsx";
 import { isSiteId, SITE_SYSTEMS, siteBody, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
+import { loadGrid, oreGeology, parseZones, type ZoneGrid, type ZonesMeta } from "./zones.ts";
 import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
@@ -105,6 +106,30 @@ export function App() {
       .catch((e: Error) => { if (e.name !== "AbortError") setSitesRaw({ raw: null, err: String(e.message || e) }); });
     return () => ctl.abort();
   }, [needSites, sitesRaw]);
+  // ground maps (geology, terrain height): the list with the sites, a body's image when its surface opens
+  const [groundMeta, setGroundMeta] = useState<ZonesMeta | null>(null);
+  useEffect(() => {
+    if (!needSites || groundMeta) return;
+    const ctl = new AbortController();
+    fetch(`${import.meta.env.BASE_URL}map-zones.json`, { signal: ctl.signal })
+      .then((r) => { if (!r.ok) throw new Error(`map-zones.json: HTTP ${r.status}`); return r.json(); })
+      .then((raw: unknown) => { const z = parseZones(raw); if (z) setGroundMeta(z); })
+      .catch((e: Error) => { if (e.name !== "AbortError") console.warn(e); });
+    return () => ctl.abort();
+  }, [needSites, groundMeta]);
+  const [zoneGrids, setZoneGrids] = useState<Record<string, ZoneGrid>>({});
+  const groundImg = (st.surf && groundMeta?.bodies.get(st.surf)?.img) || "";
+  const haveGrid = !!zoneGrids[st.surf];
+  useEffect(() => {
+    const body = groundImg ? groundMeta?.bodies.get(st.surf) : undefined;
+    if (!body || haveGrid) return;
+    const ctl = new AbortController(), id = st.surf;
+    loadGrid(import.meta.env.BASE_URL, body, ctl.signal)
+      .then((g) => setZoneGrids((m) => ({ ...m, [id]: g })))
+      .catch((e: Error) => { if (e.name !== "AbortError") console.warn(e); });
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groundImg, haveGrid, st.surf]);
   // a selected site the file does not hold (old link, failed load): drop the selection
   const sitesSettled = !!sitesRaw;
   const selGone = !!ix && sitesSettled && isSiteId(st.sel) && !ix.byId.has(st.sel);
@@ -206,6 +231,12 @@ export function App() {
     const R = surfBody.body?.radius ?? surfBody.r;
     return sb.regions.map((r) => { const ll = latLon(r.loc, R); return { n: r.n, lat: ll.lat, lon: ll.lon }; });
   }, [ix, surfBody]);
+  const grid = surfBody ? zoneGrids[surfBody.id] : undefined;
+  const ground = useMemo(() => {
+    if (!grid || !ix || !surfBody) return undefined;
+    const hot = ore ? oreGeology(grid.body, ix.minesAt.get(surfBody.id) ?? []).get(ore) : undefined;
+    return { grid, relief: st.zn.includes("relief"), geo: st.zn.includes("geo") || !!hot, hot };
+  }, [grid, ix, surfBody, ore, st.zn]);
   const siteBodies = useMemo(() => (ix?.sites ? [...ix.sites.bodies.keys()].map((id) => ix.byId.get(id)).filter((l): l is Loc => !!l && l.s === st.sys).map((l) => ({ id: l.id, n: l.n, n_sites: sitesOn(ix, l.id).length })) : []), [ix, st.sys]);
   const tileCache = useRef(new WeakMap<Loc, Tile[]>());
   const tilesFor = useCallback((l: Loc) => {
@@ -307,7 +338,7 @@ export function App() {
     );
   }
 
-  const rail = <Controls ix={ix} st={st} set={set} go={go} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} />;
+  const rail = <Controls ix={ix} st={st} set={set} go={go} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} ground={groundMeta ?? undefined} />;
   const fromYou = fix && located && ix ? (
     <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
@@ -378,7 +409,7 @@ export function App() {
           </div>
           {surfBody ? (
             <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="min-h-0 flex-1"
-              regions={regions} tilesOf={bodySites.length ? tilesFor : undefined}
+              regions={regions} tilesOf={bodySites.length ? tilesFor : undefined} ground={ground}
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
           ) : (
             <SystemCanvas ref={canvas} ix={ix} sys={st.sys} scene={scene} zones={zones} tilt={st.tilt} om={layers.has("om")} sel={st.sel} heat={heat} heatColor={heatColor}
