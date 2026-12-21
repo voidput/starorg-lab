@@ -4,7 +4,8 @@
 // the Blueprints page's award tags, odds and pool size, each blueprint linking there), record names.
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { blueprintsHref, oddsText, poolAwards, type MissionIndex } from "../contracts/data.ts";
+import { blueprintsHref, gapsOf, MISSION_CHANGES, oddsText, poolAwards, removedOf, versionsOf, type MissionIndex } from "../contracts/data.ts";
+import { VersionHistory } from "../contracts/Versions.tsx";
 import { Button, Highlight, SectionHeading, Tag } from "../ui/index.ts";
 import { AwardBadge } from "./AwardBadge.tsx";
 import {
@@ -360,6 +361,10 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
             <p className="m-0 text-xs text-muted">The files state no reward.</p>
           )}
         </div>
+      </Section>
+
+      <Section title="Game version">
+        <VersionHistory v={versionsOf(d)} r={r} names={MISSION_CHANGES} gaps={gapsOf(removedOf(d, versionsOf(d)), r.id)} />
       </Section>
 
       <Section title="Records">

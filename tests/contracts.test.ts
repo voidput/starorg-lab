@@ -2,14 +2,18 @@
 // the shared helpers in src/contracts/data.ts: indices resolve, no raw loc keys, joins hold both ways, a recipe matches
 // the source file, filters narrow as a hand count says.
 // Run: node --no-warnings tests/contracts.test.ts   (source check: SC_GAMEDATA or ../sc-gamedata, skipped when absent)
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import {
   award, awardRank, blueprintsHref, BLUEPRINT_FILTER, craftTime, filterBlueprints, filterMissions, indexBlueprints,
   indexMissions, isBlueprintsData, isMissionsData, MISSION_FILTER, missionsHref, missionTitle, needsStanding, oddsText,
   pageOf, poolAwards, recipeText, givesRep, statesPay, sortBy, systemMask, systemsOf, words, matches,
   craftStats, craftTotals, curveAt, curveTiers, curveValueText,
-  type BlueprintsData, type MissionsData, type QualityCurve,
+  addedText, BLUEPRINT_CHANGES, changedText, changesOf, compareRange, firstSeen, fixVersionState, gapsOf, hasSnap, isNewIn, MISSION_CHANGES, prevSnap, removedOf, rowVersion,
+  snapsOf, uncheckedIn, versionDiff, versionMatches, versionsOf,
+  type BlueprintsData, type MissionsData, type QualityCurve, type RemovedEntry, type Versioned, type Versions,
 } from "../src/contracts/data.ts";
 
 let fails = 0;
@@ -58,6 +62,105 @@ ok(pageOf([1, 2, 3], 2).rows.length === 2 && pageOf([1, 2, 3], 2).more === 1 && 
   const t = craftTotals(st, (row) => [0, 1000, 950][row]);
   ok(t.length === 3 && Math.abs(t[0].value! - 0.96) < 1e-9 && t[0].slots === 2 && t[1].value === 4 && t[1].kind === 1 && Math.abs(t[2].value! - 1.18) < 1e-9, "craftTotals: factors multiply, additive values sum, per-row quality");
   ok(craftTotals(st, () => 100)[2].value === null, "craftTotals: a quality outside the ranges is not stated");
+}
+
+// ---- game versions on hand-made data
+{
+  const V: Versions = { builds: ["4.10.196.1", "4.10.201.2", "5.0.203.3", "5.0.205.4"], first: { c: 1, l: 0, b: 0, bp: 0 }, last: 3 };
+  const rows: Versioned[] = [
+    { id: "old", s: "b" },                                   // since 4.10.196 or earlier
+    { id: "c-old", s: "c" },                                 // since 4.10.201 or earlier (contracts start there)
+    { id: "c-new", s: "c", fs: 2, vc: [[3, "WP"]] },         // added 5.0.203, changed 5.0.205
+    { id: "b-new", s: "b", fs: 3 },                          // added in the file's build
+    { id: "b-ch", s: "b", vc: [[1, "T"], [3, "L"]] },        // changed twice
+  ];
+  const removed: RemovedEntry[] = [["r1", "Gone One", 0, 1, 2], ["r2", "Brief", 2, 2, 3], ["r3", "Later", 3, 3, 3]];
+  ok(versionsOf({ versions: V }) === V && versionsOf({}) === null && versionsOf({ versions: { builds: [], first: {}, last: 0 } }) === null
+    && versionsOf({ versions: { ...V, last: 9 } }) === null, "versionsOf: usable table or null");
+  ok(JSON.stringify(firstSeen(V, rows[0])) === `{"build":0,"orEarlier":true,"prev":-1}` && JSON.stringify(firstSeen(V, rows[1])) === `{"build":1,"orEarlier":true,"prev":-1}`
+    && JSON.stringify(firstSeen(V, rows[2])) === `{"build":2,"orEarlier":false,"prev":1}` && firstSeen(null, rows[0]) === null, "firstSeen: fs or the source's first build");
+  ok(addedText(V, rows[2]) === "Added in 5.0.203.3" && addedText(V, rows[1]) === "In the files since 4.10.201.2 or earlier" && addedText(null, rows[2]) === null, "addedText");
+  ok(changedText(V, rows[2], MISSION_CHANGES) === "Changed in 5.0.205.4 (reward, reputation reward)" && changedText(V, rows[0], MISSION_CHANGES) === null
+    && changesOf(V, { id: "x", vc: [[0, "MT"], [9, "T"]] }, BLUEPRINT_CHANGES).map((c) => `${c.label}:${c.what}`).join() === "4.10.196.1:materials,craft time", "changedText / changesOf (bad index dropped)");
+  ok(rows.map((r) => rowVersion(V, r)).join() === ",,changed,new,changed" && isNewIn(V, rows[3]) && !isNewIn(V, rows[0]), "rowVersion: new wins, or-earlier never new");
+  const pass = (f: Parameters<typeof versionMatches>[2]) => rows.filter((r) => versionMatches(V, r, f)).map((r) => r.id).join();
+  ok(pass({ ver: "new", vb: "" }) === "b-new", "filter new = added in the file's build");
+  ok(pass({ ver: "added", vb: "5.0.203.3" }) === "c-new" && pass({ ver: "added", vb: "4.10.201.2" }) === "", "filter added in (or-earlier rows never count as added)");
+  ok(pass({ ver: "since", vb: "4.10.196.1" }) === "c-new,b-new" && pass({ ver: "since", vb: "5.0.203.3" }) === "b-new", "filter added since = after that build");
+  ok(pass({ ver: "changed", vb: "5.0.205.4" }) === "c-new,b-ch" && pass({ ver: "changed", vb: "4.10.201.2" }) === "b-ch", "filter changed in");
+  ok(pass({ ver: "added", vb: "9.9.9.9" }) === "" && rows.every((r) => !versionMatches(null, r, { ver: "new", vb: "" })) && rows.every((r) => versionMatches(null, r, { ver: "", vb: "" })),
+    "filter: a build the table lacks or no table = nothing passes; off = all pass");
+  const df = versionDiff(V, rows, removed, 0, 3);
+  ok(df.added.join() === "3" && JSON.stringify(df.left) === `{"c":2}` && df.changed.map((c) => `${c.row}:${c.codes}`).join() === "4:TL"
+    && df.removed.map((x) => x[0]).join() === "r1" && df.addedGone.map((x) => x[0]).join() === "", `versionDiff 4.10.196 -> 5.0.205: contracts (no snapshot at 4.10.196) left out ${JSON.stringify(df)}`);
+  const d2 = versionDiff(V, rows, removed, 2, 1);
+  ok(d2.added.join() === "2" && JSON.stringify(d2.left) === "{}" && d2.changed.length === 0 && d2.removed.map((x) => x[0]).join() === "r1", `versionDiff swaps a reversed range; 4.10.201 -> 5.0.203 ${JSON.stringify(d2)}`);
+  const d3 = versionDiff(V, rows, removed, 2, 3);
+  ok(d3.added.join() === "3" && d3.changed.map((c) => `${c.row}:${c.codes}`).join() === "2:WP,4:L" && d3.removed.map((x) => x[0]).join() === "r2", "versionDiff 5.0.203 -> 5.0.205 (c-new changed after it was added)");
+  ok(versionDiff(V, rows, removed, 1, 2).addedGone.map((x) => x[0]).join() === "r2" && versionDiff(V, rows, removed, 0, 3, (i) => i !== 2).added.join() === "3", "versionDiff: added and gone again later; keep() limits rows");
+  ok(versionDiff(null, rows, removed, 0, 3).added.length === 0 && versionDiff(V, rows, removed, 2, 2).changed.length === 0, "versionDiff: no table or one build = empty");
+  ok(removedOf({ removed: [...removed, ["bad", "x", 0, 0, 9], "junk"] }, V).length === 3 && removedOf({}, V).length === 0, "removedOf drops entries that do not resolve");
+  ok(JSON.stringify(compareRange(V, "", "")) === `{"from":2,"to":3}` && JSON.stringify(compareRange(V, "4.10.196.1", "")) === `{"from":0,"to":3}`
+    && JSON.stringify(compareRange(V, "", "4.10.196.1")) === `{"from":1,"to":0}` && compareRange(null, "", "") === null, "compareRange defaults");
+  ok(JSON.stringify(fixVersionState({ ver: "added", vb: "1.2.3.4", vfrom: "4.10.196.1", vto: "9.9.9.9" }, V)) === `{"vb":"","vto":"","ver":""}`
+    && JSON.stringify(fixVersionState({ ver: "changed", vb: "5.0.205.4", vfrom: "", vto: "" }, V)) === "{}"
+    && JSON.stringify(fixVersionState({ ver: "new", vb: "", vfrom: "", vto: "" }, null)) === `{"ver":""}`, "fixVersionState drops builds the table lacks");
+}
+
+// ---- game versions: a kind of record missing from some builds (contracts are in 4 of the 9 snapshots), gaps, carried
+{
+  // builds: 0 4.10.201 (c, b) · 1 5.0.202 (b only) · 2 5.0.203.25460 (b only) · 3 5.0.203.55743 (c, b) · 4 5.0.205 (c, b)
+  const V: Versions = { builds: ["4.10.201.1", "5.0.202.2", "5.0.203.3", "5.0.203.4", "5.0.205.5"], first: { c: 0, l: 0, b: 0 }, last: 4,
+    has: { c: [0, 3, 4], l: [0, 3, 4], b: [0, 1, 2, 3, 4] } };
+  const rows: Versioned[] = [
+    { id: "c-old", s: "c" },
+    { id: "c-new", s: "c", fs: 3 },                       // first seen in 5.0.203.4, previous contracts snapshot 4.10.201.1
+    { id: "c-ch", s: "c", vc: [[3, "N"]] },
+    { id: "b-new", s: "b", fs: 2 },                       // a broker entry added in 5.0.203.3 (its snapshots are in every build)
+    { id: "b-gap", s: "b" },                              // missing from 5.0.202.2, back in 5.0.203.3
+  ];
+  const removed: RemovedEntry[] = [["c-gone", "Gone", 0, 0, 3, "c"], ["b-gap", "Gap", 0, 0, 1, "b", 2]];
+  ok(addedText(V, rows[1]) === "First seen in 5.0.203.4 (previous contracts snapshot: 4.10.201.1)" && addedText(V, rows[3]) === "Added in 5.0.203.3",
+    "addedText: a contract first seen after a build with no contracts snapshot names the previous one");
+  const pass = (f: Parameters<typeof versionMatches>[2]) => rows.filter((r) => versionMatches(V, r, f)).map((r) => r.id).join();
+  ok(pass({ ver: "since", vb: "5.0.203.3" }) === "", "added since a build with no contracts snapshot: a contract whose previous contracts snapshot is older does not count");
+  ok(pass({ ver: "since", vb: "4.10.201.1" }) === "c-new,b-new" && pass({ ver: "added", vb: "5.0.202.2" }) === "", "added since a contracts snapshot: counts");
+  // Compare 5.0.203.3 -> 5.0.203.4: no contracts snapshot at From: contracts left out (not "317 added")
+  const d1 = versionDiff(V, rows, removed, 2, 3);
+  ok(d1.added.length === 0 && d1.changed.length === 0 && d1.removed.length === 0 && JSON.stringify(d1.left) === `{"c":3}`, `Compare from a broker-only build: contracts left out ${JSON.stringify(d1)}`);
+  // Compare 4.10.201 -> 5.0.202: no contracts snapshot at To: left out (not "nothing happened"); the broker gap shows as removed
+  const d2 = versionDiff(V, rows, removed, 0, 1);
+  ok(JSON.stringify(d2.left) === `{"c":3}` && d2.removed.map((x) => x[0]).join() === "b-gap", `Compare to a broker-only build: contracts left out, a gap is a removal ${JSON.stringify(d2)}`);
+  const d3 = versionDiff(V, rows, removed, 1, 2);
+  ok(d3.back.map((b) => rows[b.row].id).join() === "b-gap" && d3.added.map((i) => rows[i].id).join() === "b-new", `Compare across a gap's end: back in ${JSON.stringify(d3)}`);
+  const d4 = versionDiff(V, rows, removed, 0, 3);
+  ok(d4.added.map((i) => rows[i].id).join() === "c-new,b-new" && d4.changed.map((c) => rows[c.row].id).join() === "c-ch" && d4.removed.map((x) => x[0]).join() === "c-gone"
+    && d4.back.length === 0 && JSON.stringify(d4.left) === "{}", `Compare between two contracts snapshots: all kinds ${JSON.stringify(d4)}`);
+  ok(versionDiff(V, rows, removed, 0, 3, () => true, (x) => x[1] !== "Gone").removed.length === 0, "keepGone limits removed records (the search text)");
+  ok(gapsOf(removedOf({ removed }, V), "b-gap").length === 1 && gapsOf(removed, "c-gone").length === 0, "gapsOf: a row's gaps only");
+  ok(hasSnap(V, "c", 3) && !hasSnap(V, "c", 2) && prevSnap(V, "c", 3) === 0 && snapsOf({ ...V, has: undefined }, "c").join() === "0,1,2,3,4", "snapsOf / hasSnap / prevSnap (no has: every build from first)");
+  ok(uncheckedIn({ ...V, unchecked: [4] }, 3, 4).join() === "4" && uncheckedIn({ ...V, unchecked: [4] }, 0, 3).length === 0 && uncheckedIn(V, 0, 4).length === 0, "uncheckedIn: carried builds in a range");
+}
+
+// ---- version history against the snapshots (the bake reads them; recomputed here from the gz files)
+const SNAPS = join(GAMEDATA, "snapshots");
+const vkey = (b: string) => b.split(".").map(Number);
+const vcmp = (a: string, b: string) => { const x = vkey(a), y = vkey(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] ?? 0) - (y[i] ?? 0); if (d) return d; } return 0; };
+const snapCache = new Map<string, any>();
+function snap(build: string, name: string): any[] | null {
+  const k = `${build}/${name}`;
+  if (!snapCache.has(k)) {
+    const f = join(SNAPS, build, `game-${name}.json.gz`);
+    snapCache.set(k, existsSync(f) ? JSON.parse(gunzipSync(readFileSync(f)).toString("utf8"))[name] : null);
+  }
+  return snapCache.get(k);
+}
+
+// ---- the carry-over rule and the snapshot fixture (Python): tests/build_contracts_history_test.py
+{
+  const r = spawnSync("uv", ["run", "python", "tests/build_contracts_history_test.py"], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" });
+  if (r.error) console.log("skip history fixture: uv not found (run: uv run python tests/build_contracts_history_test.py)");
+  else ok(r.status === 0 && /all ok/.test(r.stdout), `version_history fixture: carry-over rule on a fake previous file, PTU-style bake reads no later build (${(r.stdout || r.stderr).trim().split("\n").pop()})`);
 }
 
 // ---- baked files
@@ -278,6 +381,100 @@ for (const mc of mIdx) {
   const blink = new URL(blueprintsHref({ bp: akura!.id, channel: mc.id }), "http://x/").searchParams.get("bp")!;
   ok(mx.byId.has(link) && bx.byId.has(blink), `${tag}: cross-link ids resolve on the other page`);
   ok(sortBy(def.map((i) => rows[i]), (r) => r.rw, "desc")[0].rw === Math.max(...rel.map((r) => r.rw ?? 0)), `${tag}: sort by payout desc`);
+
+  // ---- game versions in the baked files
+  const MV = versionsOf(M), BV = versionsOf(B);
+  ok(!!MV && !!BV, `${tag}: both files carry a build table`);
+  if (MV && BV) {
+    for (const [nm, V, d] of [["missions", MV, M], ["blueprints", BV, B]] as const) {
+      const sorted = V.builds.every((b, i) => i === 0 || vcmp(V.builds[i - 1], b) < 0);
+      ok(sorted && V.builds[V.last] === d.build && V.last === V.builds.length - 1, `${tag} ${nm}: builds in numeric order, the last is the file's build ${d.build} (no later build: ${V.builds.join(" ")})`);
+      const rs: Versioned[] = d.rows;
+      ok(rs.every((r) => (r.fs === undefined || (Number.isInteger(r.fs) && r.fs >= 0 && r.fs <= V.last)) && (r.vc ?? []).every(([b, c]) => b > 0 && b <= V.last && /^[A-Z]+$/.test(c) && (r.fs === undefined || b > r.fs)))
+        && rs.every((r) => firstSeen(V, r) !== null), `${tag} ${nm}: fs / vc resolve, a change comes after the first build`);
+      const rem = removedOf(d, V);
+      ok(rem.length === (d.removed ?? []).length && rem.every((x) => x[3] < x[4] && x[2] <= x[3] && (x[6] === undefined || x[6] > x[4]))
+        && rem.every((x) => (x[6] === undefined) === !rs.some((r) => r.id === x[0])), `${tag} ${nm}: ${rem.length} removed entries resolve; gone ones are not rows, gaps are`);
+      ok(!!V.has && Object.keys(V.first).every((k) => snapsOf(V, k).length > 0 && snapsOf(V, k).includes(V.last))
+        && rs.every((r) => r.fs === undefined || hasSnap(V, r.s ?? "bp", r.fs) || r.s === "l") && rs.every((r) => (r.vc ?? []).every(([b]) => r.s === "l" || hasSnap(V, r.s ?? "bp", b))),
+        `${tag} ${nm}: every first-seen / change build is a snapshot of the row's kind (${Object.entries(V.has ?? {}).map(([k, h]) => `${k}: ${h.length}`).join(", ")})`);
+      const names = nm === "missions" ? MISSION_CHANGES : BLUEPRINT_CHANGES;
+      ok(rs.every((r) => (r.vc ?? []).every(([, c]) => [...c].every((x) => x in names))), `${tag} ${nm}: every change code has a name`);
+      if (V.live && V.ptu) ok(true, `${tag} ${nm}: LIVE ${V.live}, PTU ${V.ptu}`);
+    }
+    if (mc.id === "ptu" && MV.ptu) ok(M.build === MV.ptu && MV.builds.every((b) => vcmp(b, M.build) <= 0), `${tag}: the PTU bake uses no build after ${M.build}`);
+    // filters narrow as a hand count says
+    const mvf = (ver: "new" | "added" | "since" | "changed", vb = "") => rows.filter((r) => versionMatches(MV, r, { ver, vb })).length;
+    const handNew = rows.filter((r) => r.fs === MV.last && MV.first[r.s] !== MV.last).length;
+    ok(mvf("new") === handNew, `${tag}: missions new in ${M.build} = ${handNew}`);
+    const b203 = MV.builds.find((b) => b.startsWith("5.0.203.55743"));
+    if (b203) {
+      const i = MV.builds.indexOf(b203);
+      ok(mvf("added", b203) === rows.filter((r) => r.fs === i).length && mvf("added", b203) > 300, `${tag}: missions added in ${b203}: ${mvf("added", b203)}`);
+      ok(mvf("changed", b203) === rows.filter((r) => (r.vc ?? []).some((x) => x[0] === i)).length && mvf("changed", b203) > 0, `${tag}: missions changed in ${b203}: ${mvf("changed", b203)}`);
+      ok(mvf("since", MV.builds[0]) === rows.filter((r) => r.fs !== undefined && r.fs > 0 && r.fs !== MV.first[r.s]).length, `${tag}: missions added since ${MV.builds[0]}: ${mvf("since", MV.builds[0])}`);
+    }
+    const bvf = (ver: "new" | "added" | "since" | "changed", vb = "") => br.filter((r) => versionMatches(BV, r, { ver, vb })).length;
+    ok(bvf("since", BV.builds[0]) === br.filter((r) => r.fs !== undefined).length && bvf("since", BV.builds[0]) > 50, `${tag}: blueprints added since ${BV.builds[0]}: ${bvf("since", BV.builds[0])}`);
+    const dd = versionDiff(BV, br, removedOf(B, BV), 0, BV.last);
+    ok(dd.added.length === bvf("since", BV.builds[0]) && JSON.stringify(dd.left) === "{}", `${tag}: blueprint diff first -> last: ${dd.added.length} added, ${dd.changed.length} changed, ${dd.removed.length} removed`);
+    // contracts: a range with no contracts snapshot at one end says nothing about contracts (the 4.10 -> 5.0 jump is
+    // not pinned on 5.0.203.55743, and the broker-only builds do not read as "nothing happened")
+    const cs = snapsOf(MV, "c");
+    const gapB = MV.builds.findIndex((_, i) => i > cs[0] && !cs.includes(i));
+    if (gapB > 0) {
+      const after = cs.find((i) => i > gapB)!;
+      const dg = versionDiff(MV, rows, removedOf(M, MV), gapB, after);
+      ok(dg.added.every((i) => rows[i].s === "b") && (dg.left.c ?? 0) > 0, `${tag}: Compare ${MV.builds[gapB]} (no contracts snapshot) -> ${MV.builds[after]}: ${dg.left.c} contracts left out, ${dg.added.length} added`);
+      ok(mvf("since", MV.builds[gapB]) === rows.filter((r) => r.s === "b" && r.fs !== undefined && r.fs > gapB).length, `${tag}: no contract counts as added since ${MV.builds[gapB]} (contracts snapshot gap)`);
+      const fsC = rows.find((r) => r.s === "c" && r.fs === after);
+      if (fsC) ok(addedText(MV, fsC) === `First seen in ${MV.builds[after]} (previous contracts snapshot: ${MV.builds[cs[cs.indexOf(after) - 1]]})`, `${tag}: ${addedText(MV, fsC)}`);
+    }
+
+    // recompute from the snapshots: first build of every id (and the removed list), builds <= this file's build
+    if (existsSync(SNAPS)) {
+      const builds = readdirSync(SNAPS).filter((b) => /^\d/.test(b) && vcmp(b, M.build) <= 0).sort(vcmp);
+      for (const [name, V, d] of [["blueprints", BV, B], ["contracts", MV, M], ["missions", MV, M]] as const) {
+        const first = new Map<string, string>(), last = new Map<string, string>(), held: string[] = [], gaps: string[] = [];
+        let latest = new Set<string>();
+        for (const b of builds) {
+          const recs = snap(b, name);
+          if (!recs) continue;
+          held.push(b);
+          latest = new Set(recs.map((x: any) => String(x.id).toLowerCase()));
+          for (const id of latest) {
+            if (last.has(id) && held[held.length - 2] !== last.get(id)) gaps.push(`${id}@${held[held.indexOf(last.get(id)!) + 1]}-${b}`);
+            if (!first.has(id)) first.set(id, b);
+            last.set(id, b);
+          }
+        }
+        if (!held.length) continue;
+        const want = (r: Versioned) => first.get(r.id);
+        const rs = (d.rows as Versioned[]).filter((r) => name === "blueprints" || (name === "contracts" ? r.s === "c" : r.s === "b"));
+        const bad = rs.filter((r) => { const f = firstSeen(V, r); return !f || V.builds[f.build] !== want(r) || f.orEarlier !== (want(r) === held[0]); });
+        ok(bad.length === 0 && rs.length > 0, `${tag} ${name}: first build of ${rs.length} rows = the snapshots (${bad.length} differ${bad.length ? `, e.g. ${bad[0].id}` : ""}), "or earlier" where they start (${held[0]})`);
+        const gone = [...last.keys()].filter((id) => !latest.has(id)).sort().join();
+        const rem = removedOf(d, V);
+        ok(rem.filter((x) => x[6] === undefined).map((x) => x[0]).filter((id) => last.has(id)).sort().join() === gone, `${tag} ${name}: removed = ids gone since an earlier snapshot (${gone.split(",").filter(Boolean).length})`);
+        const src = name === "blueprints" ? "bp" : name === "contracts" ? "c" : "b";
+        const mine = rem.filter((x) => x[6] !== undefined && x[5] === src).map((x) => `${x[0]}@${V.builds[x[4]]}-${V.builds[x[6]!]}`).sort().join();
+        ok(mine === gaps.sort().join(), `${tag} ${name}: gaps (missing from a middle snapshot, then back) = the snapshots (${gaps.length}${gaps.length ? `: ${gaps.join(" ")}` : ""})`);
+      }
+      // craft-time changes (code T) recomputed for every blueprint
+      const ct = new Map<string, number>(), changes = new Map<string, string[]>();
+      for (const b of builds) {
+        const recs = snap(b, "blueprints");
+        if (!recs) continue;
+        for (const x of recs) {
+          const id = String(x.id).toLowerCase(), t = x.tiers?.[0]?.craftTimeSeconds;
+          if (ct.has(id) && t != null && ct.get(id) !== t) changes.set(id, [...(changes.get(id) ?? []), b]);
+          if (t != null) ct.set(id, t);
+        }
+      }
+      const mine = new Map(br.filter((r) => (r.vc ?? []).some((x) => x[1].includes("T"))).map((r) => [r.id, r.vc!.filter((x) => x[1].includes("T")).map((x) => BV.builds[x[0]])]));
+      ok(JSON.stringify([...changes].sort()) === JSON.stringify([...mine].sort()), `${tag}: craft-time changes = the snapshots (${changes.size} blueprints)`);
+    } else console.log(`skip ${tag}: no ${SNAPS} for the history recompute`);
+  }
 }
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }

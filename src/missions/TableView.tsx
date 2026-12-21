@@ -5,6 +5,7 @@ import { ChevronRight, Package } from "lucide-react";
 import { SYSTEMS, type SystemName } from "../contracts/data.ts";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { GroupedTable, Highlight, Tag, type Column, type ListGroup, type ListHandle, type ListItem } from "../ui/index.ts";
+import { VersionTag } from "../contracts/Versions.tsx";
 import { cn } from "../ui/tokens.ts";
 import { AwardDot, awardHint } from "./AwardBadge.tsx";
 import { VariantNumbers } from "./Details.tsx";
@@ -105,6 +106,7 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
             {via && (() => { const x = via(v); return x ? <span className="min-w-0 shrink truncate font-sans text-[11px] text-muted max-sm:hidden">via <Highlight text={x} q={q} /></span> : null; })()}
             {v.unreleased && <Tag tone="warning">dev</Tag>}
             {v.s === "b" && <Tag tone="warning" dashed>broker</Tag>}
+            <VersionTag ver={v.ver} />
           </span>
         );
       },

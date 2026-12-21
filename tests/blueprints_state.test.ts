@@ -6,7 +6,7 @@
 // Run: node --no-warnings tests/blueprints_state.test.ts
 import { readFileSync } from "node:fs";
 import {
-  awardRank, indexBlueprints, isBlueprintsData, isMissionsData, recipeText, systemsOf, words, type BlueprintsData, type MissionsData,
+  awardRank, indexBlueprints, isBlueprintsData, isMissionsData, recipeText, systemsOf, versionsOf, words, type BlueprintsData, type MissionsData,
 } from "../src/contracts/data.ts";
 import { contractExtras } from "../src/contracts/extras.ts";
 import {
@@ -32,6 +32,7 @@ const full: BlueprintsState = {
   channel: "ptu", q: "akura shield", kind: ["ship-component", "armor"], where: ["sure", "none"], type: "Shield", size: [1, 3], mfr: "BEHR", mat: "Iron",
   giver: "Headhunters", sys: ["Stanton", "Pyro"], own: "missing", m: "63550989-f035-4dc6-a8f6-c6f5c8482c33",
   bp: "6f72bc54-ddc6-4a08-b68e-0b8506cd43a8", pc: "15b17f37-0000-0000-0000-000000000000", sort: "time", dir: -1, group: "", view: "plan", list: "missions",
+  ver: "since", vb: "4.10.201.48085", vfrom: "4.10.196.36804", vto: "5.0.205.26720",
 };
 const fq = toQuery(full);
 const back = parseState(`?${fq}`);
@@ -93,7 +94,7 @@ ok(cl.q === full.q && cl.own === full.own && cl.channel === "ptu" && cl.bp === f
 ok(!isFiltered({ ...DEFAULT, q: "x", own: "owned" }), "mode and search are not filters Clear filters clears");
 const cm = clearMore(full);
 ok(cm.type === "" && cm.size.length === 0 && cm.sys.length === 0 && cm.kind.length === 2 && cm.where.length === 2, "clearMore clears only the More filters");
-ok(moreCount(full) === 6 && moreCount(toFilter(DEFAULT)) === 0, "moreCount");
+ok(moreCount(full) === 7 && moreCount(toFilter(DEFAULT)) === 0, "moreCount (six fields + the Game version field)");
 
 // ---- owned ----
 const A = "6f72bc54-ddc6-4a08-b68e-0b8506cd43a8", B = "63550989-f035-4dc6-a8f6-c6f5c8482c33";
@@ -138,6 +139,18 @@ ok(awardLabel({ cls: "chance", chance: 0.25, share: 1 / 9, size: 9 }) === "Chanc
   "awardLabel: a chance badge gives the odds per run for this blueprint (pool chance x share), not the pool's chance");
 ok(perRunText({ cls: "chance", chance: 0.25, share: 1 / 6, size: 6 }) === "4.2 %" && perRunText({ cls: "other", chance: 1, share: 1, size: 1 }) === null, "perRunText");
 
+// ---- game versions in the state
+ok(parseState("?view=compare&vfrom=4.10.196.36804").view === "compare" && parseState("?view=compare&vfrom=4.10.196.36804").vfrom === "4.10.196.36804", "compare view and its From build parse");
+{
+  const bad = parseState("?ver=bogus&vb=x.y&vfrom=5.0;1&vto=..");
+  ok(bad.ver === "" && bad.vb === "" && bad.vfrom === "" && bad.vto === "", "bad version params dropped");
+  ok(toQuery({ ...DEFAULT, ver: "new", vb: "5.0.205.26720" }) === "ver=new" && toQuery({ ...DEFAULT, ver: "changed", vb: "5.0.205.26720" }) === "ver=changed&vb=5.0.205.26720", "ver=new carries no build; defaults left out");
+  ok(isFiltered({ ...DEFAULT, ver: "new" }) && clearFilters({ ...DEFAULT, ver: "added", vb: "5.0.205.26720", vfrom: "4.10.196.36804" }).ver === ""
+    && clearFilters({ ...DEFAULT, vfrom: "4.10.196.36804" }).vfrom === "4.10.196.36804", "the version filter is a filter; Compare's builds are not");
+  ok(clearMore({ ...DEFAULT, ver: "new" }).ver === "new" && clearMore({ ...DEFAULT, ver: "since", vb: "4.10.201.48085" }).ver === "", "clearMore keeps the New chip");
+  ok(moreCount(toFilter({ ...DEFAULT, ver: "since", vb: "4.10.201.48085" })) === 1 && moreCount(toFilter({ ...DEFAULT, ver: "new" })) === 0, "moreCount counts the Game version field");
+}
+
 // ---- the baked files ----
 const read = (f: string) => JSON.parse(readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"));
 const F0: BlueprintQuery = toFilter(DEFAULT);
@@ -163,6 +176,24 @@ for (const [file, mfile] of [["blueprints.json", "missions.json"], ["blueprints-
   ok(c0.mode.all === views.length && c0.mode.owned === 0 && c0.mode.missing === views.length, `${file}: mode counts with nothing owned`);
   ok([...c0.kind.values()].reduce((a, b) => a + b, 0) === views.length && [...c0.where.values()].reduce((a, b) => a + b, 0) === views.length, `${file}: category and where-from counts add up`);
   ok((c0.where.get("none") ?? 0) === d.counts.blueprints - d.counts.awarded, `${file}: No known mission = blueprints - awarded`);
+
+  // game versions: the filter narrows as a hand count says; the chip count is the New rows; reveal clears it
+  const vs = versionsOf(d);
+  if (!vs) ok(false, `${file}: has a build table`);
+  else {
+    const since0 = passing(views, scan(ix, views, { ...F0, ver: "since", vb: vs.builds[0] }, none, chay0));
+    const hand = d.rows.filter((r) => r.fs !== undefined && r.fs > 0).length;
+    ok(since0.length === hand && hand > 50 && hand < views.length, `${file}: added since ${vs.builds[0]} = ${hand}`);
+    const b = vs.builds.indexOf("5.0.202.46035");
+    ok(b > 0 && passing(views, scan(ix, views, { ...F0, ver: "added", vb: "5.0.202.46035" }, none, chay0)).length === d.rows.filter((r) => r.fs === b).length, `${file}: added in 5.0.202.46035`);
+    ok(passing(views, scan(ix, views, { ...F0, ver: "changed", vb: "5.0.202.46035" }, none, chay0)).length === d.rows.filter((r) => (r.vc ?? []).some((x) => x[0] === b)).length, `${file}: changed in 5.0.202.46035`);
+    const sn = scan(ix, views, { ...F0, ver: "new" }, none, chay0);
+    const newN = views.filter((v) => v.ver === "new").length;
+    ok(passing(views, sn).length === newN && (facetCounts(views, s0, none).ver.get("new") ?? 0) === newN, `${file}: New in this build = ${newN} (chip count agrees)`);
+    const old = views.find((v) => v.ver !== "new")!;
+    ok(revealPatch(ix, old, { ...F0, ver: "new" }, none, chay0).ver === "", `${file}: revealing a row the version filter hides clears it`);
+    ok(passing(views, scan(ix, views, { ...F0, ver: "added", vb: "1.2.3.4" }, none, chay0)).length === 0, `${file}: a build the file lacks matches nothing`);
+  }
 
   // mode
   const ownSet = new Set(d.rows.slice(0, 5).map((r) => r.id));

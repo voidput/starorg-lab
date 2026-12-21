@@ -7,7 +7,11 @@
 // model.ts, state.ts, owned.ts. Guide: docs/missions-and-blueprints.md.
 import { Columns2, Link2, RotateCcw } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { indexBlueprints, isBlueprintsData, isMissionsData, type BlueprintKind, type BlueprintsData } from "../contracts/data.ts";
+import {
+  BLUEPRINT_CHANGES, compareRange, fixVersionState, fold as foldText, indexBlueprints, isBlueprintsData, isMissionsData, removedOf, versionDiff, versionsOf, words,
+  type BlueprintKind, type BlueprintsData,
+} from "../contracts/data.ts";
+import { CompareView, versionsCaveat } from "../contracts/Versions.tsx";
 import { contractExtras, type ContractExtra } from "../contracts/extras.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
@@ -156,7 +160,7 @@ export function App() {
   const filterKey = JSON.stringify(toFilter(fst));
   const sc = useMemo(() => (ix ? scan(ix, views, JSON.parse(filterKey), owned, chay) : null), [ix, views, owned, chay, filterKey]);
   const visible = useMemo(() => (sc ? passing(views, sc) : []), [views, sc]);
-  const counts = useMemo(() => (sc ? facetCounts(views, sc, owned) : { mode: { all: 0, owned: 0, missing: 0 }, kind: new Map(), where: new Map() }), [views, sc, owned]);
+  const counts = useMemo(() => (sc ? facetCounts(views, sc, owned) : { mode: { all: 0, owned: 0, missing: 0 }, kind: new Map(), where: new Map(), ver: new Map() }), [views, sc, owned]);
   const sorted = useMemo(() => sortByKeys(visible, sortKeysFor(SORT_FIELDS, { key: fst.sort, dir: fst.dir }, SORT_TIE)), [visible, fst.sort, fst.dir]);
   const groupKey: GroupBy = st.view === "collection" ? st.group || "kind" : st.group;
   const isOwned = useCallback((v: BlueprintView) => owned.has(v.id), [owned]);
@@ -173,6 +177,24 @@ export function App() {
     ? contractList(ix, passing(views, sc, F.q | F.own), owned, fst.q, chay, fst.own) : null), [ix, sc, views, owned, fst.q, fst.own, chay, st.view, st.list]);
   const planSets = useMemo(() => (ix && planContracts ? foldContracts(ix.d, planContracts) : null), [ix, planContracts]);
   const planNotes = useMemo(() => (ix && planSets ? setNotes(ix.d, planSets, ex) : null), [ix, planSets, ex]);
+
+  // ---- game versions: a build this file's table lacks (a link from another bake) is dropped from the state
+  const vs = useMemo(() => (shown ? versionsOf(shown) : null), [shown]);
+  useEffect(() => {
+    if (!shown) return;
+    const p = fixVersionState(st, vs);
+    if (Object.keys(p).length) set(p);
+  }, [shown, vs, st.ver, st.vb, st.vfrom, st.vto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const range = useMemo(() => compareRange(vs, st.vfrom, st.vto), [vs, st.vfrom, st.vto]);
+  // Compare follows the mode, search and filters but not the game-version filter (it is a version view of its own);
+  // removed records are not rows, so only the search text applies to them
+  const diff = useMemo(() => {
+    if (!ix || !sc || !range || st.view !== "compare") return null;
+    const keep = new Set(passing(views, sc, F.ver).map((v) => v.i));
+    const ws = words(fst.q);
+    return versionDiff(vs, ix.d.rows, removedOf(ix.d, vs), range.from, range.to, (i) => keep.has(i),
+      (x) => { const t = ` ${foldText(x[1])} `; return ws.every((w) => t.includes(w)); });
+  }, [ix, sc, views, vs, range, fst.q, st.view]);
 
   const selRow = ix && st.bp ? ix.byId.get(st.bp) : undefined;
   const sel = selRow !== undefined ? views[selRow] : undefined;
@@ -363,7 +385,13 @@ export function App() {
         empty={empty} emptyMissions={emptyMissions} notes={planNotes} height={height} topRef={listTop} />
     );
   } else {
-    const list = st.view === "collection" && collProg ? (
+    const list = st.view === "compare" ? (
+      range && diff ? (
+        <CompareView v={vs} from={range.from} to={range.to} onRange={(p) => set(p)} diff={diff} names={BLUEPRINT_CHANGES} noun="blueprints"
+          row={(i) => ix.d.rows[i]} selected={st.bp} onOpen={(id) => set({ bp: id })} scope={`the blueprints the mode, search and filters above let through${st.ver ? " (not the game-version filter)" : ""}`}
+          label={(i) => { const v = views[i]; return { name: v?.name ?? "", meta: v ? specLine(v) : undefined }; }} />
+      ) : <EmptyState title="Nothing to compare">This file has {vs ? "one snapshot only" : "no game-version history"}.</EmptyState>
+    ) : st.view === "collection" && collProg ? (
       <CollectionView ix={ix} groups={groups ?? []} prog={collProg} kinds={st.kind} onKind={onKind} owned={owned} onOwn={setOwn} via={via} q={st.q}
         folded={fold.folded} onToggleGroup={toggleGroup} selected={st.bp} onOpen={open} handleRef={listRef} resetKey={resetKey}
         empty={empty} height={height} listTopRef={listTop} />
@@ -374,7 +402,7 @@ export function App() {
     const o = sel ? owned.has(sel.id) : false;
     body = (
       <div className={wide && detailOpen ? "grid grid-cols-[minmax(0,1fr)_minmax(24rem,30rem)] items-start gap-3" : "min-w-0"}>
-        <div ref={st.view === "table" ? listTop : undefined} className="min-w-0">{list}</div>
+        <div ref={st.view === "table" || st.view === "compare" ? listTop : undefined} className="min-w-0">{list}</div>
         <DetailPanel open={detailOpen} onClose={() => set({ bp: "" })} title={sel?.name ?? "Blueprint"} subtitle={sel ? specLine(sel) : undefined} focusOnOpen={false} wrapTitle
           actions={sel && <>
             <OwnMark variant="badge" state={o ? "owned" : "missing"} onToggle={() => setOwn(sel.id, !o)} hint={`Mark ${sel.name} as ${o ? "not owned" : "owned"}`} className="h-8 px-0.5" />
@@ -405,6 +433,7 @@ export function App() {
         <Card id="s-how" title="How to read this" description={`${label} ${shown.build} · ${n(shown.counts.awarded)} of ${n(shown.counts.blueprints)} blueprints can be awarded by a released contract${shown.counts.awardedUnreleased ? `, ${n(shown.counts.awardedUnreleased)} more only by unreleased ones` : ""}. Every number comes from the game files as baked; the marks say which lines are read straight from them and which are inferred.`}>
           <DefList items={[
             ...CAVEATS,
+            versionsCaveat(vs, "blueprint"),
             ...(shown.counts.obtain ? [] : [{ term: "Other sources", tag: "data" as const, children: <>The item-obtain dump was missing for this build, so other sources of crafted items are not shown.</> }]),
           ]} />
         </Card>

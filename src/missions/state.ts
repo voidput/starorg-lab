@@ -2,7 +2,9 @@
 // a share) and in localStorage (a refresh or a later visit keeps it). Parse / serialise are pure
 // (tests/missions_state.test.ts). The filtering itself is model.ts filterViews; the older single-type MissionFilter of
 // ../contracts/data.ts is still produced by toFilter for callers that use filterMissions.
-import { MISSION_FILTER, SYSTEMS, type HasKind, type MissionFilter, type SortDir, type SystemName } from "../contracts/data.ts";
+import {
+  buildParam, MISSION_FILTER, SYSTEMS, versionModeParam, type HasKind, type MissionFilter, type SortDir, type SystemName, type VersionMode,
+} from "../contracts/data.ts";
 
 /** sort keys (model.ts SORT_FIELDS has the same keys); law and items stay for old links */
 export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items", "diff", "time"] as const;
@@ -12,7 +14,7 @@ export type SortKey = (typeof SORT_KEYS)[number];
 export const GROUP_KEYS = ["", "giver", "type", "sys", "faction", "standing", "chain"] as const;
 export type GroupKey = (typeof GROUP_KEYS)[number];
 
-export const VIEW_KEYS = ["table", "cards", "ladder"] as const;
+export const VIEW_KEYS = ["table", "cards", "ladder", "compare"] as const;
 export type ViewKey = (typeof VIEW_KEYS)[number];
 
 export interface MissionsState {
@@ -47,11 +49,18 @@ export interface MissionsState {
   view: ViewKey;
   /** fold contracts that differ only by system / variant into one row */
   vars: boolean;
+  /** game-version filter (data.ts versionMatches): mode and its build ("" none) */
+  ver: VersionMode;
+  vb: string;
+  /** Compare versions: the two builds ("" = the build before `vto`, the file's build) */
+  vfrom: string;
+  vto: string;
 }
 
 export const DEFAULT: MissionsState = {
   channel: "live", q: "", giver: "", faction: "", type: [], sys: [], law: "", pay: 0, paid: false, norep: false, maxrep: 0,
   has: [], src: "c", dev: false, bp: "", m: "", sort: "giver", dir: "asc", group: "giver", view: "table", vars: true,
+  ver: "", vb: "", vfrom: "", vto: "",
 };
 export const LS_KEY = "lab:missions:v1";
 /** what localStorage keeps: the whole view but the link-only parts (open contract, blueprint filter) */
@@ -118,6 +127,8 @@ export function parseQuery(search: string): Partial<MissionsState> {
   if (q.has("dir")) set("dir", dir(q.get("dir")));
   if (q.has("group")) set("group", groupKey(q.get("group")));
   if (q.has("view")) set("view", viewKey(q.get("view")));
+  if (q.has("ver")) set("ver", versionModeParam(q.get("ver")));
+  for (const k of ["vb", "vfrom", "vto"] as const) if (q.has(k)) set(k, buildParam(q.get(k)));
   return out;
 }
 
@@ -141,6 +152,8 @@ export function cleanSaved(s: unknown): Saved {
   set("dir", dir(o.dir));
   set("group", groupKey(o.group));
   set("view", viewKey(o.view));
+  set("ver", versionModeParam(o.ver));
+  for (const k of ["vb", "vfrom", "vto"] as const) set(k, o[k] === "" ? "" : buildParam(o[k]));
   return out;
 }
 
@@ -187,6 +200,10 @@ export function toQuery(st: MissionsState): string {
   if (st.group !== DEFAULT.group) q.set("group", st.group || "none");
   if (st.view !== DEFAULT.view) q.set("view", st.view);
   if (st.vars !== DEFAULT.vars) q.set("vars", st.vars ? "1" : "0");
+  if (st.ver) q.set("ver", st.ver);
+  if (st.ver && st.ver !== "new" && st.vb) q.set("vb", st.vb);
+  if (st.vfrom) q.set("vfrom", st.vfrom);
+  if (st.vto) q.set("vto", st.vto);
   return q.toString().replace(/%2C/g, ",");
 }
 
@@ -204,21 +221,24 @@ export function toFilter(st: MissionsState): MissionFilter {
   };
 }
 
-/** the filters inside "More filters" that are set (giver, faction, standing, payout, source, unreleased) */
+/** the filters inside "More filters" that are set (giver, faction, standing, payout, source, unreleased, game version
+ *  other than the "New in this build" chip) */
 export function moreCount(st: MissionsState): number {
-  return [!!st.giver, !!st.faction, st.norep, st.maxrep > 0, st.pay > 0, st.src !== DEFAULT.src, st.dev !== DEFAULT.dev].filter(Boolean).length;
+  return [!!st.giver, !!st.faction, st.norep, st.maxrep > 0, st.pay > 0, st.src !== DEFAULT.src, st.dev !== DEFAULT.dev,
+    !!st.ver && st.ver !== "new"].filter(Boolean).length;
 }
 
 /** filters that narrow the default view and that Clear filters clears (chips, More filters, blueprint link): not the
  *  search, which has its own clear (Escape or the X), as on the Blueprints page */
 export function activeFilters(st: MissionsState): number {
-  return [st.type.length > 0, st.sys.length > 0, !!st.law, st.paid, st.has.length > 0, !!st.bp].filter(Boolean).length + moreCount(st);
+  return [st.type.length > 0, st.sys.length > 0, !!st.law, st.paid, st.has.length > 0, !!st.bp, st.ver === "new"].filter(Boolean).length + moreCount(st);
 }
 
 /** Clear filters: every filter back to its default; the search, channel, sort, grouping, view, variant folding and
  *  the open contract stay */
 export const clearFilters = (st: MissionsState): MissionsState => ({
   ...DEFAULT, channel: st.channel, q: st.q, sort: st.sort, dir: st.dir, group: st.group, view: st.view, vars: st.vars, m: st.m,
+  vfrom: st.vfrom, vto: st.vto,
 });
 
 /** the list as the open contract saw it at one render: the filter key, the contract, whether the list hides it */
@@ -228,9 +248,10 @@ export interface SelSeen { key: string; m: string; hidden: boolean }
 export const closesOpen = (was: SelSeen | null, now: SelSeen): boolean =>
   !!was && !!now.m && was.m === now.m && was.key !== now.key && !was.hidden && now.hidden;
 
-/** the More filters part back to defaults */
-export const clearMore = (): Partial<MissionsState> => ({
+/** the More filters part back to defaults (the "New in this build" chip is not in More filters: it stays) */
+export const clearMore = (st?: Pick<MissionsState, "ver">): Partial<MissionsState> => ({
   giver: "", faction: "", norep: false, maxrep: 0, pay: 0, src: DEFAULT.src, dev: DEFAULT.dev,
+  ...(st?.ver === "new" ? {} : { ver: "" as const, vb: "" }),
 });
 
 /** toggle one value in a list, keeping `order` */

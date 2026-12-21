@@ -2,9 +2,11 @@
 // Not owned, each with its count), the search, the view picker; Category and Where from chips with counts; Sort, Group
 // by, Collapse / Expand all, More filters (type, maker, size, material, giver, star system), Clear filters (not the
 // mode or the search); the owned progress with export / import of the owned list.
-import { Columns2, Download, LayoutGrid, Table2, Upload, X } from "lucide-react";
+import { Columns2, Download, GitCompare, LayoutGrid, Table2, Upload, X } from "lucide-react";
 import type { ReactNode, Ref } from "react";
-import { KINDS, SYSTEMS, type BlueprintKind, type BlueprintMission, type BlueprintsData, type SystemName } from "../contracts/data.ts";
+import { KINDS, SYSTEMS, versionFilterText, versionsOf, type BlueprintKind, type BlueprintMission, type BlueprintsData, type SystemName } from "../contracts/data.ts";
+import { VersionField } from "../contracts/Versions.tsx";
+import { Tag } from "../ui/Tag.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { FacetChips } from "../ui/FacetChips.tsx";
@@ -25,6 +27,7 @@ export const VIEWS: { id: View; label: string; icon: ReactNode; hint: string }[]
   { id: "table", label: "Table", icon: <Table2 />, hint: "Table: every blueprint in one sortable table" },
   { id: "collection", label: "Collection", icon: <LayoutGrid />, hint: "Collection: what you own, as tiles by category" },
   { id: "plan", label: "Plan", icon: <Columns2 />, hint: "Plan: a list on the left, how to get it on the right" },
+  { id: "compare", label: "Versions", icon: <GitCompare />, hint: "Compare versions: what was added, changed and removed between two game builds we have snapshots of" },
 ];
 
 const SORT_EXTRA: Record<string, string> = { kind: "Category", mats: "Materials" };
@@ -65,6 +68,7 @@ export interface ToolbarProps {
 
 export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fold, searchRef, onSearchDown, onExport, onImport, ownedTotal, notice }: ToolbarProps) {
   const more = moreCount(st);
+  const vs = versionsOf(data);
   const sortOpts = SORT_OPTS.some((o) => o.value === st.sort) ? SORT_OPTS : [...SORT_OPTS, { value: st.sort, label: SORT_EXTRA[st.sort] ?? st.sort }];
   const groupedHere = st.group !== "" || st.view === "collection";
   // the Plan's Missions list has its own order (most still missing first): grouping and sorting do not apply to it
@@ -96,6 +100,11 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
         options={KINDS.map((k) => ({ value: k.id, label: k.label, n: counts.kind.get(k.id) ?? 0 }))} />
       <FacetChips<Where> label="Where from" stack={stack} selected={st.where} onChange={(where) => set({ where })}
         options={WHERE.map((w) => ({ value: w.id, label: w.label, n: counts.where.get(w.id) ?? 0, tone: w.tone, title: w.tip }))} />
+      {vs && (
+        <FacetChips<"new"> label="Version" stack={stack} multiple={false} selected={st.ver === "new" ? ["new"] : []} onChange={(v) => set({ ver: v[0] ? "new" : "", vb: "" })}
+          options={[{ value: "new", label: "New in this build", n: counts.ver.get("new") ?? 0, tone: "info",
+            title: `First seen in ${vs.builds[vs.last]}, the build of this file${vs.last > 0 ? `: not in ${vs.builds[vs.last - 1]}, the snapshot before it` : ""} (versions are the builds we have snapshots of, not every patch). More in More filters: Game version.` }]} />
+      )}
     </>
   );
   const listTools = (
@@ -138,6 +147,9 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
           options={SYSTEMS.map((s) => ({ value: s, label: s, n: fc.systems.find((x) => x.name === s)?.n ?? 0, title: `Blueprints a released contract in ${s} awards` }))} />
         <p className="m-0 text-[11px] text-muted">Giver and system: of the released contracts that award it. Armour has a class instead of a size.</p>
       </div>
+      <div className="mt-3 border-t border-line-soft pt-3">
+        <VersionField v={vs} ver={st.ver} vb={st.vb} idPrefix="bp" onChange={(p) => set(p)} />
+      </div>
     </>
   );
   const awardedBy = st.m && (
@@ -145,6 +157,12 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
       <span className="shrink-0 text-muted">Awarded by</span>
       <span className="min-w-0 truncate text-fg">{mission ? <ContractName m={mission} d={data} q="" /> : <span className="font-mono">{st.m}</span>}</span>
       <Button size="icon" variant="ghost" aria-label="Remove the contract filter" title="Remove the contract filter" onClick={() => set({ m: "" })}><X aria-hidden className="h-3.5 w-3.5" /></Button>
+    </span>
+  );
+  const verTag = st.ver && (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+      <Tag tone="info">{versionFilterText(vs, st)}</Tag>
+      <Button size="icon" variant="ghost" aria-label="Remove the game-version filter" title="Remove the game-version filter" onClick={() => set({ ver: "", vb: "" })}><X aria-hidden className="h-3.5 w-3.5" /></Button>
     </span>
   );
   const owned = (
@@ -159,10 +177,14 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
   // a phone: search, the view picker and one Filters button; the mode, chips, grouping, sort, More filters and the
   // owned list's export / import open in a Sheet, so the list starts near the top of the screen
   if (phone) {
-    const nAll = (st.own ? 1 : 0) + st.kind.length + st.where.length + more;
+    const nAll = (st.own ? 1 : 0) + st.kind.length + st.where.length + more + (st.ver === "new" ? 1 : 0);
     return (
       <section aria-label="Find blueprints" className="card flex min-w-0 flex-col gap-2 p-2.5">
-        <div className="flex min-w-0 items-center gap-2">{search}</div>
+        {/* the owned count sits beside the search: the row below holds Filters and four view buttons, no room left at 390 px */}
+        <div className="flex min-w-0 items-center gap-2">
+          {search}
+          <span className="shrink-0 text-[11px] whitespace-nowrap text-muted tabular-nums"><b className="font-semibold text-fg">{n(prog.owned)}</b>/{n(prog.total)} owned</span>
+        </div>
         <div className="flex min-w-0 items-center gap-2">
           <MoreFilters label="Filters" active={nAll} onClear={() => set({ ...clearFilters(st), own: "" })} clearLabel="Clear filters and mode">
             <div className="flex flex-col gap-3">
@@ -174,10 +196,9 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
               <div className="flex border-t border-line-soft pt-2">{owned}</div>
             </div>
           </MoreFilters>
-          <span className="min-w-0 truncate text-[11px] text-muted tabular-nums"><b className="font-semibold text-fg">{n(prog.owned)}</b>/{n(prog.total)} owned</span>
           {viewPicker}
         </div>
-        {(awardedBy || notice) && <div className="flex min-w-0 flex-wrap items-center gap-2">{awardedBy}{notice}</div>}
+        {(awardedBy || verTag || notice) && <div className="flex min-w-0 flex-wrap items-center gap-2">{awardedBy}{verTag}{notice}</div>}
       </section>
     );
   }
@@ -200,6 +221,7 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
         <MoreFilters active={more} onClear={() => set(clearMore(st))}>{moreFields}</MoreFilters>
         <Button size="xs" variant="ghost" disabled={!isFiltered(st)} onClick={() => set(clearFilters(st))}>Clear filters</Button>
         {awardedBy}
+        {verTag}
         {notice}
         {owned}
       </div>

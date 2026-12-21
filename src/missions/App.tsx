@@ -5,7 +5,11 @@
 // Pure parts: ./state.ts (URL / saved state), ./model.ts (rows, filters, sort, variant sets, groups, ladder).
 import { Link2, RotateCcw, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { indexMissions, isMissionsData, type MissionIndex } from "../contracts/data.ts";
+import {
+  compareRange, fixVersionState, fold as foldText, indexMissions, isMissionsData, MISSION_CHANGES, removedOf, versionDiff, versionFilterText, versionsOf, words,
+  type MissionIndex,
+} from "../contracts/data.ts";
+import { CompareView, versionsCaveat } from "../contracts/Versions.tsx";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
 import {
@@ -95,7 +99,7 @@ export function App() {
   // (Clear filters with a search set would otherwise look, for one render, like a filter change hiding the open contract)
   const fs = useDeferredValue(st);
   const q = fs.q;
-  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.src, fs.dev, fs.bp]);
+  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.src, fs.dev, fs.bp, fs.ver, fs.vb]);
   const filtered = useMemo(() => (ix ? filterViews(ix, views, fs) : null), [ix, views, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = filtered?.rows ?? [];
   const sorted = useMemo(() => sortViews(rows, st.sort, st.dir), [rows, st.sort, st.dir]);
@@ -112,6 +116,30 @@ export function App() {
   const facets = useMemo(() => ({ givers: withCurrent(facetBase.givers, st.giver), factions: withCurrent(facetBase.factions, st.faction) }), [facetBase, st.giver, st.faction]);
   const bpNames = useMemo(() => (ix ? blueprintNames(ix.d) : new Map<string, string>()), [ix]);
   const released = useMemo(() => views.filter((v) => !v.unreleased && v.s !== "b").length, [views]);
+
+  // ---- game versions: a build this file's table lacks (a link from another bake) is dropped from the state
+  const vs = useMemo(() => (ix ? versionsOf(ix.d) : null), [ix]);
+  useEffect(() => {
+    if (!ix) return;
+    const p = fixVersionState(st, vs);
+    if (Object.keys(p).length) set(p);
+  }, [ix, vs, st.ver, st.vb, st.vfrom, st.vto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const range = useMemo(() => compareRange(vs, st.vfrom, st.vto), [vs, st.vfrom, st.vto]);
+  // Compare follows the search and filters but not the game-version filter (it is a version view of its own); removed
+  // records are not rows, so only the search text applies to them. With unreleased contracts hidden, the changes among
+  // them are counted for a one-click "include unreleased".
+  const cmp = useMemo(() => {
+    if (!ix || !range || st.view !== "compare") return null;
+    const f = { ...fs, ver: "" as const, vb: "" };
+    const ws = words(fs.q);
+    const keepGone = (x: readonly [string, string, ...unknown[]]) => { const n = ` ${foldText(x[1])} `; return ws.every((w) => n.includes(w)); };
+    const removed = removedOf(ix.d, vs);
+    const run = (rs: readonly MissionView[]) => { const keep = new Set(rs.map((v) => v.i)); return versionDiff(vs, ix.d.rows, removed, range.from, range.to, (i) => keep.has(i), keepGone); };
+    const diff = run(filterViews(ix, views, f).rows);
+    const all = f.dev ? null : run(filterViews(ix, views, { ...f, dev: true }).rows);
+    return { diff, hiddenChanged: all ? all.changed.length - diff.changed.length : 0, hiddenAdded: all ? all.added.length - diff.added.length : 0 };
+  }, [ix, vs, range, views, filterKey, st.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const diff = cmp?.diff ?? null;
 
   // ---- selection: the open contract, its entry (variant set) in the list, and whether the filters hide it
   const sel = ix && st.m ? ix.byId.get(st.m) : undefined;
@@ -232,6 +260,12 @@ export function App() {
             <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted" aria-live="polite">
               <span><b className="font-semibold text-fg tabular-nums">{fmtInt(entries.length)}</b> {entries.length === 1 ? "contract" : "contracts"}</span>
               {nVariants && <span className="tabular-nums">({fmtInt(rows.length)} with variants)</span>}
+              {st.ver && (
+                <span className="inline-flex items-center gap-1">
+                  <Tag tone="info">{versionFilterText(vs, st)}</Tag>
+                  <Button size="icon" variant="ghost" aria-label="Remove the game-version filter" title="Remove the game-version filter" onClick={() => set({ ver: "", vb: "" })}><X aria-hidden className="h-3.5 w-3.5" /></Button>
+                </span>
+              )}
               {st.bp && (
                 <span className="inline-flex items-center gap-1">
                   <Tag tone="info" title={bpKnown.length > 1 ? bpKnown.map((b) => bpNames.get(b)).join(", ") : undefined}>awards: {bpName ?? st.bp}</Tag>
@@ -241,7 +275,7 @@ export function App() {
             </p>
             {!phone && foldSwitch}
             {!phone && (
-              <ListTools st={st} set={set} facets={facets} nFilters={nFilters} onClear={resetFilters}>
+              <ListTools st={st} set={set} facets={facets} nFilters={nFilters} onClear={resetFilters} vs={vs}>
                 {groups && st.view !== "ladder" && groupIds.length > 1 && <FoldAllButton ids={groupIds} fold={fold} />}
               </ListTools>
             )}
@@ -261,6 +295,20 @@ export function App() {
               <CardsView items={items} q={q} sel={st.m} onOpen={open} onToggleGroup={fold.toggle} listRef={listRef} resetKey={resetKey}
                 reveal={reveal} empty={<div className="p-3">{empty}</div>} height={height} via={via} />
             )}
+            {st.view === "compare" && range && diff && (
+              <CompareView v={vs} from={range.from} to={range.to} onRange={(p) => set(p)} diff={diff} names={MISSION_CHANGES} noun="contracts"
+                row={(i) => d.rows[i]} selected={st.m} onOpen={open}
+                srcs={st.src === "b" ? ["b"] : st.src === "all" ? ["c", "l", "b"] : ["c", "l"]}
+                scope={`${st.src === "b" ? "broker entries" : st.src === "all" ? "contracts and broker entries" : "contracts"}${st.dev ? "" : " (released)"} the search and filters above let through${st.ver ? " (not the game-version filter)" : ""}`}
+                extra={cmp && (cmp.hiddenChanged > 0 || cmp.hiddenAdded > 0) ? (
+                  <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-snug text-muted">
+                    <span>{[cmp.hiddenAdded > 0 ? `${fmtInt(cmp.hiddenAdded)} more added` : "", cmp.hiddenChanged > 0 ? `${fmtInt(cmp.hiddenChanged)} more changed` : ""].filter(Boolean).join(" and ")} among unreleased contracts (hidden).</span>
+                    <Button size="xs" variant="ghost" onClick={() => set({ dev: true })}>Include unreleased</Button>
+                  </p>
+                ) : undefined}
+                label={(i) => { const v = views[i]; return { name: v?.title ?? d.rows[i]?.k ?? "", untitled: v?.untitled, meta: [v?.giver, v?.unreleased ? "unreleased" : "", v?.s === "b" ? "broker entry" : ""].filter(Boolean).join(" · ") }; }} />
+            )}
+            {st.view === "compare" && !range && <EmptyState title="Nothing to compare">This file has {vs ? "one snapshot only" : "no game-version history"}.</EmptyState>}
             {st.view === "ladder" && (
               <LadderView entries={entries} rows={rows} st={st} set={set} chains={model.chains} givers={facets.givers} q={q} onOpen={open}
                 listRef={listRef} height={height} empty={empty} />
@@ -276,7 +324,7 @@ export function App() {
         </div>
 
         <Card id="s-how" title="How to read this" description={`What the ${shown?.label ?? ""} game files say, and what this page assumes · ${shown?.label} ${d.build}: ${fmtInt(d.counts.contracts)} contracts, ${fmtInt(d.counts.broker)} broker entries, ${fmtInt(released)} released contracts shown by default`}>
-          <DefList items={d.redacted ? [{ term: "Text in this build", tag: "data" as const, children: <>The published {shown?.label} data carries name text only ({d.redacted}). Descriptions are not shown, and contracts whose title key has no published text show their record name.</> }, ...CAVEATS] : CAVEATS} />
+          <DefList items={[...(d.redacted ? [{ term: "Text in this build", tag: "data" as const, children: <>The published {shown?.label} data carries name text only ({d.redacted}). Descriptions are not shown, and contracts whose title key has no published text show their record name.</> }] : []), ...CAVEATS, versionsCaveat(vs, "contract", ["c", "l", "b"])]} />
         </Card>
       </main>
     </TooltipProvider>

@@ -19,6 +19,15 @@ Sources: parsed sc-gamedata datasets only (no raw records), so CI can bake from 
 
 Data dir: $SC_GAMEDATA (default <repo>/../sc-gamedata) / data (LIVE) or data-ptu (PTU).
 
+Game versions (scripts/version_history.py): every row gets `fs` (first build its record id is in) and `vc` (builds
+where it changed, as change codes), both files get `versions` (the build table) and `removed`. Read from
+$SC_GAMEDATA/snapshots/<build>/ (builds <= the baked one only: a PTU bake never reads a later LIVE build).
+Each kind of record has its own snapshot list (`versions.has`: contracts are in fewer builds than broker entries).
+NO SNAPSHOTS FOLDER (CI): the history is carried over from the previously baked public files by record id (every
+build of their tables kept); an id in none of them gets fs = the baked build, an id they had and the build lacks goes
+to `removed`, and no new changes are found (the build is listed in `versions.unchecked`). See version_history.py for
+the exact rule.
+
 Usage:
   uv run python scripts/build_contracts.py                  # LIVE -> public/missions.json + public/blueprints.json
   uv run python scripts/build_contracts.py --channel ptu    # PTU  -> public/missions-ptu.json + public/blueprints-ptu.json
@@ -33,6 +42,8 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
+
+import version_history as vh
 
 ROOT = Path(__file__).resolve().parent.parent
 GAMEDATA = Path(os.environ.get("SC_GAMEDATA") or ROOT.parent / "sc-gamedata")
@@ -274,7 +285,9 @@ def write_index(page: str, channel: str, build: str | None) -> None:
     path.write_text(json.dumps([rows[c] for c in CHANNELS if c in rows], indent=1) + "\n")
 
 
-def bake(data: Path, channel: str) -> tuple[dict, dict]:
+def bake(data: Path, channel: str, history=None) -> tuple[dict, dict]:
+    """history(mission_doc, blueprint_doc, docs, links) is called last, before the string checks (links: legacy row
+    id -> its broker entry id)"""
     docs = {n: load(data / f"{n}.json") for n in REQUIRED}
     for n in OPTIONAL:
         if (data / f"{n}.json").exists():
@@ -779,14 +792,55 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
         "props": qprops.items, "curves": qcurves.items,
         "givers": bgivers.items, "pools": bpools, "missions": bmissions, "rows": brows,
     }
-    # record names, ids, class names and keys are not display text; everything else must be clean
-    check_strings({k: v for k, v in mission_doc.items() if k not in ("rows", "gens", "items", "pools", "factions")},
+    if history:
+        links = {r["id"]: entries[r["_entry"]]["id"].lower() for r in raw_rows if r.get("_entry") in entries}
+        history(mission_doc, blueprint_doc, docs, links)
+    # record names, ids, class names and keys are not display text; everything else must be clean. Removed records'
+    # names are as their (older) files give them: not checked.
+    check_strings({k: v for k, v in mission_doc.items() if k not in ("rows", "gens", "items", "pools", "factions", "removed")},
                   "missions")
     check_strings([[it[1]] for it in mission_doc["items"]] + [[f[1]] for f in fac_rows]
                   + [[b[1] for b in p["b"]] for p in mpools], "missions names")
-    check_strings({k: v for k, v in blueprint_doc.items() if k not in ("missions", "rows")}, "blueprints")
+    check_strings({k: v for k, v in blueprint_doc.items() if k not in ("missions", "rows", "removed")}, "blueprints")
     check_strings([[o["n"]] for o in brows] + [[m["t"]] for m in bmissions if m["t"]], "blueprints names")
     return mission_doc, blueprint_doc
+
+
+def channel_builds() -> dict[str, str | None]:
+    """the LIVE / PTU build of the files: data/ and data-ptu/ _build, else the channels index already baked"""
+    out = vh.channel_builds(GAMEDATA, CHANNELS)
+    try:
+        idx = {r["id"]: r.get("build") for r in load(ROOT / "public" / "missions-channels.json")}
+    except (FileNotFoundError, json.JSONDecodeError, TypeError, KeyError):
+        idx = {}
+    return {c: out.get(c) or idx.get(c) for c in CHANNELS}
+
+
+def history_hook(snapdir: Path | None = None, public: Path | None = None):
+    """the bake() history step: from the snapshots when there are any, else carried over (see the module doc)"""
+    snapdir = snapdir or GAMEDATA / "snapshots"
+    public = public or ROOT / "public"
+
+    def run(mdoc: dict, bdoc: dict, docs: dict, links: dict) -> None:
+        baked = mdoc["build"]
+        cb = channel_builds()
+        live, ptu = cb.get("live"), cb.get("ptu")
+        snaps = vh.snapshot_builds(snapdir, baked)
+        if snaps:
+            tracks = vh.track(snaps, baked, {"blueprints": docs["game-blueprints"], "missions": docs["game-missions"],
+                                             "contracts": docs["game-contracts"]})
+            vh.from_snapshots(mdoc, bdoc, links, tracks, baked, live, ptu)
+            return
+        for page, doc, keys in (("missions", mdoc, ("c", "l", "b")), ("blueprints", bdoc, ("bp",))):
+            prevs = []
+            for _, _, suffix in CHANNELS.values():
+                try:
+                    prevs.append(load(public / f"{page}{suffix}.json"))
+                except (FileNotFoundError, json.JSONDecodeError):
+                    pass
+            vh.carry_over(doc, prevs, baked, live, ptu, keys)
+
+    return run
 
 
 def main() -> None:
@@ -798,7 +852,7 @@ def main() -> None:
     for need in REQUIRED:
         if not (data / f"{need}.json").exists():
             raise SystemExit(f"missing {data / need}.json — extract the {label} channel in sc-gamedata first")
-    mdoc, bdoc = bake(data, args.channel)
+    mdoc, bdoc = bake(data, args.channel, history_hook())
     for page, doc in (("missions", mdoc), ("blueprints", bdoc)):
         out = ROOT / "public" / f"{page}{suffix}.json"
         text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
@@ -806,8 +860,13 @@ def main() -> None:
         if size > MAX_BYTES:
             raise SystemExit(f"{out.relative_to(ROOT)} would be {size // 1024} KB, over the {MAX_BYTES // 1024} KB budget")
         out.write_text(text)
+        v = doc["versions"]
+        bare = {k: x for k, x in doc.items() if k not in ("versions", "removed")}
+        bare["rows"] = [{k: x for k, x in o.items() if k not in ("fs", "vc")} for o in doc["rows"]]
+        hist = size - len(json.dumps(bare, separators=(",", ":"), ensure_ascii=False).encode())
         print(f"{out.relative_to(ROOT)}: {len(doc['rows'])} rows, {json.dumps(doc['counts'])}, {size // 1024} KB "
-              f"({label} {doc['build']})")
+              f"({label} {doc['build']}); versions from {v['from']}: {len(v['builds'])} builds, "
+              f"{sum(1 for o in doc['rows'] if 'vc' in o)} rows changed, {len(doc['removed'])} removed, +{hist / 1024:.1f} KB")
         write_index(page, args.channel, doc["build"])
 
 

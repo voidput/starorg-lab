@@ -3,9 +3,10 @@
 // order as on the Blueprints page: Group by, Sort and its direction, Collapse all, More filters (giver, faction,
 // standing, payout, source, unreleased), Clear filters (always there, disabled when nothing is set; not the search).
 // Writes straight into the page state (URL + localStorage follow it in App.tsx).
-import { Columns3, LayoutGrid, Table2 } from "lucide-react";
+import { Columns3, GitCompare, LayoutGrid, Table2 } from "lucide-react";
 import { useState, type ReactNode, type RefObject } from "react";
-import { SYSTEMS, type HasKind, type MissionsData } from "../contracts/data.ts";
+import { SYSTEMS, versionsOf, type HasKind, type MissionsData, type Versions } from "../contracts/data.ts";
+import { VersionField } from "../contracts/Versions.tsx";
 import {
   Button, Checkbox, Combobox, FacetChips, MoreFilters, NumberField, SearchBox, SegmentedControl, Select, SortControl, ViewPicker,
   type FacetOption,
@@ -21,6 +22,7 @@ const VIEWS = [
   { id: "table" as const, label: "Table", icon: <Table2 />, hint: "Table: one row per contract (or per set of variants)" },
   { id: "cards" as const, label: "Cards", icon: <LayoutGrid />, hint: "Cards: one card per contract, grouped as chosen" },
   { id: "ladder" as const, label: "Ladder", icon: <Columns3 />, hint: "Ladder: a giver's contracts by the standing they need, and its chains" },
+  { id: "compare" as const, label: "Versions", icon: <GitCompare />, hint: "Compare versions: what was added, changed and removed between two game builds we have snapshots of" },
 ];
 
 function Field({ label, htmlFor, children, hint }: { label: string; htmlFor?: string; children: ReactNode; hint?: string }) {
@@ -67,6 +69,7 @@ export function FilterRow({ st, set, d, counts, wrap }: {
   const shown: FacetOption<string>[] = types.shown;
   const hiddenN = types.hidden;
   const rewSel: RewardKey[] = [...st.has, ...(st.paid ? ["pay" as const] : [])];
+  const vs = versionsOf(d);
   const chip = "max-sm:w-full";
 
   return (
@@ -90,6 +93,13 @@ export function FilterRow({ st, set, d, counts, wrap }: {
       {!wrap && <Divider />}
       <FacetChips label="Rewards" stack={wrap} className={chip} options={REWARDS.map((r) => ({ value: r.id, label: r.label, n: counts.rew.get(r.id) ?? 0, title: r.help }))}
         selected={rewSel} onChange={(v) => set({ has: v.filter((x): x is HasKind => x !== "pay"), paid: v.includes("pay") })} />
+      {vs && !wrap && <Divider />}
+      {vs && (
+        <FacetChips label="Version" stack={wrap} className={chip} multiple={false}
+          options={[{ value: "new", label: "New in this build", n: counts.ver.get("new") ?? 0, tone: "info",
+            title: `First seen in ${vs.builds[vs.last]}, the build of this file${vs.last > 0 ? `: not in ${vs.builds[vs.last - 1]}, the snapshot before it` : ""} (versions are the builds we have snapshots of, not every patch). More in More filters: Game version.` }]}
+          selected={st.ver === "new" ? ["new"] : []} onChange={(v) => set({ ver: v[0] ? "new" : "", vb: "" })} />
+      )}
     </div>
   );
 }
@@ -132,14 +142,16 @@ export function PhoneFilters({ st, set, d, counts, facets, nFilters, onClear, fo
           <GroupSort st={st} set={set} />
           {children}
         </div>
-        <div className="border-t border-line-soft pt-3"><MoreFields st={st} set={set} facets={facets} /></div>
+        <div className="border-t border-line-soft pt-3"><MoreFields st={st} set={set} facets={facets} vs={versionsOf(d)} /></div>
       </div>
     </MoreFilters>
   );
 }
 
-export function ListTools({ st, set, facets, nFilters, onClear, children }: {
+export function ListTools({ st, set, facets, nFilters, onClear, children, vs }: {
   st: MissionsState;
+  /** the file's build table (Game version field) */
+  vs: Versions | null;
   set: (p: Partial<MissionsState>) => void;
   facets: { givers: Facet[]; factions: Facet[] };
   nFilters: number;
@@ -152,8 +164,8 @@ export function ListTools({ st, set, facets, nFilters, onClear, children }: {
     <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
       <GroupSort st={st} set={set} />
       {children}
-      <MoreFilters active={nMore} onClear={() => set(clearMore())}>
-        <MoreFields st={st} set={set} facets={facets} />
+      <MoreFilters active={nMore} onClear={() => set(clearMore(st))}>
+        <MoreFields st={st} set={set} facets={facets} vs={vs} />
       </MoreFilters>
       <Button size="xs" variant="ghost" disabled={nFilters === 0} onClick={onClear} title="Chips and More filters back to their defaults (the search stays)">Clear filters</Button>
     </div>
@@ -161,7 +173,7 @@ export function ListTools({ st, set, facets, nFilters, onClear, children }: {
 }
 
 /** the More filters fields: giver, faction, most reputation needed, minimum payout, no standing, source, unreleased */
-function MoreFields({ st, set, facets }: { st: MissionsState; set: (p: Partial<MissionsState>) => void; facets: { givers: Facet[]; factions: Facet[] } }) {
+function MoreFields({ st, set, facets, vs }: { st: MissionsState; set: (p: Partial<MissionsState>) => void; facets: { givers: Facet[]; factions: Facet[] }; vs: Versions | null }) {
   const opt = (all: string, list: Facet[]) => [{ value: "", label: all }, ...list.map((f) => ({ value: f.value, label: f.n ? `${f.label} (${f.n})` : f.label }))];
   return (
         <div className="flex flex-col gap-3">
@@ -192,6 +204,7 @@ function MoreFields({ st, set, facets }: { st: MissionsState; set: (p: Partial<M
               ] as { value: MissionsState["src"]; label: string; tip?: string }[]} />
           </Field>
           <Checkbox label="Include unreleased" help="notForRelease / workInProgress records: developer or test content" checked={st.dev} onCheckedChange={(v) => set({ dev: v })} />
+          <VersionField v={vs} ver={st.ver} vb={st.vb} idPrefix="mi" onChange={(p) => set(p)} srcs={st.src === "b" ? ["b"] : st.src === "all" ? ["c", "l", "b"] : ["c", "l"]} />
         </div>
   );
 }
