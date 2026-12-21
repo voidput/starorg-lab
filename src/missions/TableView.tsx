@@ -10,7 +10,7 @@ import { AwardDot, awardHint } from "./AwardBadge.tsx";
 import { VariantNumbers } from "./Details.tsx";
 import { entryBest, entryHas, entryPay, entrySpread, entrySys, fmtInt, fmtShort, rangeText, SORT_FIELDS, type Entry, type GroupStat, type MissionView, type TableRow } from "./model.ts";
 import { dirNum, dirStr, type MissionsState, type SortKey } from "./state.ts";
-import { GroupStatText } from "./ViewParts.tsx";
+import { GroupStatText, RepSplit } from "./ViewParts.tsx";
 
 /** a folded set whose variants differ in est. time or difficulty: says so in the row's tooltip */
 function spreadTitle(e: Entry): string {
@@ -42,12 +42,14 @@ export function RewardCells({ v, e, compact }: { v: MissionView; e: Entry | null
   const calc = e ? e.vars.some((x) => x.calc) : v.calc;
   return (
     <span className={cn("inline-grid items-center gap-x-1.5 text-right font-mono text-xs tabular-nums",
-      compact ? "grid-cols-[3.75rem_2.5rem] sm:grid-cols-[3.75rem_2.75rem_2.5rem]" : "grid-cols-[6rem_3.25rem_3.25rem_2rem]")}>
+      compact ? "grid-cols-[3.75rem_2.5rem] sm:grid-cols-[3.5rem_5.5rem_2.5rem]" : "grid-cols-[6rem_6.5rem_3.25rem_2rem]")}>
       <span className="whitespace-nowrap" title={pay ? (pay[0] === pay[1] ? `${fmtInt(pay[0])} ${v.cur || "aUEC"}` : `${fmtInt(pay[0])}–${fmtInt(pay[1])} ${v.cur || "aUEC"}: the stated payouts of its variants`) : calc ? "Calculated reward: the game files carry no amount for it" : "No payout stated"}>
         {pay ? (pay[0] === pay[1] ? fmtShort(pay[0]) : compact ? <><span className="font-sans text-muted">≤</span>{fmtShort(pay[1])}</> : `${fmtShort(pay[0])}–${fmtShort(pay[1])}`)
           : calc ? <span className="font-sans text-muted">calc.</span> : <Dash />}
       </span>
-      <span className={cn(v.rep ? "text-nominal-ink" : "text-muted", compact && "max-sm:hidden")} title={v.repTitle || undefined}>{v.rep ? `+${fmtShort(v.rep)}` : v.crep ? <span className="font-sans">calc.</span> : null}</span>
+      <span className={cn("whitespace-nowrap", v.rep ? "text-nominal-ink" : "text-muted", compact && "max-sm:hidden")} title={v.repTitle || undefined}>
+        {v.rep ? <RepSplit v={v} /> : v.crep ? <span className="font-sans">calc.</span> : null}
+      </span>
       <span className="inline-flex items-center justify-end gap-1" title={best ? `${bps} blueprint${bps === 1 ? "" : "s"}. ${awardHint(best)}` : undefined}>
         {bps ? <>{best && <AwardDot cls={best} />}{bps}<span className="font-sans text-[10px] text-muted">bp</span></> : null}
       </span>
@@ -110,7 +112,7 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
       },
       cellTitle: (r) => (r.child ? `${r.child.title} · ${r.child.sys.join(", ")}` : spreadTitle(r.e) ? `${r.e.v.title}\n${spreadTitle(r.e)}` : r.e.v.untitled ? `${r.e.v.title}\nName derived from the record ${r.e.v.record}: the game builds the title at run time` : r.e.v.title),
       // a phone: the width left beside the ×N toggle (3rem) and Rewards (~7.75rem), page padding and frame
-      cellClass: () => (phone ? "w-[calc(100vw-12.75rem)] min-w-[8rem] max-w-[calc(100vw-12.75rem)]" : compact ? "max-w-[10.5rem] min-w-[8rem] sm:max-w-[13rem] sm:min-w-[9rem]" : "max-w-[24rem] sm:max-w-[24rem] min-w-[14rem]"),
+      cellClass: () => (phone ? "w-[calc(100vw-12.75rem)] min-w-[8rem] max-w-[calc(100vw-12.75rem)]" : compact ? "max-w-[10.5rem] min-w-[8rem] sm:max-w-[11rem] sm:min-w-[9rem]" : "max-w-[24rem] sm:max-w-[24rem] min-w-[14rem]"),
     },
     {
       key: "vars", header: <span className="sr-only">Variants</span>, align: "center", help: "Contracts that differ only by system, place, payout, est. time, timers or difficulty (same title, giver, type, standing, rewards and prerequisites), folded into one row",
@@ -146,7 +148,7 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
     },
     {
       key: "pay", header: "Rewards", divider: true, sortValue: sv("pay"), firstDir: -1,
-      help: "Payout (stated amounts only; calc. = calculated at run time, no number in the files) · reputation on success · blueprints (dot = surest award: orange Guaranteed, blue From a pool, yellow By chance) · item rewards. Sorts by payout.",
+      help: "Payout (stated amounts only; calc. = calculated at run time, no number in the files) · reputation on success per faction (G = the guild's part, then the company's; ≠ = the two differ) · blueprints (dot = surest award: orange Guaranteed, blue From a pool, yellow By chance) · item rewards. Sorts by payout.",
       cell: (r) => <RewardCells v={r.child ?? r.e.v} e={r.child ? null : r.e} compact={compact} />,
     },
   ];

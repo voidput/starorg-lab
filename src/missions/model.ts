@@ -43,6 +43,16 @@ export interface MissionView {
   /** sum of positive reputation on success, and one line per entry for the cell title */
   rep: number;
   repTitle: string;
+  /** the positive entries one by one, guild entries first: who gets it, in which scope, how much */
+  repParts: RepPart[];
+  /** the guild it pays reputation with (name without "Guild": "Mercenary") and its URL value; null = none */
+  guild: string | null;
+  guildKey: string | null;
+  /** reputation paid to the guild, and to everyone else (the company); null = none */
+  guildRep: number | null;
+  ownRep: number | null;
+  /** pays both a guild and a company, and the two amounts differ */
+  repDiffers: boolean;
   /** reputation on success is calculated (no amount in the files) */
   crep: boolean;
   /** lowest reputation a standing rule asks for, and that standing's name */
@@ -127,6 +137,16 @@ function difficulty(r: MissionRow): number | null {
   return r.dl ?? null;
 }
 
+export interface RepPart { name: string; scope: string; amount: number; guild: boolean }
+/** the scope the files give guild reputation */
+const GUILD_SCOPE = "Guild";
+/** a guild's short name: its record after "Guild_", else its name without the word */
+const guildShort = (d: MissionsData, f: number) => {
+  const rec = d.factions[f]?.[0] ?? "", m = /Guild_([A-Za-z0-9]+)$/.exec(rec);
+  return (m ? m[1].replace(/([a-z])([A-Z])/g, "$1 $2") : factionName(d, f).replace(/\bGuild\b/gi, "").trim()) || factionName(d, f);
+};
+export const guildKeyOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
 /** one row decoded; `chain` gives its chain id and step (buildModel), else -1 / 0 */
 export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView {
   const d = ix.d, r = d.rows[i];
@@ -137,6 +157,14 @@ export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView
   const pos = (r.rep ?? []).filter((x) => x[2] !== 0);
   const fs = missionFactions(r);
   const factions = fs.map((f) => factionName(d, f));
+  const gain = pos.filter((x) => x[2] > 0);
+  const isGuild = (x: (typeof gain)[number]) => d.scopes[x[1]] === GUILD_SCOPE;
+  const repParts: RepPart[] = [...gain.filter(isGuild), ...gain.filter((x) => !isGuild(x))]
+    .map((x) => ({ name: factionName(d, x[0]), scope: scopeName(d, x[1], x[0]), amount: x[2], guild: isGuild(x) }));
+  const gFirst = gain.find(isGuild);
+  const guild = gFirst ? guildShort(d, gFirst[0]) : null;
+  const sum = (g: boolean) => { const l = repParts.filter((p) => p.guild === g); return l.length ? l.reduce((a, p) => a + p.amount, 0) : null; };
+  const guildRep = sum(true), ownRep = sum(false);
   const places = (r.pl ?? []).map((p) => d.places[p]?.[0]).filter((x): x is string => !!x);
   const giver = missionGiver(d, r);
   const sys = systemsOf(r.sy);
@@ -153,6 +181,7 @@ export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView
     repTitle: [...pos.map(([f, sc, a]) => `${factionName(d, f)} (${scopeName(d, sc, f)}): ${a > 0 ? "+" : ""}${fmtInt(a)}`),
       ...(r.crep ?? []).map(([f, sc]) => `${factionName(d, f)} (${scopeName(d, sc, f)}): calculated, no amount in the files`)].join("\n"),
     crep: !!r.crep?.length,
+    repParts, guild, guildKey: guild ? guildKeyOf(guild) : null, guildRep, ownRep, repDiffers: guildRep !== null && ownRep !== null && guildRep !== ownRep,
     minRep: minRep(d, r), standing: standingNeeded(d, r), needsRep: needsStanding(d, r),
     track: rule ? `${rule[0]}|${rule[1]}` : null,
     trackLabel: rule ? (rule[0] >= 0 ? `${factionName(d, rule[0])}${scope && d.scopes[rule[1]] !== "FactionReputation" ? ` · ${scope}` : ""}` : `${scope} (no faction stated)`) : null,
@@ -276,7 +305,7 @@ export function rewardsOf(v: MissionView): RewardKey[] {
   return out;
 }
 
-export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">;
+export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "guild" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">;
 
 const passType = (v: MissionView, f: ViewFilter) => !f.type.length || (v.typeKey !== null && f.type.includes(v.typeKey));
 const passSys = (v: MissionView, m: number) => !m || (v.sysMask & m) !== 0;
@@ -292,6 +321,7 @@ function passBase(ix: MissionIndex, v: MissionView, f: ViewFilter, ws: string[])
   if (!f.dev && v.unreleased) return false;
   if (f.giver && v.giver !== f.giver) return false;
   if (f.faction && !v.factionSlugs.includes(factionSlug(f.faction))) return false;
+  if (f.guild && v.guildKey !== f.guild) return false;
   if (f.pay > 0 && (v.payTop ?? 0) < f.pay) return false;
   if (f.norep && v.needsRep) return false;
   if (f.maxrep > 0 && v.minRep !== null && v.minRep > f.maxrep) return false;
@@ -328,6 +358,17 @@ export function filterViews(ix: MissionIndex, views: readonly MissionView[], f: 
  *  unreleased settings let through (`scope`), so a count is what picking the option can show; values with no such row
  *  are left out. */
 export interface Facet { value: string; label: string; n: number }
+/** the guilds the listed views pay reputation with, by name, each with its count (the More filters Guild select) */
+export function guildFacets(views: readonly MissionView[], scope: { src: MissionsState["src"]; dev: boolean } = { src: "all", dev: true }): Facet[] {
+  const m = new Map<string, Facet>();
+  for (const v of views) {
+    if (!v.guild || !v.guildKey || (!scope.dev && v.unreleased) || (scope.src === "b" ? v.s !== "b" : scope.src === "c" ? v.s === "b" : false)) continue;
+    const f = m.get(v.guildKey) ?? { value: v.guildKey, label: v.guild, n: 0 };
+    f.n++; m.set(v.guildKey, f);
+  }
+  return [...m.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
 export function facets(d: MissionsData, scope: { src: MissionsState["src"]; dev: boolean } = { src: "all", dev: true }): { givers: Facet[]; factions: Facet[]; types: Facet[] } {
   const rows = (Array.isArray(d.rows) ? d.rows : []).filter((r) =>
     (scope.dev || !r.nr) && (scope.src === "all" || (scope.src === "b" ? r.s === "b" : r.s !== "b")));
@@ -383,6 +424,8 @@ export const SORT_FIELDS: Record<SortKey, (v: MissionView) => SortValue> = {
   law: (v) => (v.law === null ? null : v.law ? "illegal" : "lawful"),
   pay: (v) => v.payTop,
   rep: (v) => v.rep || null,
+  guildrep: (v) => v.guildRep,
+  ownrep: (v) => v.ownRep,
   standing: (v) => v.minRep,
   bp: (v) => v.bps || null,
   items: (v) => v.items || null,
@@ -399,6 +442,8 @@ export const SORT_OPTIONS: { value: SortKey; label: string; firstDir: 1 | -1 }[]
   { value: "sys", label: "System", firstDir: 1 },
   { value: "pay", label: "Payout", firstDir: -1 },
   { value: "rep", label: "Reputation", firstDir: -1 },
+  { value: "guildrep", label: "Guild reputation", firstDir: -1 },
+  { value: "ownrep", label: "Company reputation", firstDir: -1 },
   { value: "standing", label: "Standing needed", firstDir: 1 },
   { value: "bp", label: "Blueprints", firstDir: -1 },
   { value: "diff", label: "Difficulty", firstDir: 1 },

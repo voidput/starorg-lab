@@ -65,6 +65,12 @@ The baker refuses to write (exits non-zero) when:
 - Reputation: stated amounts -> `rep`; `results.calculatedReputation` -> `crep: [[faction, scope]]` (no amount;
   counts for the has=rep filter). Broker requirements with no faction (NPC reliability / fired scopes) keep faction
   index -1 and show the scope.
+- Reputation per faction (no bake change: `rep` already holds every success entry): an entry in the `Guild` scope
+  is the guild's part, the rest the company's (`MissionView.guildRep` / `ownRep` / `repParts`). The table, cards and
+  ladder show `G +150 ≠ +175` (≠ when the two differ, · when they match), the detail lists each faction with a
+  "guild and company amounts differ" tag. More filters has Guild (`guild=mercenary`), Sort has Guild reputation and
+  Company reputation (`sort=guildrep|ownrep`). LIVE: 278 released contracts pay a guild (Industrial 111, Mercenary
+  85, Transport 76, Science 6).
 - Timers (contracts only; broker entries state none): `rs` respawn and `lt` offer lifetime as `[time, variation]`,
   `cd` / `cdv` personal cooldown and its variation (only with `hasPersonalCooldown`), `ra` re-accept bits (1 after
   abandoning, 2 after failing), `ab` abandon cooldown (only when it can be accepted again after abandoning). The

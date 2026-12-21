@@ -116,7 +116,7 @@ export function PhoneFilters({ st, set, d, counts, facets, nFilters, onClear, fo
   set: (p: Partial<MissionsState>) => void;
   d: MissionsData;
   counts: Filtered["counts"];
-  facets: { givers: Facet[]; factions: Facet[] };
+  facets: { givers: Facet[]; factions: Facet[]; guilds: Facet[] };
   nFilters: number;
   onClear: () => void;
   /** the Fold variants switch */
@@ -141,7 +141,7 @@ export function PhoneFilters({ st, set, d, counts, facets, nFilters, onClear, fo
 export function ListTools({ st, set, facets, nFilters, onClear, children }: {
   st: MissionsState;
   set: (p: Partial<MissionsState>) => void;
-  facets: { givers: Facet[]; factions: Facet[] };
+  facets: { givers: Facet[]; factions: Facet[]; guilds: Facet[] };
   nFilters: number;
   onClear: () => void;
   /** extra tools at the end (Collapse all) */
@@ -161,7 +161,7 @@ export function ListTools({ st, set, facets, nFilters, onClear, children }: {
 }
 
 /** the More filters fields: giver, faction, most reputation needed, minimum payout, no standing, source, unreleased */
-function MoreFields({ st, set, facets }: { st: MissionsState; set: (p: Partial<MissionsState>) => void; facets: { givers: Facet[]; factions: Facet[] } }) {
+function MoreFields({ st, set, facets }: { st: MissionsState; set: (p: Partial<MissionsState>) => void; facets: { givers: Facet[]; factions: Facet[]; guilds: Facet[] } }) {
   const opt = (all: string, list: Facet[]) => [{ value: "", label: all }, ...list.map((f) => ({ value: f.value, label: f.n ? `${f.label} (${f.n})` : f.label }))];
   return (
         <div className="flex flex-col gap-3">
@@ -171,6 +171,9 @@ function MoreFields({ st, set, facets }: { st: MissionsState; set: (p: Partial<M
           </Field>
           <Field label="Faction" hint="Pays reputation with it, or needs standing with it">
             <Combobox aria-label="Faction" size="sm" value={st.faction} onValueChange={(v) => set({ faction: v })} options={opt("Any faction", facets.factions)} />
+          </Field>
+          <Field label="Guild" hint="Pays reputation with this guild (career board contracts)">
+            <Combobox aria-label="Guild" size="sm" value={st.guild} onValueChange={(v) => set({ guild: v })} options={opt("Any guild", facets.guilds)} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Most reputation needed" htmlFor="mi-maxrep" hint="Leaves out contracts whose standing needs more">

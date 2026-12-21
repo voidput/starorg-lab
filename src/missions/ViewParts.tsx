@@ -5,7 +5,26 @@ import type { KeyboardEvent } from "react";
 import { Highlight, type ListGroup } from "../ui/index.ts";
 import { cn } from "../ui/tokens.ts";
 import { AwardDot, awardHint } from "./AwardBadge.tsx";
-import { AWARD_LABEL, entryBest, entryHas, entryPay, entrySys, fmtInt, fmtShort, type Entry, type GroupStat } from "./model.ts";
+import { AWARD_LABEL, entryBest, entryHas, entryPay, entrySys, fmtInt, fmtShort, type Entry, type GroupStat, type MissionView } from "./model.ts";
+
+/** reputation as the row pays it: the guild's amount (marked G) and the company's, each on its own; "≠" between them
+ *  when the two differ, "·" when they match. One amount alone when only one side is paid. */
+export function RepSplit({ v, long }: { v: MissionView; long?: boolean }) {
+  const f = long ? fmtInt : fmtShort;
+  const g = v.guildRep !== null && (
+    <><span className="mr-0.5 rounded-xs border border-current px-0.5 font-sans text-[9px] font-semibold leading-none" aria-hidden>G</span><span className="sr-only">guild </span>+{f(v.guildRep)}</>
+  );
+  if (v.guildRep === null) return <>+{f(v.rep)}</>;
+  if (v.ownRep === null) return <>{g}</>;
+  return (
+    <>
+      {g}
+      {v.repDiffers ? <span className="mx-0.5 font-sans text-warning-ink" aria-hidden>≠</span> : <span className="mx-0.5 font-sans text-muted" aria-hidden>·</span>}
+      <span className="sr-only">{v.repDiffers ? ", differs from company " : ", company "}</span>+{f(v.ownRep)}
+    </>
+  );
+}
+
 
 /** "12 with blueprints · 8k–25k aUEC" on a group head (contracts counted with their variants) */
 export function GroupStatText({ g }: { g: ListGroup<Entry, GroupStat> }) {
@@ -33,7 +52,7 @@ export function RewardLine({ e, className }: { e: Entry; className?: string }) {
         {pay ? <>{pay[0] === pay[1] ? fmtInt(pay[0]) : `${fmtShort(pay[0])}–${fmtShort(pay[1])}`} <span className="font-sans text-muted">{v.cur || "aUEC"}</span></>
           : calc ? <span className="font-sans text-muted" title="The game works the payout out at run time: the files carry no number">payout calculated</span> : <span className="font-sans text-muted">no payout stated</span>}
       </span>
-      {(v.rep > 0 || v.crep) && <span className={cn("font-mono tabular-nums", v.rep ? "text-nominal-ink" : "text-muted")} title={v.repTitle}>{v.rep ? `+${fmtInt(v.rep)} rep` : "rep calculated"}</span>}
+      {(v.rep > 0 || v.crep) && <span className={cn("font-mono tabular-nums", v.rep ? "text-nominal-ink" : "text-muted")} title={v.repTitle}>{v.rep ? <><RepSplit v={v} long /> rep</> : "rep calculated"}</span>}
       {bps > 0 && best && (
         <span className="inline-flex items-center gap-1" title={awardHint(best)}>
           <AwardDot cls={best} /><span className="text-fg/90">{bps} blueprint{bps === 1 ? "" : "s"}</span><span className="text-muted max-sm:hidden">· {AWARD_LABEL[best]}</span>

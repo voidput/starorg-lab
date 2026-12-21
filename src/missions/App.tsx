@@ -18,7 +18,7 @@ import { FilterRow, ListTools, PhoneFilters, TopBar } from "./Controls.tsx";
 import { detailSubtitle, Details } from "./Details.tsx";
 import { LadderView } from "./LadderView.tsx";
 import {
-  blueprintNames, buildModel, entryHas, facets as facetsOf, filterViews, fmtInt, groupEntries, groupExtra, sortViews, toEntries,
+  blueprintNames, buildModel, entryHas, facets as facetsOf, filterViews, guildFacets, fmtInt, groupEntries, groupExtra, sortViews, toEntries,
   matchVia, withCurrent, withVariants, type MissionView, type Model,
 } from "./model.ts";
 import { activeFilters, clearFilters, closesOpen, DEFAULT, isSharedView, LS_KEY, parseState, toQuery, toSaved, type MissionsState, type SelSeen } from "./state.ts";
@@ -95,7 +95,7 @@ export function App() {
   // (Clear filters with a search set would otherwise look, for one render, like a filter change hiding the open contract)
   const fs = useDeferredValue(st);
   const q = fs.q;
-  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.src, fs.dev, fs.bp]);
+  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.guild, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.src, fs.dev, fs.bp]);
   const filtered = useMemo(() => (ix ? filterViews(ix, views, fs) : null), [ix, views, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = filtered?.rows ?? [];
   const sorted = useMemo(() => sortViews(rows, st.sort, st.dir), [rows, st.sort, st.dir]);
@@ -109,7 +109,8 @@ export function App() {
   const via = useCallback((v: MissionView) => (ix && q.trim() ? matchVia(ix, v, q) : null), [ix, q]);
   const hiddenInFolds = q.trim() ? rowsInFolded(groups, fold.folded) : 0;
   const facetBase = useMemo(() => (ix ? facetsOf(ix.d, { src: st.src, dev: st.dev }) : { givers: [], factions: [], types: [] }), [ix, st.src, st.dev]);
-  const facets = useMemo(() => ({ givers: withCurrent(facetBase.givers, st.giver), factions: withCurrent(facetBase.factions, st.faction) }), [facetBase, st.giver, st.faction]);
+  const guilds = useMemo(() => guildFacets(views, { src: st.src, dev: st.dev }), [views, st.src, st.dev]);
+  const facets = useMemo(() => ({ givers: withCurrent(facetBase.givers, st.giver), factions: withCurrent(facetBase.factions, st.faction), guilds: withCurrent(guilds, st.guild) }), [facetBase, guilds, st.giver, st.faction, st.guild]);
   const bpNames = useMemo(() => (ix ? blueprintNames(ix.d) : new Map<string, string>()), [ix]);
   const released = useMemo(() => views.filter((v) => !v.unreleased && v.s !== "b").length, [views]);
 

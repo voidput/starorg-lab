@@ -183,7 +183,18 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
           {v.pay !== null ? <>{fmtMoney(v.pay, v.cur)}{v.payMax !== null && v.payMax !== v.pay && <Muted> · up to {fmtMoney(v.payMax, v.cur)}</Muted>}</>
             : v.calc ? <span title="The game works the amount out at run time: the files carry no number">calculated</span> : <Muted>none stated</Muted>}
         </Fact>
-        <Fact k="Reputation">{repLine ? <span className={v.rep > 0 ? "text-nominal-ink" : undefined} title={v.repTitle}>{repLine}</span> : <Muted>none stated</Muted>}</Fact>
+        {v.repParts.length > 1 ? (
+          <Fact k="Reputation" wide>
+            <span className="flex flex-col gap-0.5">
+              {v.repParts.map((p, k) => (
+                <span key={k}><span className="text-nominal-ink">+{fmtInt(p.amount)}</span> {p.name} <Muted>· {p.guild ? "guild" : p.scope}</Muted></span>
+              ))}
+              {v.repDiffers && <span><Tag tone="warning">guild and company amounts differ</Tag></span>}
+            </span>
+          </Fact>
+        ) : (
+          <Fact k="Reputation">{repLine ? <><span className={v.rep > 0 ? "text-nominal-ink" : undefined}>{repLine}</span>{v.repParts[0] && <Muted> · {v.repParts[0].name}</Muted>}</> : <Muted>none stated</Muted>}</Fact>
+        )}
         <Fact k="Standing needed">{v.standing ? <>{v.standing}{v.minRep != null && <Muted> · {fmtInt(v.minRep)} rep</Muted>}</> : <Muted>none</Muted>}</Fact>
         <Fact k="Law">{v.law === null ? <Muted>not stated</Muted> : v.law ? "illegal" : "lawful"}</Fact>
         <Fact k="Systems" wide={v.places.length > 0}>
