@@ -17,6 +17,9 @@ Sources: parsed sc-gamedata datasets only (no raw records), so CI can bake from 
 - data/game-item-obtain.json (optional): other sources of a crafted item (loot, worn, Wikelo, contract award).
 - data/game-manufacturers.json (optional): maker names for codes no item names.
 
+- $FIRST_SEEN, else $SC_GAMEDATA/first-seen.json (optional): sc-gamedata-dumps' first-seen index (main branch,
+  repo root): the build each contract / blueprint was first seen in -> row `fs`, `pt` and the file's `seen`.
+
 Data dir: $SC_GAMEDATA (default <repo>/../sc-gamedata) / data (LIVE) or data-ptu (PTU).
 
 Usage:
@@ -31,6 +34,7 @@ import argparse
 import json
 import os
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -261,6 +265,49 @@ def check_strings(doc: dict, name: str, skip: tuple[str, ...] = ()) -> None:
             bad.append((p, s[:80]))
     if bad:
         raise SystemExit(f"{name}: {len(bad)} raw loc strings, e.g. {bad[:3]}")
+
+
+def first_seen_index() -> dict | None:
+    """The first-seen index of sc-gamedata-dumps ($FIRST_SEEN, else $SC_GAMEDATA/first-seen.json); None when absent."""
+    path = Path(os.environ.get("FIRST_SEEN") or GAMEDATA / "first-seen.json")
+    if not path.exists():
+        print(f"note: no {path}: rows carry no first-seen build", file=sys.stderr)
+        return None
+    doc = load(path)
+    if doc.get("_schema") != "first-seen@1":
+        raise SystemExit(f"{path}: schema {doc.get('_schema')!r}, expected first-seen@1")
+    return doc
+
+
+def add_first_seen(doc: dict, rows: list[dict], index: dict, kind: str, build: str | None) -> None:
+    """Row `fs` = the build a record was first seen in (index into doc["seen"]["builds"]), `pt` = 1 while no LIVE
+    build has had it. Builds newer than the baked one are not used: a row first seen later has no `fs`.
+    The baseline is the oldest build the index has for this kind: "first seen" there means "at or before"."""
+    k = (index.get("kinds") or {}).get(kind)
+    all_builds = index.get("builds") or []
+    if not k or not all_builds:
+        return
+    own = [b["build"] for b in all_builds]
+    last = own.index(build) if build in own else len(own) - 1
+    kind_builds = [i for i in k.get("builds") or [] if i <= last]
+    if not kind_builds:
+        return
+    base = k.get("baseline", kind_builds[0])
+    entries = k.get("entries") or {}
+    seen: dict[int, tuple[int, bool]] = {}
+    for n, r in enumerate(rows):
+        e = entries.get(r["id"])
+        if e and e[0] <= last:
+            seen[n] = (e[0], e[1] is None or e[1] > last)
+    used = sorted({base, *(i for i, _ in seen.values())})  # version order, the baseline first
+    for n, (i, ptu_only) in seen.items():
+        rows[n]["fs"] = used.index(i)
+        if ptu_only:
+            rows[n]["pt"] = 1
+    # the oldest published tag reads version "1.0": the version to show for "at or before" is the first real one
+    versions = [all_builds[i].get("version") for i in kind_builds if all_builds[i].get("version") not in (None, "", "1.0")]
+    doc["seen"] = {"builds": [[all_builds[i]["build"], all_builds[i].get("version") or "", all_builds[i].get("channel") or ""] for i in used],
+                   "base": used.index(base), "baseV": versions[0] if versions else ""}
 
 
 def write_index(page: str, channel: str, build: str | None) -> None:
@@ -799,6 +846,10 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
                   + [[b[1] for b in p["b"]] for p in mpools], "missions names")
     check_strings({k: v for k, v in blueprint_doc.items() if k not in ("missions", "rows")}, "blueprints")
     check_strings([[o["n"]] for o in brows] + [[m["t"]] for m in bmissions if m["t"]], "blueprints names")
+    index = first_seen_index()
+    if index:
+        add_first_seen(mission_doc, [r for r in rows if r["s"] != "b"], index, "contracts", build)
+        add_first_seen(blueprint_doc, brows, index, "blueprints", build)
     return mission_doc, blueprint_doc
 
 

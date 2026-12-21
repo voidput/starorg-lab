@@ -5,7 +5,7 @@
 import { MISSION_FILTER, SYSTEMS, type HasKind, type MissionFilter, type SortDir, type SystemName } from "../contracts/data.ts";
 
 /** sort keys (model.ts SORT_FIELDS has the same keys); law and items stay for old links */
-export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items", "diff", "time", "respawn", "guildrep", "ownrep"] as const;
+export const SORT_KEYS = ["title", "giver", "type", "sys", "law", "pay", "rep", "standing", "bp", "items", "diff", "time", "respawn", "guildrep", "ownrep", "added"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
 /** group-by modes ("" = none) */
@@ -23,6 +23,8 @@ export interface MissionsState {
   faction: string;
   /** guild whose reputation it pays (lower-case guild name: "mercenary"); "" = any */
   guild: string;
+  /** game version it was added in ("5.0"); "" = any */
+  added: string;
   /** type keys, any of */
   type: string[];
   sys: SystemName[];
@@ -52,7 +54,7 @@ export interface MissionsState {
 }
 
 export const DEFAULT: MissionsState = {
-  channel: "live", q: "", giver: "", faction: "", guild: "", type: [], sys: [], law: "", pay: 0, paid: false, norep: false, maxrep: 0,
+  channel: "live", q: "", giver: "", faction: "", guild: "", added: "", type: [], sys: [], law: "", pay: 0, paid: false, norep: false, maxrep: 0,
   has: [], src: "c", dev: false, bp: "", m: "", sort: "giver", dir: "asc", group: "giver", view: "table", vars: true,
 };
 export const LS_KEY = "lab:missions:v1";
@@ -66,6 +68,7 @@ export const BP_MAX = 12;
 const CHANNEL = /^[a-z0-9-]{1,16}$/;
 const TYPE = /^[A-Za-z0-9_.-]{1,48}$/;
 const GUILD = /^[a-z0-9-]{1,32}$/;
+const VERSION = /^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$/;
 const MAX_TEXT = 200;
 
 const csv = (v: string | null) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -94,6 +97,7 @@ const groupKey = (v: unknown): GroupKey | undefined => (v === "none" || v === ""
 const viewKey = (v: unknown): ViewKey | undefined => (VIEW_KEYS.includes(v as ViewKey) ? (v as ViewKey) : undefined);
 const dir = (v: unknown): SortDir | undefined => (v === "asc" || v === "desc" ? v : undefined);
 const guild = (v: unknown) => (v === "" ? "" : typeof v === "string" && GUILD.test(v.toLowerCase()) ? v.toLowerCase() : undefined);
+const version = (v: unknown) => (v === "" ? "" : typeof v === "string" && VERSION.test(v) ? v : undefined);
 const id = (v: unknown) => (typeof v === "string" && ID.test(v) ? v : undefined);
 
 /** query string -> the parts of the state it sets (unknown or bad values left out) */
@@ -105,6 +109,7 @@ export function parseQuery(search: string): Partial<MissionsState> {
   if (ch && CHANNEL.test(ch)) out.channel = ch;
   for (const k of ["q", "giver", "faction"] as const) if (q.has(k)) set(k, text(q.get(k)));
   if (q.has("guild")) set("guild", guild(q.get("guild")));
+  if (q.has("added")) set("added", version(q.get("added")));
   if (q.has("type")) set("type", typeList(csv(q.get("type"))));
   if (q.has("sys")) set("sys", sysList(csv(q.get("sys"))));
   if (q.has("has")) set("has", hasList(csv(q.get("has"))));
@@ -135,6 +140,7 @@ export function cleanSaved(s: unknown): Saved {
   if (typeof o.channel === "string" && CHANNEL.test(o.channel)) out.channel = o.channel;
   for (const k of ["q", "giver", "faction"] as const) set(k, text(o[k]));
   set("guild", guild(o.guild));
+  set("added", version(o.added));
   set("type", typeList(o.type));
   set("sys", sysList(o.sys));
   set("has", hasList(o.has));
@@ -175,6 +181,7 @@ export function toQuery(st: MissionsState): string {
   if (st.giver) q.set("giver", st.giver);
   if (st.faction) q.set("faction", st.faction);
   if (st.guild) q.set("guild", st.guild);
+  if (st.added) q.set("added", st.added);
   if (st.type.length) q.set("type", st.type.join(","));
   const sys = SYSTEMS.filter((s) => st.sys.includes(s));
   if (sys.length) q.set("sys", sys.join(","));
@@ -213,7 +220,7 @@ export function toFilter(st: MissionsState): MissionFilter {
 
 /** the filters inside "More filters" that are set (giver, faction, guild, standing, payout, source, unreleased) */
 export function moreCount(st: MissionsState): number {
-  return [!!st.giver, !!st.faction, !!st.guild, st.norep, st.maxrep > 0, st.pay > 0, st.src !== DEFAULT.src, st.dev !== DEFAULT.dev].filter(Boolean).length;
+  return [!!st.giver, !!st.faction, !!st.guild, !!st.added, st.norep, st.maxrep > 0, st.pay > 0, st.src !== DEFAULT.src, st.dev !== DEFAULT.dev].filter(Boolean).length;
 }
 
 /** filters that narrow the default view and that Clear filters clears (chips, More filters, blueprint link): not the
@@ -237,7 +244,7 @@ export const closesOpen = (was: SelSeen | null, now: SelSeen): boolean =>
 
 /** the More filters part back to defaults */
 export const clearMore = (): Partial<MissionsState> => ({
-  giver: "", faction: "", guild: "", norep: false, maxrep: 0, pay: 0, src: DEFAULT.src, dev: DEFAULT.dev,
+  giver: "", faction: "", guild: "", added: "", norep: false, maxrep: 0, pay: 0, src: DEFAULT.src, dev: DEFAULT.dev,
 });
 
 /** toggle one value in a list, keeping `order` */

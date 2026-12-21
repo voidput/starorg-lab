@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
-  award, awardRank, blueprintsHref, BLUEPRINT_FILTER, craftTime, filterBlueprints, filterMissions, indexBlueprints,
+  addedOf, award, awardRank, blueprintsHref, BLUEPRINT_FILTER, craftTime, filterBlueprints, filterMissions, indexBlueprints,
   indexMissions, isBlueprintsData, isMissionsData, MISSION_FILTER, missionsHref, missionTitle, needsStanding, oddsText,
   pageOf, poolAwards, recipeText, givesRep, statesPay, sortBy, systemMask, systemsOf, words, matches,
   craftStats, craftTotals, curveAt, curveTiers, curveValueText,
@@ -99,6 +99,15 @@ for (const mc of mIdx) {
     // "Clear the Board" (Eckhart Security, multi locate and eliminate): respawn 5 ± 2, no personal cooldown, no re-accept
     const ctb = rows.find((r) => r.id === "9fb393dd-ff74-43e8-a0f2-ab64b921028d");
     ok(!!ctb && ctb.rs?.join() === "5,2" && ctb.cd === undefined && ctb.ra === undefined && ctb.ab === undefined, `${tag}: Clear the Board respawns in 5 ± 2 with no personal cooldown`);
+  }
+  // first-seen builds: in version order, the baseline first; a row's fs indexes them
+  for (const [name, D] of [["missions", M], ["blueprints", B]] as const) {
+    const s = D.seen;
+    ok(!!s && s.base === 0 && s.builds.length > 1 && s.builds.every((b) => b.length === 3 && /^\d+\.\d+\.\d+\.\d+$/.test(b[0])) && /^\d+\.\d+$/.test(s.baseV)
+      && (D.rows as { fs?: number; pt?: 1 }[]).every((r) => r.fs === undefined || (Number.isInteger(r.fs) && r.fs >= 0 && r.fs < s.builds.length)),
+      `${tag}: ${name} first-seen builds (${s?.builds.length}, at or before ${s?.baseV}) cover every row's fs`);
+    ok(addedOf(s, { fs: 0 })?.version === null && addedOf(s, { fs: 0 })?.label === `≤ ${s!.baseV}` && addedOf(s, {}) === null && addedOf(undefined, { fs: 1 }) === null
+      && addedOf(s, { fs: s!.builds.length - 1, pt: 1 })?.ptuOnly === true, `${tag}: ${name} addedOf: baseline names no version, no fs = none`);
   }
   const bad: string[] = [];
   const chk = (c: boolean, what: string) => { if (!c && bad.length < 5) bad.push(what); };

@@ -4,8 +4,8 @@
 // rows. Index, odds and cross-links come from ../contracts/data.ts. No DOM, no React: tests/missions_state.test.ts
 // runs it in node.
 import {
-  awardRank, factionSlug, fold, minRep, missionFactions, missionGiver, missionTitle, missionType, needsStanding, poolAwards,
-  repGain, standingLabel, systemMask, systemsOf, words, type AwardClass, type HasKind, type MissionIndex, type MissionRow,
+  addedOf, awardRank, factionSlug, fold, minRep, missionFactions, missionGiver, missionTitle, missionType, needsStanding, poolAwards,
+  repGain, standingLabel, systemMask, systemsOf, words, type Added, type AwardClass, type HasKind, type MissionIndex, type MissionRow,
   type MissionsData, type SortDir, type SystemName,
 } from "../contracts/data.ts";
 import { standingNeeded } from "../contracts/extras.ts";
@@ -53,6 +53,8 @@ export interface MissionView {
   ownRep: number | null;
   /** pays both a guild and a company, and the two amounts differ */
   repDiffers: boolean;
+  /** when the files first had it (null: broker entry, or not in the first-seen index) */
+  added: Added | null;
   /** reputation on success is calculated (no amount in the files) */
   crep: boolean;
   /** lowest reputation a standing rule asks for, and that standing's name */
@@ -181,6 +183,7 @@ export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView
     repTitle: [...pos.map(([f, sc, a]) => `${factionName(d, f)} (${scopeName(d, sc, f)}): ${a > 0 ? "+" : ""}${fmtInt(a)}`),
       ...(r.crep ?? []).map(([f, sc]) => `${factionName(d, f)} (${scopeName(d, sc, f)}): calculated, no amount in the files`)].join("\n"),
     crep: !!r.crep?.length,
+    added: addedOf(d.seen, r),
     repParts, guild, guildKey: guild ? guildKeyOf(guild) : null, guildRep, ownRep, repDiffers: guildRep !== null && ownRep !== null && guildRep !== ownRep,
     minRep: minRep(d, r), standing: standingNeeded(d, r), needsRep: needsStanding(d, r),
     track: rule ? `${rule[0]}|${rule[1]}` : null,
@@ -305,7 +308,7 @@ export function rewardsOf(v: MissionView): RewardKey[] {
   return out;
 }
 
-export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "guild" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">;
+export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "guild" | "added" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">;
 
 const passType = (v: MissionView, f: ViewFilter) => !f.type.length || (v.typeKey !== null && f.type.includes(v.typeKey));
 const passSys = (v: MissionView, m: number) => !m || (v.sysMask & m) !== 0;
@@ -322,6 +325,7 @@ function passBase(ix: MissionIndex, v: MissionView, f: ViewFilter, ws: string[])
   if (f.giver && v.giver !== f.giver) return false;
   if (f.faction && !v.factionSlugs.includes(factionSlug(f.faction))) return false;
   if (f.guild && v.guildKey !== f.guild) return false;
+  if (f.added && v.added?.version !== f.added) return false;
   if (f.pay > 0 && (v.payTop ?? 0) < f.pay) return false;
   if (f.norep && v.needsRep) return false;
   if (f.maxrep > 0 && v.minRep !== null && v.minRep > f.maxrep) return false;
@@ -358,6 +362,17 @@ export function filterViews(ix: MissionIndex, views: readonly MissionView[], f: 
  *  unreleased settings let through (`scope`), so a count is what picking the option can show; values with no such row
  *  are left out. */
 export interface Facet { value: string; label: string; n: number }
+/** the game versions the listed views were added in, newest first (the More filters "Added in" select) */
+export function addedFacets(views: readonly MissionView[], scope: { src: MissionsState["src"]; dev: boolean } = { src: "all", dev: true }): Facet[] {
+  const m = new Map<string, { n: number; order: number }>();
+  for (const v of views) {
+    if (!v.added?.version || (!scope.dev && v.unreleased) || (scope.src === "b" ? v.s !== "b" : scope.src === "c" ? v.s === "b" : false)) continue;
+    const e = m.get(v.added.version) ?? { n: 0, order: 0 };
+    e.n++; e.order = Math.max(e.order, v.added.order); m.set(v.added.version, e);
+  }
+  return [...m].sort((a, b) => b[1].order - a[1].order).map(([value, e]) => ({ value, label: value, n: e.n }));
+}
+
 /** the guilds the listed views pay reputation with, by name, each with its count (the More filters Guild select) */
 export function guildFacets(views: readonly MissionView[], scope: { src: MissionsState["src"]; dev: boolean } = { src: "all", dev: true }): Facet[] {
   const m = new Map<string, Facet>();
@@ -426,6 +441,7 @@ export const SORT_FIELDS: Record<SortKey, (v: MissionView) => SortValue> = {
   rep: (v) => v.rep || null,
   guildrep: (v) => v.guildRep,
   ownrep: (v) => v.ownRep,
+  added: (v) => v.added?.order ?? null,
   standing: (v) => v.minRep,
   bp: (v) => v.bps || null,
   items: (v) => v.items || null,
@@ -449,6 +465,7 @@ export const SORT_OPTIONS: { value: SortKey; label: string; firstDir: 1 | -1 }[]
   { value: "diff", label: "Difficulty", firstDir: 1 },
   { value: "time", label: "Est. time", firstDir: 1 },
   { value: "respawn", label: "Respawn", firstDir: 1 },
+  { value: "added", label: "Added in", firstDir: -1 },
 ];
 export const firstDirOf = (k: string): 1 | -1 => SORT_OPTIONS.find((o) => o.value === k)?.firstDir ?? (k === "items" ? -1 : 1);
 

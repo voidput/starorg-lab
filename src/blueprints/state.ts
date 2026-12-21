@@ -28,7 +28,7 @@ export interface BlueprintsState extends BlueprintQuery {
 }
 
 export const DEFAULT: BlueprintsState = {
-  channel: "live", q: "", kind: [], where: [], own: "", type: "", size: [], mfr: "", mat: "", giver: "", sys: [], m: "",
+  channel: "live", q: "", kind: [], where: [], own: "", type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "", m: "",
   sort: "name", dir: 1, group: "kind", view: "table", list: "bp", bp: "", pc: "",
 };
 
@@ -36,7 +36,7 @@ export const DEFAULT: BlueprintsState = {
 export interface Saved { view?: string }
 
 /** every parameter the page reads */
-export const PARAMS = ["channel", "q", "kind", "from", "own", "type", "size", "mfr", "mat", "giver", "sys", "m", "bp", "pc",
+export const PARAMS = ["channel", "q", "kind", "from", "own", "type", "size", "mfr", "mat", "giver", "sys", "added", "m", "bp", "pc",
   "sort", "dir", "group", "view", "list"] as const;
 
 const KIND_IDS = KINDS.map((k) => k.id) as string[];
@@ -61,6 +61,7 @@ function fromQuery(search: string): BlueprintsState {
     mat: q.get("mat") ?? "",
     giver: q.get("giver") ?? "",
     sys: SYSTEMS.filter((s) => sys.includes(s.toLowerCase())) as SystemName[],
+    added: /^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$/.test(q.get("added") ?? "") ? q.get("added")! : "",
     m: id(q.get("m")),
     bp: id(q.get("bp")),
     pc: id(q.get("pc")),
@@ -106,6 +107,7 @@ export function toQuery(st: BlueprintsState): string {
   if (st.mat) q.set("mat", st.mat);
   if (st.giver) q.set("giver", st.giver);
   if (st.sys.length) q.set("sys", SYSTEMS.filter((s) => st.sys.includes(s)).join(","));
+  if (st.added) q.set("added", st.added);
   if (st.m) q.set("m", st.m);
   if (st.sort !== DEFAULT.sort) q.set("sort", st.sort);
   if (st.dir !== DEFAULT.dir) q.set("dir", st.dir > 0 ? "asc" : "desc");
@@ -121,18 +123,18 @@ export const toSaved = (st: BlueprintsState): Saved => ({ view: toQuery({ ...st,
 
 /** the filter part (what the rows are scanned with) */
 export function toFilter(st: BlueprintQuery): BlueprintQuery {
-  const { q, kind, where, own, type, size, mfr, mat, giver, sys, m } = st;
-  return { q, kind, where, own, type, size, mfr, mat, giver, sys, m };
+  const { q, kind, where, own, type, size, mfr, mat, giver, sys, added, m } = st;
+  return { q, kind, where, own, type, size, mfr, mat, giver, sys, added, m };
 }
 
 /** a filter away from the defaults that "Clear filters" clears: not the mode, not the search */
 export const isFiltered = (st: BlueprintsState): boolean =>
   st.kind.length > 0 || st.where.length > 0 || st.type !== "" || st.size.length > 0 || st.mfr !== "" || st.mat !== ""
-  || st.giver !== "" || st.sys.length > 0 || st.m !== "";
+  || st.giver !== "" || st.sys.length > 0 || st.added !== "" || st.m !== "";
 
 /** chips and More filters back to the defaults; mode, search, sort, grouping, view and selection kept */
 export const clearFilters = (st: BlueprintsState): BlueprintsState =>
-  ({ ...st, kind: [], where: [], type: "", size: [], mfr: "", mat: "", giver: "", sys: [], m: "" });
+  ({ ...st, kind: [], where: [], type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "", m: "" });
 
 /** the More filters back to the defaults */
-export const clearMore = (st: BlueprintsState): BlueprintsState => ({ ...st, type: "", size: [], mfr: "", mat: "", giver: "", sys: [] });
+export const clearMore = (st: BlueprintsState): BlueprintsState => ({ ...st, type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "" });

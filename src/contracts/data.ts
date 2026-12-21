@@ -85,6 +85,47 @@ export interface MissionRow {
   mp?: number;
   /** number of subcontracts */
   sub?: number;
+  /** first seen in `seen.builds[fs]` (absent: broker entry, or newer than the first-seen index); 1 = no LIVE build has had it */
+  fs?: number; pt?: 1;
+}
+
+/** the builds records were first seen in (scripts/build_contracts.py add_first_seen, from sc-gamedata-dumps
+ *  first-seen.json), in version order. `base` = the oldest build the index has for this file: a record first seen
+ *  there was added at or before it. `baseV` = the game version to name for that ("4.10"). */
+export interface SeenInfo { builds: [build: string, version: string, channel: string][]; base: number; baseV: string }
+
+/** when a record was added, for display */
+export interface Added {
+  /** "5.0", or "≤ 4.10" for a record already in the oldest build */
+  label: string;
+  /** the game version it was added in; null = at or before the oldest build (no "added in" can be said) */
+  version: string | null;
+  build: string;
+  channel: string;
+  ptuOnly: boolean;
+  /** sort order: the index into seen.builds */
+  order: number;
+}
+
+export function addedOf(seen: SeenInfo | undefined, r: { fs?: number; pt?: 1 }): Added | null {
+  const b = seen && r.fs !== undefined ? seen.builds[r.fs] : undefined;
+  if (!seen || !b) return null;
+  const baseline = r.fs === seen.base;
+  return { label: baseline ? `≤ ${seen.baseV || b[1]}` : b[1], version: baseline ? null : b[1], build: b[0], channel: b[2], ptuOnly: !!r.pt, order: r.fs! };
+}
+
+/** one sentence for a detail panel */
+export function addedText(a: Added): string {
+  if (a.version === null) return `At or before ${a.label.slice(2)}: already in the oldest published build (${a.build})`;
+  return `Added in ${a.version}: first seen in build ${a.build}${a.channel ? ` (${a.channel})` : ""}${a.ptuOnly ? ", not on LIVE yet" : ""}`;
+}
+
+/** the versions records were added in, newest first, each with its row count (the "Added in" filter) */
+export function addedVersions(seen: SeenInfo | undefined, rows: readonly { fs?: number; pt?: 1 }[]): { value: string; label: string; n: number }[] {
+  const m = new Map<string, number>();
+  for (const r of rows) { const a = addedOf(seen, r); if (a?.version) { m.set(a.version, (m.get(a.version) ?? 0) + 1) } }
+  const order = (v: string) => Math.max(...(seen?.builds ?? []).map((b, i) => (b[1] === v ? i : -1)));
+  return [...m].map(([value, n]) => ({ value, label: value, n })).sort((a, b) => order(b.value) - order(a.value));
 }
 
 export interface MissionPool {
@@ -98,6 +139,8 @@ export interface MissionPool {
 
 export interface MissionsData {
   channel: string; build: string; extracted?: string;
+  /** first-seen builds of the rows (absent when baked without the index) */
+  seen?: SeenInfo;
   /** the dump's note when its localisation is limited (no description text, fewer titles) */
   redacted?: string;
   counts: { contracts: number; legacy: number; broker: number; released: number; payout: number; calculated: number; untitled: number };
@@ -149,6 +192,8 @@ export interface BlueprintRow {
   rx?: 1;
   /** other sources of the crafted item: 1 loot, 2 worn by an NPC, 4 Wikelo trade, 8 contract item award */
   alt?: number;
+  /** as MissionRow.fs / pt */
+  fs?: number; pt?: 1;
 }
 
 export interface BlueprintPool {
@@ -177,6 +222,8 @@ export type QualityCurve = [kind: 0 | 1, ranges: [from: number, to: number, atFr
 
 export interface BlueprintsData {
   channel: string; build: string; extracted?: string;
+  /** first-seen builds of the rows (absent when baked without the index) */
+  seen?: SeenInfo;
   /** awarded: a released contract can award it; awardedUnreleased: only unreleased contracts can */
   counts: { blueprints: number; awarded: number; awardedUnreleased?: number; pools: number; missions: number; obtain: boolean };
   types: string[];

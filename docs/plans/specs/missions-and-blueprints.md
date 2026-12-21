@@ -265,6 +265,8 @@ of which descriptions 0.84 MB; blueprints is well under 1 MB. The baker prints s
 | `sh` | 0 | Cannot be shared (absent = shareable or not stated) | `canBeShared === false` |
 | `mp` | number | Max players per instance when not 1 | `availability.maxPlayersPerInstance` |
 | `sub` | number | Number of subcontracts | `subContracts.length` |
+| `fs` | number | Index into the file's `seen.builds`: the build it was first seen in (`c`, `l` rows in the index) | `first-seen.json` `kinds.contracts.entries[id][0]` |
+| `pt` | 1 | No LIVE build has had it yet | `entries[id][1]` null or newer than the baked build |
 
 Success rule for `rep`, `giv`, `bp`, `it`: an entry with no `outcomes`, or with slot 0 among its `outcomes`, is
 read as given on success. `rep` and `giv` keep only those; `bp` and `it` keep the rest with `oc` 1 (an empty

@@ -2,7 +2,7 @@
 // them under it. Windowed (kit GroupedTable): group heads fold, header click sorts, row click or Enter opens the
 // detail, arrow keys move. Columns that matter first, so it fits 1280 px with the detail open.
 import { ChevronRight, Package } from "lucide-react";
-import { SYSTEMS, type SystemName } from "../contracts/data.ts";
+import { addedText, SYSTEMS, type SystemName } from "../contracts/data.ts";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { GroupedTable, Highlight, Tag, type Column, type ListGroup, type ListHandle, type ListItem } from "../ui/index.ts";
 import { cn } from "../ui/tokens.ts";
@@ -146,6 +146,13 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
       cellTitle: (r) => { const v = r.child ?? r.e.v; return v.minRep != null ? `${v.standing}: ${fmtInt(v.minRep)} reputation` : undefined; },
       cellClass: () => (compact ? "max-w-[6.5rem] truncate" : "max-w-[10rem] truncate"),
     },
+    // the wide table only: with the detail open or below 1440 px it is in the detail and the "Added in" filter
+    ...(compact ? [] : [{
+      key: "added", header: "Added", align: "left", sortValue: sv("added"), firstDir: -1,
+      help: "Game version the contract first appeared in the files. ≤ = already in the oldest published build, so no version can be named. Broker entries have none.",
+      cell: (r) => { const a = (r.child ?? r.e.v).added; return a ? <span className={cn("font-mono text-xs tabular-nums", a.version ? "text-fg/90" : "text-muted")}>{a.label}{a.ptuOnly && <span className="font-sans text-[10px] text-warning-ink"> PTU</span>}</span> : <Dash />; },
+      cellTitle: (r) => { const a = (r.child ?? r.e.v).added; return a ? addedText(a) : undefined; },
+    } satisfies Column<TableRow>]),
     {
       key: "pay", header: "Rewards", divider: true, sortValue: sv("pay"), firstDir: -1,
       help: "Payout (stated amounts only; calc. = calculated at run time, no number in the files) · reputation on success per faction (G = the guild's part, then the company's; ≠ = the two differ) · blueprints (dot = surest award: orange Guaranteed, blue From a pool, yellow By chance) · item rewards. Sorts by payout.",

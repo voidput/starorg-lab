@@ -8,7 +8,7 @@ import {
   filterMissions, fold, indexMissions, isMissionsData, MISSION_FILTER, missionsHref, repGain, type MissionsData,
 } from "../src/contracts/data.ts";
 import {
-  blueprintNames, buildModel, cardRows, type MissionView, chainSteps, diffRanges, entryBest, entryPay, entrySpread, facets, rangeText, typeChips, varRange, filterViews, fmtMoney, groupEntries, groupExtra, guildFacets,
+  blueprintNames, buildModel, cardRows, type MissionView, chainSteps, diffRanges, entryBest, entryPay, entrySpread, facets, rangeText, typeChips, varRange, filterViews, fmtMoney, groupEntries, groupExtra, guildFacets, addedFacets,
   itemGroups, ladderRungs, ladderTracks, longSpan, rewardsOf, timerText, SORT_FIELDS, SORT_OPTIONS, sortViews, toEntries, variantKey, withCurrent, withVariants,
 } from "../src/missions/model.ts";
 import {
@@ -27,7 +27,7 @@ ok(toQuery(DEFAULT) === "", "defaults give an empty query");
 ok(JSON.stringify(parseState("")) === JSON.stringify(DEFAULT), "empty query + nothing saved = defaults");
 ok(JSON.stringify(toFilter(DEFAULT)) === JSON.stringify(MISSION_FILTER), "default filter = MISSION_FILTER");
 const full: MissionsState = {
-  ...DEFAULT, channel: "ptu", q: "salvage nyx", giver: "Adagio Holdings", faction: "Lawful_AdagioHoldings", guild: "mercenary", type: ["salvage", "delivery"],
+  ...DEFAULT, channel: "ptu", q: "salvage nyx", giver: "Adagio Holdings", faction: "Lawful_AdagioHoldings", guild: "mercenary", added: "5.0", type: ["salvage", "delivery"],
   sys: ["Pyro", "Nyx"], law: "lawful", pay: 25000, paid: true, norep: true, maxrep: 5000, has: ["bp", "rep"], src: "all", dev: true,
   bp: "6f72bc54-ddc6-4a08-b68e-0b8506cd43a8", m: "67608eaf-63b0-4d4f-9103-7960eeeb9166", sort: "pay", dir: "desc",
   group: "", view: "ladder", vars: false,
@@ -82,9 +82,9 @@ ok(opened.m === full.m && opened.q === full.q && opened.src === "all" && !isShar
   "a link that only opens a contract opens it on top of the saved view; a bp link is a whole view");
 
 // ---- helpers
-ok(activeFilters(DEFAULT) === 0 && activeFilters(full) === 14, "activeFilters counts each narrowing filter");
+ok(activeFilters(DEFAULT) === 0 && activeFilters(full) === 15, "activeFilters counts each narrowing filter");
 ok(activeFilters({ ...DEFAULT, q: "salvage" }) === 0, "the search alone is not a filter Clear filters clears");
-ok(moreCount(DEFAULT) === 0 && moreCount(full) === 8, "moreCount counts the More filters part");
+ok(moreCount(DEFAULT) === 0 && moreCount(full) === 9, "moreCount counts the More filters part");
 const cl = clearFilters(full);
 ok(activeFilters(cl) === 0 && cl.q === full.q && cl.channel === "ptu" && cl.sort === "pay" && cl.m === full.m && cl.view === "ladder" && cl.group === "" && !cl.vars,
   "clearFilters keeps the search, channel, sort, grouping, view, variant folding and the open contract");
@@ -138,6 +138,12 @@ for (const file of ["missions.json", "missions-ptu.json"]) {
   // reputation per faction: the guild's part and the company's part add up to the sum; a guild filter and its facet agree
   ok(views.every((v) => (v.guildRep ?? 0) + (v.ownRep ?? 0) === v.rep && v.repParts.reduce((x, p) => x + p.amount, 0) === v.rep
     && (v.guild === null) === (v.guildRep === null) && v.repDiffers === (v.guildRep !== null && v.ownRep !== null && v.guildRep !== v.ownRep)), `${file}: guild + company reputation = the sum, row by row`);
+  // added in: every contract is in the first-seen index, broker entries are not; 396 came with 5.0
+  const af = addedFacets(views, { src: "all", dev: true });
+  ok(!!d.seen && views.every((v) => (v.added !== null) === (v.s !== "b")) && af.length === 1 && af[0].value === "5.0" && af[0].n === 396
+    && F({ added: "5.0", dev: true }).rows.every((v) => v.added?.version === "5.0") && views.filter((v) => v.added && !v.added.version).every((v) => v.added!.label === "≤ 4.10"),
+    `${file}: added in (${af.map((x) => `${x.value} ${x.n}`).join(", ")}): contracts only, baseline reads "≤ 4.10"`);
+  ok(sortViews(def.rows, "added", "desc")[0].added?.version === "5.0", `${file}: added desc: newest first`);
   const gf = guildFacets(views, { src: "c", dev: false });
   ok(gf.length >= 4 && ["industrial", "mercenary", "transport", "science"].every((g) => gf.some((x) => x.value === g))
     && gf.every((x) => x.n > 0 && F({ guild: x.value }).rows.length === x.n && F({ guild: x.value }).rows.every((v) => v.guildKey === x.value)), `${file}: guild facets (${gf.map((x) => `${x.label} ${x.n}`).join(", ")}) = what the guild filter lists`);

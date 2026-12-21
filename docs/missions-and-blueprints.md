@@ -65,6 +65,15 @@ The baker refuses to write (exits non-zero) when:
 - Reputation: stated amounts -> `rep`; `results.calculatedReputation` -> `crep: [[faction, scope]]` (no amount;
   counts for the has=rep filter). Broker requirements with no faction (NPC reliability / fired scopes) keep faction
   index -1 and show the scope.
+- Added in (both pages): the baker joins `first-seen.json` of `voidput/sc-gamedata-dumps` (root of `main`;
+  `$FIRST_SEEN`, else `$SC_GAMEDATA/first-seen.json`; optional, a bake without it carries no versions and says so).
+  File `seen = {builds: [[build, version, channel]], base, baseV}` (builds in version order, only those used), row
+  `fs` = index of the build it was first seen in, `pt` 1 = no LIVE build has had it yet. A row first seen in the
+  oldest build (`fs === base`) was added at or before it: shown as `≤ 4.10`, never "added in". Builds newer than the
+  baked one are ignored. `addedOf` / `addedText` / `addedVersions` in `src/contracts/data.ts`. Both pages: Added
+  column (Missions: wide table only; Blueprints: when it fits), More filters "Added in" (`added=5.0`), Sort "Added
+  in" (`sort=added`), a line in the detail; Missions cards tag `added 5.0`. LIVE 5.0.205.33738: 396 contracts and 87
+  blueprints added in 5.0, 27 blueprints in 4.10. `data-sync.yml` fetches the index and sets `FIRST_SEEN`.
 - Reputation per faction (no bake change: `rep` already holds every success entry): an entry in the `Guild` scope
   is the guild's part, the rest the company's (`MissionView.guildRep` / `ownRep` / `repParts`). The table, cards and
   ladder show `G +150 ≠ +175` (≠ when the two differ, · when they match), the detail lists each faction with a

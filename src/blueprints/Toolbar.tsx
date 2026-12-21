@@ -122,6 +122,10 @@ export function Toolbar({ st, set, counts, fc, prog, mission, data, groupIds, fo
           <Combobox aria-label="Maker" size="sm" className="w-full" value={st.mfr} onValueChange={(mfr) => set({ mfr })}
             options={withCurrent([{ value: "", label: "all makers" }, ...fc.makers.map((m) => ({ value: m.code, label: `${m.name} (${n(m.n)})` }))], st.mfr)} />
         </Field>
+        <Field label="Added in">
+          <Combobox aria-label="Added in" size="sm" className="w-full" value={st.added} onValueChange={(added) => set({ added })}
+            options={withCurrent([{ value: "", label: "any version" }, ...fc.added.map((a) => ({ value: a.value, label: `${a.value} (${n(a.n)})` }))], st.added)} />
+        </Field>
         <Field label="Material">
           <Combobox aria-label="Material" size="sm" className="w-full" value={st.mat} onValueChange={(mat) => set({ mat })}
             options={withCurrent([{ value: "", label: "any material" }, ...fc.mats.map((m) => ({ value: m.name, label: `${m.name} (${n(m.n)})`, group: m.item ? "Items" : "Resources" }))], st.mat)} />

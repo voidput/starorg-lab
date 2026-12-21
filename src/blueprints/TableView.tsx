@@ -5,7 +5,7 @@
 // order while they fit; Best way takes the room left; name + award and Owned below 600 px. So the table never scrolls
 // sideways, with or without the detail beside it. Header clicks sort, a row (or Enter) opens the detail, arrow keys move.
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
-import { systemsOf, type BlueprintIndex } from "../contracts/data.ts";
+import { addedText, systemsOf, type BlueprintIndex } from "../contracts/data.ts";
 import type { Column } from "../ui/DataTable.tsx";
 import { GroupedTable } from "../ui/GroupedTable.tsx";
 import { Highlight } from "../ui/Highlight.tsx";
@@ -22,6 +22,7 @@ export type Stat = { n: number; of: number };
 
 // fixed widths of the optional columns (OPTIONAL_COLS), as classes Tailwind can see
 const W_SIZE = "w-[72px] min-w-[72px] max-w-[72px]", W_TYPE = "w-[112px] min-w-[112px] max-w-[112px]", W_MAKER = "w-[128px] min-w-[128px] max-w-[128px]";
+const W_ADDED = "w-[76px] min-w-[76px] max-w-[76px]";
 const W_TIME = "w-[104px] min-w-[104px] max-w-[104px]", W_MATS = "w-[272px] min-w-[272px] max-w-[272px]";
 const W_CONTR = "w-[92px] min-w-[92px] max-w-[92px]", W_CONTR_S = "w-[72px] min-w-[72px] max-w-[72px]";
 
@@ -138,6 +139,9 @@ export function TableView({ ix, items, owned, onOwn, via, q, sort, onSort, onTog
         cell: (v) => (v.contracts ? n(v.contracts) : <Dash />), cellTitle: (v) => (v.dev ? `+${v.dev} unreleased` : undefined),
         cellClass: () => (fit.shortContracts ? W_CONTR_S : W_CONTR) },
     );
+    if (has("added")) cols.push({ ...c("added"), header: "Added", align: "left", help: "Game version the blueprint first appeared in the files. ≤ = already in the oldest published build, so no version can be named.",
+      cell: (v) => (v.added ? <span className={cn("font-mono tabular-nums", v.added.version ? "text-fg/90" : "text-muted")}>{v.added.label}{v.added.ptuOnly && <span className="font-sans text-[10px] text-warning-ink"> PTU</span>}</span> : <Dash />),
+      cellClass: () => W_ADDED, cellTitle: (v) => (v.added ? addedText(v.added) : undefined) });
     if (has("maker")) cols.push({ ...c("maker"), header: "Maker", align: "left", cell: (v) => (v.maker ? <Highlight text={v.maker} q={q} /> : <Dash />),
       cellClass: () => cn("truncate font-sans", W_MAKER), cellTitle: (v) => (v.maker ? `${v.maker} (${v.makerCode})` : undefined) });
     if (has("time")) cols.push({ ...c("time"), header: "Craft time", cell: (v) => v.craft || <Dash />, cellClass: () => W_TIME });

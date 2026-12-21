@@ -5,7 +5,7 @@
 // right pane.
 import { ExternalLink } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { altSources, craftStats, craftTotals, curveAt, curveTiers, curveValueText, missionsHref, oddsText, systemsOf, type BlueprintIndex, type CraftStat } from "../contracts/data.ts";
+import { addedText, altSources, craftStats, craftTotals, curveAt, curveTiers, curveValueText, missionsHref, oddsText, systemsOf, type BlueprintIndex, type CraftStat } from "../contracts/data.ts";
 import type { ContractExtra } from "../contracts/extras.ts";
 import { kitHref, kitItemOf } from "../contracts/kitlink.ts";
 import { materialHref } from "../resources/data.ts";
@@ -50,6 +50,7 @@ export function Facts({ v, q }: { v: BlueprintView; q: string }) {
     ["Size", sizeGradeLabel(v) || <Dash />],
     ["Maker", v.maker ? <><Highlight text={v.maker} q={q} /> <span className="font-mono text-[11px] text-muted">{v.makerCode}</span></> : <Dash />],
     ["Craft time", v.craft ? <span className="font-mono tabular-nums">{v.craft}</span> : <Dash />],
+    ["Added", v.added ? <span title={addedText(v.added)}>{v.added.version ?? `${v.added.label.slice(2)} or earlier`}{v.added.ptuOnly ? " · PTU only" : ""} <span className="font-mono text-[11px] text-muted">{v.added.build}</span></span> : <Dash />],
   ];
   return (
     <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-line-soft bg-void/30 px-3 py-2.5 text-xs sm:grid-cols-3">

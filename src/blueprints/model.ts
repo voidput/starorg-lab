@@ -5,7 +5,7 @@
 // No DOM, no React: tests/blueprints_state.test.ts runs it on the baked files.
 import {
   awardOdds, awardRank, craftTime, fold, kindLabel, KINDS, recipeText, SYSTEM_BIT, systemsOf, SYSTEMS, words,
-  type Award, type BlueprintIndex, type BlueprintKind, type BlueprintMission, type BlueprintsData, type SystemName,
+  type Award, type BlueprintIndex, type BlueprintKind, type BlueprintMission, type BlueprintsData, type SystemName, addedOf, addedVersions, type Added,
 } from "../contracts/data.ts";
 import type { ContractExtra } from "../contracts/extras.ts";
 import { readableRecord } from "../contracts/names.ts";
@@ -85,6 +85,8 @@ export interface BlueprintView {
   sys: number;
   /** givers of its released contracts (BlueprintsData.givers indices) */
   givers: number[];
+  /** when the files first had it (null: not in the first-seen index) */
+  added: Added | null;
   /** its own search text, folded, space padded: name, record, type, maker, materials */
   hay: string;
 }
@@ -109,7 +111,7 @@ export function buildRows(ix: BlueprintIndex): BlueprintView[] {
       contracts: new Set(live.map((s) => s.mission)).size,
       dev: new Set(src.filter((s) => s.dev).map((s) => s.mission)).size,
       best, bestMission: live[0]?.mission ?? -1, where: whereOf(best),
-      sys, givers: ix.givers[i] ?? [],
+      sys, givers: ix.givers[i] ?? [], added: addedOf(d.seen, r),
       hay: ` ${fold([r.n, r.k, type, mk?.[1] ?? "", mk?.[0] ?? "", ...(r.r ?? []).map(([, m]) => d.mats[m]?.[0] ?? "")].join(" "))} `,
     };
   });
@@ -169,6 +171,8 @@ export interface BlueprintQuery {
   mat: string;
   giver: string;
   sys: SystemName[];
+  /** game version it was added in ("5.0"); "" = any */
+  added: string;
   /** contract id: blueprints that contract's pools hold (a link from the Missions page) */
   m: string;
 }
@@ -184,8 +188,8 @@ export interface Scan {
 }
 
 /** the "More filters" fields a row fails */
-export function moreFails(ix: BlueprintIndex, v: BlueprintView, f: BlueprintQuery): ("type" | "size" | "mfr" | "mat" | "giver" | "sys")[] {
-  const d = ix.d, out: ("type" | "size" | "mfr" | "mat" | "giver" | "sys")[] = [];
+export function moreFails(ix: BlueprintIndex, v: BlueprintView, f: BlueprintQuery): ("type" | "size" | "mfr" | "mat" | "giver" | "sys" | "added")[] {
+  const d = ix.d, out: ("type" | "size" | "mfr" | "mat" | "giver" | "sys" | "added")[] = [];
   if (f.type && v.type !== f.type) out.push("type");
   if (f.size.length && (v.size == null || !f.size.includes(v.size))) out.push("size");
   if (f.mfr && v.makerCode !== f.mfr) out.push("mfr");
@@ -195,6 +199,7 @@ export function moreFails(ix: BlueprintIndex, v: BlueprintView, f: BlueprintQuer
     if (g < 0 || !v.givers.includes(g)) out.push("giver");
   }
   if (f.sys.length && !f.sys.some((s) => (v.sys & (SYSTEM_BIT[s] ?? 0)) !== 0)) out.push("sys");
+  if (f.added && v.added?.version !== f.added) out.push("added");
   return out;
 }
 
@@ -205,7 +210,7 @@ export function scan(ix: BlueprintIndex, views: readonly BlueprintView[], f: Blu
   const fail = new Uint8Array(n), via = new Int32Array(n);
   const mi = f.m ? ix.missionById.get(f.m) : undefined;
   const mRows = f.m ? new Set(mi === undefined ? [] : ix.missionRows[mi] ?? []) : null;
-  const moreOn = !!(f.type || f.size.length || f.mfr || f.mat || f.giver || f.sys.length);
+  const moreOn = !!(f.type || f.size.length || f.mfr || f.mat || f.giver || f.sys.length || f.added);
   for (let k = 0; k < n; k++) {
     const v = views[k];
     let b = 0;
@@ -250,7 +255,7 @@ export function facetCounts(views: readonly BlueprintView[], s: Scan, owned: Rea
 
 /** how many "More filters" are set */
 export const moreCount = (f: BlueprintQuery): number =>
-  [f.type, f.mfr, f.mat, f.giver].filter(Boolean).length + (f.size.length ? 1 : 0) + (f.sys.length ? 1 : 0);
+  [f.type, f.mfr, f.mat, f.giver, f.added].filter(Boolean).length + (f.size.length ? 1 : 0) + (f.sys.length ? 1 : 0);
 
 /** the state change that shows row `v` again: only what hides it is cleared (the search, a chip row, the mode, one of
  *  the More filters, the contract filter); {} when nothing hides it */
@@ -281,6 +286,8 @@ export interface Facets {
   mats: { name: string; item: boolean; n: number }[];
   givers: { name: string; n: number }[];
   systems: { name: SystemName; n: number }[];
+  /** game versions blueprints were added in, newest first */
+  added: { value: string; n: number }[];
 }
 
 export function facets(ix: BlueprintIndex, views: readonly BlueprintView[]): Facets {
@@ -305,6 +312,7 @@ export function facets(ix: BlueprintIndex, views: readonly BlueprintView[]): Fac
     mats: [...mats].map(([i, n]) => ({ name: d.mats[i][0], item: d.mats[i][1] === 1, n })).sort(byText((x) => x.name)),
     givers: [...givers].map(([i, n]) => ({ name: d.givers[i], n })).sort(byText((x) => x.name)),
     systems: SYSTEMS.filter((s) => sys.has(s)).map((name) => ({ name, n: sys.get(name)! })),
+    added: addedVersions(d.seen, views.map((v) => d.rows[v.i] ?? {})).map(({ value, n }) => ({ value, n })),
   };
 }
 
@@ -327,10 +335,11 @@ export const SORT_FIELDS: Record<string, (v: BlueprintView) => SortValue> = {
   size: (v) => (v.size != null ? v.size : v.cls ? CLASS_RANK[v.cls] ?? null : null),
   grade: (v) => v.grade,
   time: (v) => v.ct,
+  added: (v) => v.added?.order ?? null,
   mats: (v) => v.mats || null,
 };
 /** keys the URL may carry (header clicks reach kind and mats too) */
-export const SORT_KEYS = ["name", "kind", "type", "src", "contracts", "maker", "size", "time", "mats"];
+export const SORT_KEYS = ["name", "kind", "type", "src", "contracts", "maker", "size", "time", "mats", "added"];
 
 /** the Sort select: label and first direction (counts start with the most) */
 export const SORT_OPTS: { value: string; label: string; firstDir?: 1 | -1 }[] = [
@@ -341,6 +350,7 @@ export const SORT_OPTS: { value: string; label: string; firstDir?: 1 | -1 }[] = 
   { value: "maker", label: "Maker" },
   { value: "size", label: "Size / grade" },
   { value: "time", label: "Craft time" },
+  { value: "added", label: "Added in", firstDir: -1 },
 ];
 export const firstDirOf = (key: string): 1 | -1 => SORT_OPTS.find((o) => o.value === key)?.firstDir ?? 1;
 /** tie-breaks after the active field */
@@ -552,7 +562,7 @@ export const amountText = (q: number): string => q.toLocaleString("en-US", { max
 // ---------------------------------------------------------------- Table view: columns for the room
 
 /** the optional columns, most wanted first, and their widths in px (padding included) */
-export const OPTIONAL_COLS = [["size", 72], ["type", 112], ["maker", 128], ["time", 104], ["mats", 272]] as const;
+export const OPTIONAL_COLS = [["size", 72], ["type", 112], ["added", 76], ["maker", 128], ["time", 104], ["mats", 272]] as const;
 export type OptionalCol = (typeof OPTIONAL_COLS)[number][0];
 /** fixed widths (px) of the columns always shown; Best way gets at least BEST_MIN */
 export const FIXED_W = { name: 176, own: 60, contracts: 92, contractsShort: 72 } as const;

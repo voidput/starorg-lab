@@ -219,6 +219,12 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
         ) : r.ttc !== undefined && <Fact k="Est. time"><Minutes n={r.ttc} /></Fact>}
         <Fact k="Once only">{r.once ? "yes" : <Muted>not stated</Muted>}</Fact>
         {r.mp !== undefined && <Fact k="Max players">{r.mp}</Fact>}
+        {v.added && (
+          <Fact k="Added" wide>
+            {v.added.version ? <>{v.added.version}{v.added.ptuOnly && <Muted> · PTU only so far</Muted>}<Muted> · first seen in build {v.added.build}{v.added.channel ? ` (${v.added.channel})` : ""}</Muted></>
+              : <>{v.added.label.slice(2)} or earlier <Muted>· already in the oldest published build ({v.added.build})</Muted></>}
+          </Fact>
+        )}
         {r.sh === 0 && <Fact k="Sharing">cannot be shared</Fact>}
       </Facts>
 

@@ -30,7 +30,7 @@ ok(toQuery(DEFAULT) === "", "defaults give an empty query");
 ok(same(parseState(""), DEFAULT), "empty query gives the defaults");
 const full: BlueprintsState = {
   channel: "ptu", q: "akura shield", kind: ["ship-component", "armor"], where: ["sure", "none"], type: "Shield", size: [1, 3], mfr: "BEHR", mat: "Iron",
-  giver: "Headhunters", sys: ["Stanton", "Pyro"], own: "missing", m: "63550989-f035-4dc6-a8f6-c6f5c8482c33",
+  giver: "Headhunters", sys: ["Stanton", "Pyro"], added: "5.0", own: "missing", m: "63550989-f035-4dc6-a8f6-c6f5c8482c33",
   bp: "6f72bc54-ddc6-4a08-b68e-0b8506cd43a8", pc: "15b17f37-0000-0000-0000-000000000000", sort: "time", dir: -1, group: "", view: "plan", list: "missions",
 };
 const fq = toQuery(full);
@@ -93,7 +93,7 @@ ok(cl.q === full.q && cl.own === full.own && cl.channel === "ptu" && cl.bp === f
 ok(!isFiltered({ ...DEFAULT, q: "x", own: "owned" }), "mode and search are not filters Clear filters clears");
 const cm = clearMore(full);
 ok(cm.type === "" && cm.size.length === 0 && cm.sys.length === 0 && cm.kind.length === 2 && cm.where.length === 2, "clearMore clears only the More filters");
-ok(moreCount(full) === 6 && moreCount(toFilter(DEFAULT)) === 0, "moreCount");
+ok(moreCount(full) === 7 && moreCount(toFilter(DEFAULT)) === 0, "moreCount");
 
 // ---- owned ----
 const A = "6f72bc54-ddc6-4a08-b68e-0b8506cd43a8", B = "63550989-f035-4dc6-a8f6-c6f5c8482c33";
@@ -187,6 +187,11 @@ for (const [file, mfile] of [["blueprints.json", "missions.json"], ["blueprints-
   const fc = facets(ix, views);
   ok(fc.givers.every((g) => cnt({ giver: g.name }) === g.n), `${file}: giver options' counts = giver filter counts`);
   ok(fc.makers.every((x) => cnt({ mfr: x.code }) === x.n), `${file}: maker options' counts = maker filter counts`);
+  // added in: every blueprint is in the first-seen index; 87 came with 5.0; the baseline rows name no version
+  ok(!!d.seen && views.every((v) => v.added !== null) && fc.added.every((x) => cnt({ added: x.value }) === x.n) && fc.added[0]?.value === "5.0" && fc.added[0].n === 87,
+    `${file}: added-in options (${fc.added.map((x) => `${x.value} ${x.n}`).join(", ")}) = added filter counts, newest first`);
+  ok(views.filter((v) => v.added!.version === null).every((v) => v.added!.label === "≤ 4.10") && views.some((v) => v.added!.version === null)
+    && views.every((v) => v.added!.ptuOnly === (d.channel === "ptu" && v.added!.version === "5.0")), `${file}: baseline rows read "≤ 4.10"; 5.0 rows are PTU only on the PTU file alone`);
   ok(fc.systems.every((x) => cnt({ sys: [x.name] }) === x.n) && fc.systems.length > 0, `${file}: system options' counts = system filter counts`);
   const pyro = views.filter((v) => (ix.live[v.i] ?? []).some((s) => systemsOf(d.missions[s.mission]?.sy).includes("Pyro"))).length;
   ok(cnt({ sys: ["Pyro"] }) === pyro, `${file}: Pyro = blueprints a released Pyro contract awards (${pyro})`);

@@ -87,6 +87,16 @@ jobs:
           git clone --depth 1 --branch "$TAG" --filter=blob:none --sparse \
             https://github.com/voidput/sc-gamedata-dumps "$RUNNER_TEMP/dumps"
           git -C "$RUNNER_TEMP/dumps" sparse-checkout set data
+          # The first-seen index (which build first held a contract / blueprint) lives at the root of main, not in
+          # a build tag. build_contracts.py reads it from $FIRST_SEEN; without it the Missions and Blueprints rows
+          # lose their "Added" version, so say so.
+          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/first-seen.json" \
+            https://raw.githubusercontent.com/voidput/sc-gamedata-dumps/main/first-seen.json; then
+            echo "FIRST_SEEN=$RUNNER_TEMP/first-seen.json" >> "$GITHUB_ENV"
+          else
+            rm -f "$RUNNER_TEMP/first-seen.json"
+            echo "::warning::first-seen.json not fetched; missions and blueprints bake without the Added version"
+          fi
 
       - name: Check inputs and build order
         id: check
