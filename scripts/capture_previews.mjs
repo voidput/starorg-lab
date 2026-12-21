@@ -34,6 +34,8 @@ const SHOTS = {
   resources: { url: "/resources.html?m=Raw_Quantainium" },
   snares: { url: "/snares.html#s=Stanton&o=Stanton1%2CRR_HUR_L1%2CRR_HUR_L2&d=RR_ARC_L1" },
   map: { url: "/map.html?channel=live&sys=Stanton", act: async (p) => { await tap(p, p.getByRole("button", { name: /^refinery/i }), 1500); } },
+  wheel: { url: "/wheel.html#p=Cutlass+Black&n=Aria&n=Bishop&n=Corsair&n=Dax&n=Ember&n=Flint&n=Gale&n=Halo&n=Ion&n=Juno",
+    act: async (p) => { await p.emulateMedia({ reducedMotion: "reduce" }); await tap(p, p.getByRole("button", { name: /^spin$/i }), 800); } },
   hullprint: { url: "https://hullprint.starorg.tools/", act: async (p) => { await tap(p, p.getByText(/^Endless$/), 2500); } },
   sim: { url: "https://mcsim.starorg.tools/", act: async (p) => { await p.waitForTimeout(9000); } },
   binds: { url: "https://bindscape.starorg.tools/", act: async (p) => { await tap(p, p.getByRole("button", { name: /try the sample/i }), 2500); } },

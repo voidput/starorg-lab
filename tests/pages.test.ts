@@ -44,6 +44,11 @@ ok(PAGES.findIndex((p) => p.id === "missions") === PAGES.findIndex((p) => p.id =
 ok(["missions", "blueprints"].every((id) => NAV_PAGES.some((p) => p.id === id)), "missions and blueprints are on the nav row");
 ok(PAGES.find((p) => p.id === "missions")?.href === "./missions.html" && PAGES.find((p) => p.id === "blueprints")?.href === "./blueprints.html",
   "missions and blueprints link their html files");
+// docs/quick-wheel.md: the quick wheel in its own group, after Navigation and before the training and app links; on the nav row after the map
+const oe = groups.find((g) => g.group === "Org events");
+ok(!!oe && oe.cards.map((c) => c.id).join() === "wheel" && oe.cards[0].title === "Quick wheel", "Org events holds the quick wheel");
+ok(GROUPS.indexOf("Org events") === GROUPS.indexOf("Navigation") + 1 && GROUPS.indexOf("Org events") < GROUPS.indexOf("Apps and extensions"), "Org events follows Navigation, before the apps");
+ok(NAV_PAGES.some((p) => p.id === "wheel") && PAGES.findIndex((p) => p.id === "wheel") === PAGES.findIndex((p) => p.id === "map") + 1, "wheel is on the nav row, after the map");
 // home card marks and previews (scripts/capture_previews.mjs writes public/previews/<id>.webp)
 const pub = (path: string) => new URL(`public/${path.replace(/^\.?\//, "")}`, root);
 ok(cards.every((c) => (MARK_ICONS as readonly string[]).includes(c.icon) && c.tint >= 1 && c.tint <= 10), "every card has a mark: a known icon and a chart tint");
