@@ -37,7 +37,7 @@ ok(GROUPS.indexOf("Ships and builds") === GROUPS.indexOf("Combat numbers") + 1 &
 ok(PAGES.findIndex((p) => p.id === "loadout") === PAGES.findIndex((p) => p.id === "ordnance") + 1, "loadout follows the combat pages in nav order");
 // docs/plans/specs/missions-and-blueprints.md: both pages on the nav row, in their own group after On foot, after kit in nav order, missions first
 const mc = groups.find((g) => g.group === "Missions and crafting");
-ok(!!mc && mc.cards.map((c) => c.id).join() === "missions,blueprints", "Missions and crafting holds missions then blueprints");
+ok(!!mc && mc.cards.map((c) => c.id).join() === "missions,blueprints,resources", "Missions and crafting holds missions, blueprints, then mining and resources");
 ok(GROUPS.indexOf("Missions and crafting") === GROUPS.indexOf("On foot") + 1, "Missions and crafting follows On foot");
 ok(PAGES.findIndex((p) => p.id === "missions") === PAGES.findIndex((p) => p.id === "kit") + 1
   && PAGES.findIndex((p) => p.id === "blueprints") === PAGES.findIndex((p) => p.id === "kit") + 2, "missions and blueprints follow kit in nav order");

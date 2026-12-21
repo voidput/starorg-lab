@@ -1,7 +1,7 @@
 ---
 title: "Missions and blueprints: data pipeline and files"
 tags: [docs, missions, blueprints, data]
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Missions and blueprints: data pipeline and files
@@ -210,6 +210,45 @@ Built like the Codex app's Blueprints screen from the [list kit](ui-kit.md); log
   already owned, owned but not in the file) before Add or Replace.
 - Contract factions, standing and type come from the same channel's missions file, fetched after the blueprints
   file; until it loads (or if it fails) those lines are left out.
+
+### Crafted stats by material quality
+
+The recipe detail lists, per slot, the stat the quality of that slot's material changes and its value by quality tier
+(`CraftingCost` modifiers: `property`, `kind` factor or additive, value ranges `startQuality..endQuality` from
+`atStart` to `atEnd`). Baked by `build_contracts.py` as `rows[].q` = `[recipe row, props index, curves index]` with
+the tables `props` (`[key, name]`, names from the dataset's `properties`) and `curves` (`[0 factor | 1 additive,
+[[from, to, atFrom, atTo]]]`, deduplicated). LIVE 5.0.205.33738: 1,604 of 1,721 blueprints state at least one.
+
+- A factor is shown as a % change of the stock stat, an additive value as a plain number (Power Pips, Coolant Rating
+  step at 250 / 500 / 700 / 900 and similar bounds).
+- "All materials at quality" (0 to 1000, tier buttons 0 / 250 / 500 / 700 / 900 / 1000) shows every stat at that
+  quality. Where several slots change one stat the page multiplies the factors or adds the numbers and marks the
+  line with "≈": the files do not say how slots combine.
+- A modifier the files give no ranges for is left out. A dump made before the extractor read modifiers (PTU
+  5.0.205.26720) bakes none and the section is not shown.
+- Model: `curveAt`, `curveTiers`, `craftStats`, `craftTotals` in `src/contracts/data.ts`; tests in
+  `tests/contracts.test.ts` compare every baked modifier with the source.
+
+A recipe material links to Mining and resources (`resources.html?m=` for a mined mineral, `?r=` for a resource).
+
+### Links with the FPS kit
+
+The kit page (`kit.html`) and these two pages read as one app. The join is the record name: a crafting blueprint
+is `BP_CRAFT_<item record>`, the kit keys its pieces by the item record in lower case (`src/contracts/kitlink.ts`,
+`tests/kitlink.test.ts`). On 5.0.205 that names a kit piece for 937 of 942 armour blueprints and 209 of 238 FPS weapon
+blueprints (the rest are clothes and weapon attachments, which the kit does not hold).
+
+- Blueprints to kit: a blueprint of an armour piece or FPS weapon shows "Try it in the FPS kit", a link to
+  `kit.html?add=<item id>[,<item id>...]` (at most 12). The kit page puts each item into the kit this browser has
+  open (armour in its slot, a weapon in the first free slot it fits), says what it added, names ids it does not
+  have, and drops `add` from the address bar.
+- Kit to Blueprints and Missions: the kit's "Blueprints and contracts" section loads `blueprints(-ptu).json` for
+  the same channel and lists, per kit slot, the blueprint (link `blueprints.html?bp=`), craft time, recipe, the surest
+  released contract (link `missions.html?m=`) and all of them (`missions.html?bp=`). Under it: materials and craft
+  time for the whole kit, and the blueprints still to win with one link to the contracts awarding any of them.
+- `missions.html?bp=` takes one blueprint id or several joined by a comma (any of them, at most 12).
+- Owned ticks in the kit are the same `lab:blueprints:owned:v1` list; a tick on either page shows on the other.
+- Missions has no direct link into the kit: its pools carry blueprint ids and names, not the record name.
 
 ## Gaps the pages state instead of guessing
 

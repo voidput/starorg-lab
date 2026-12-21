@@ -2,7 +2,7 @@
 // tests/kit_state.test.ts runs it under node. Storage and URL writing live in ./persist.ts.
 import { ARMOR_SLOTS, craftAt, GUN_SLOTS, gunFits, type CraftFactors, type CraftMix, type GunSlot, type KitDb, type KitRules, type KitWeapon, type Layering, type LoadRule, type MitRule, type TempRule, type Worn } from "../kitmodel.ts";
 import { readShare } from "../shared/share.ts";
-import { asKit, craftQ, emptyKit, readKits, NAME_MAX, type KitLookup, type KitV1 } from "./schema.ts";
+import { asKit, craftQ, emptyKit, readKits, NAME_MAX, withArmor, withGun, type KitLookup, type KitV1 } from "./schema.ts";
 
 /** Bumped when a model default changes, so an older saved choice does not hide the new default. */
 export const SETTINGS_REV = 1;
@@ -83,6 +83,28 @@ export function initialState(search: string, saved: Saved, channels: string[]): 
     st: { channel, kit: link ?? last ?? emptyKit(channel), settings, saved: cleanSaved(saved.kits), ...(kits.length > 1 ? { more: kits.slice(1) } : {}) },
     linked: kits.length,
   };
+}
+
+/** Put items into a kit (a link from Blueprints: ?add=<item ids>). An armour piece takes its own slot; a weapon the
+ *  first empty slot it may go in, else the first it may go in (replacing what is there). Ids the channel's data
+ *  lacks are returned as `unknown`. A piece already in the kit is not added twice. */
+export function addToKit(db: KitDb, kit: KitV1, ids: readonly string[]): { kit: KitV1; added: string[]; unknown: string[] } {
+  let k = kit;
+  const added: string[] = [], unknown: string[] = [];
+  for (const id of ids) {
+    const a = db.armorById.get(id), w = db.weaponById.get(id);
+    if (a) { if (k.armor?.[a.slot] !== id) k = withArmor(k, a.slot, id); added.push(a.name); }
+    else if (w) {
+      if (!GUN_SLOTS.some((s) => k.guns?.[s]?.id === id)) {
+        const fit = GUN_SLOTS.filter((s) => gunFits(w, s));
+        const slot = fit.find((s) => !k.guns?.[s]) ?? fit[0];
+        if (!slot) { unknown.push(id); continue; }
+        k = withGun(k, slot, id);
+      }
+      added.push(w.name);
+    } else unknown.push(id);
+  }
+  return { kit: k, added, unknown };
 }
 
 /** the lookup resolveKit needs, on one channel's data */

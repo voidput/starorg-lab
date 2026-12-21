@@ -17,8 +17,8 @@
     "bake:loadout:ptu": "uv run python scripts/build_loadout.py --channel ptu",
     "bake:snares": "node scripts/snares/build-data.mjs",
     "bake:snares:ptu": "node scripts/snares/build-data.mjs --channel ptu",
-    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts && node --no-warnings tests/map_geo.test.ts && node --no-warnings tests/map_data.test.ts && node --no-warnings tests/map_sites.test.ts && node --no-warnings tests/map_zones.test.ts && node --no-warnings tests/pages.test.ts && node --no-warnings tests/channels.test.ts && node --no-warnings tests/ranking.test.ts && node --no-warnings tests/build_codec.test.ts && node --no-warnings tests/build_resolve.test.ts && node --no-warnings tests/build_ttk.test.ts && node --no-warnings tests/loadout_stats.test.ts && node --no-warnings tests/loadout_data.test.ts && node --no-warnings tests/position_parse.test.ts && node --no-warnings tests/position_store.test.ts && node --no-warnings tests/position_locate.test.ts && node --no-warnings tests/kit.test.ts && node --no-warnings tests/kit_state.test.ts && node --no-warnings tests/contracts.test.ts && node --no-warnings tests/missions_state.test.ts && node --no-warnings tests/blueprints_state.test.ts && node --no-warnings tests/listing.test.ts && node --no-warnings tests/names.test.ts && vitest run src/snares",
-    "test:bake": "uv run python tests/build_kit_test.py",
+    "test": "node --no-warnings tests/cm.test.ts && node --no-warnings tests/fire.test.ts && node --no-warnings tests/ttk.test.ts && node --no-warnings tests/ttk_state.test.ts && node --no-warnings tests/ordnance_state.test.ts && node --no-warnings tests/ordnance_index.test.ts && node --no-warnings tests/map_geo.test.ts && node --no-warnings tests/map_data.test.ts && node --no-warnings tests/map_sites.test.ts && node --no-warnings tests/map_zones.test.ts && node --no-warnings tests/pages.test.ts && node --no-warnings tests/channels.test.ts && node --no-warnings tests/ranking.test.ts && node --no-warnings tests/build_codec.test.ts && node --no-warnings tests/build_resolve.test.ts && node --no-warnings tests/build_ttk.test.ts && node --no-warnings tests/loadout_stats.test.ts && node --no-warnings tests/loadout_data.test.ts && node --no-warnings tests/position_parse.test.ts && node --no-warnings tests/position_store.test.ts && node --no-warnings tests/position_locate.test.ts && node --no-warnings tests/kit.test.ts && node --no-warnings tests/kit_state.test.ts && node --no-warnings tests/kitlink.test.ts && node --no-warnings tests/contracts.test.ts && node --no-warnings tests/missions_state.test.ts && node --no-warnings tests/blueprints_state.test.ts && node --no-warnings tests/resources.test.ts && node --no-warnings tests/refining.test.ts && node --no-warnings tests/rockcalc.test.ts && node --no-warnings tests/scan.test.ts && node --no-warnings tests/listing.test.ts && node --no-warnings tests/names.test.ts && vitest run src/snares",
+    "test:bake": "uv run python tests/build_kit_test.py && uv run python tests/mining_gear_test.py",
     "bake:map": "uv run python scripts/build_map.py",
     "bake:map:ptu": "uv run python scripts/build_map.py --channel ptu",
     "bake:kit": "uv run python scripts/build_kit.py",
@@ -26,7 +26,10 @@
     "bake:kit-rules": "uv run python scripts/build_kit_rules.py",
     "bake:kit-rules:ptu": "uv run python scripts/build_kit_rules.py --channel ptu",
     "bake:contracts": "uv run python scripts/build_contracts.py",
-    "bake:contracts:ptu": "uv run python scripts/build_contracts.py --channel ptu"
+    "bake:contracts:ptu": "uv run python scripts/build_contracts.py --channel ptu",
+    "bake:resources": "uv run python scripts/build_resources.py",
+    "bake:refineries": "uv run python scripts/build_refineries.py --fetch",
+    "bake:resources:ptu": "uv run python scripts/build_resources.py --channel ptu"
   },
   "keywords": [],
   "author": "",
@@ -49,7 +52,8 @@
     "lucide-react": "^0.475.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwind-merge": "^3.7.1"
+    "tailwind-merge": "^3.7.1",
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

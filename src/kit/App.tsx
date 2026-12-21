@@ -4,12 +4,16 @@
 import { Link2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { decodeKitData, decodeKitRules, environment, massBreakdown, massTiers, protectionCrafted, SLOT_LABEL, wornCrafted, type KitData, type KitDb, type KitRules, type KitRulesData } from "../kitmodel.ts";
+import { loadOwned, saveOwned, toggleOwned } from "../blueprints/owned.ts";
+import { indexBlueprints, isBlueprintsData } from "../contracts/data.ts";
+import { blueprintsByItem, readAdd } from "../contracts/kitlink.ts";
 import { useChannels } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Card } from "../ui/Card.tsx";
 import { PageShell } from "../ui/PageShell.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
+import { BlueprintsPanel, type KitBlueprints } from "./Blueprints.tsx";
 import { CraftedPanel } from "./Crafted.tsx";
 import { EnvironmentPanel } from "./Environment.tsx";
 import { HowCounted } from "./HowCounted.tsx";
@@ -17,10 +21,10 @@ import { KitCard } from "./KitCard.tsx";
 import { loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
 import { ProtectionPanel } from "./Protection.tsx";
 import { resolveKit, type Dropped, type KitV1 } from "./schema.ts";
-import { craftOf, gunsOf, initialState, lookupOf, MIT_LABEL, wornOf, type Settings, type St } from "./state.ts";
+import { addToKit, craftOf, gunsOf, initialState, lookupOf, MIT_LABEL, wornOf, type Settings, type St } from "./state.ts";
 import { TtkPanel, WeightPanel } from "./Weight.tsx";
 
-const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
+const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-bp", "Blueprints"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
 
 export function App() {
   const { list: chanList, ready, known } = useChannels("kit");
@@ -31,6 +35,9 @@ export function App() {
   const [loadErr, setLoadErr] = useState<{ ch: string; msg: string } | null>(null);
   const [dropped, setDropped] = useState<{ ch: string; list: Dropped[] } | null>(null);
   const [linked, setLinked] = useState(0);
+  // items a link from Blueprints asks to put in the kit (?add=): read once, applied when the channel's data is in
+  const addIds = useRef<string[]>([]);
+  const [added, setAdded] = useState<{ names: string[]; unknown: string[] } | null>(null);
   const [copied, setCopied] = useState(false);
   const resolvedOn = useRef("");
   const inited = useRef(false);
@@ -41,6 +48,7 @@ export function App() {
     if (!ready || inited.current) return;
     inited.current = true;
     const init = initialState(location.search, loadSaved(), chanIds.split(","));
+    addIds.current = readAdd(location.search);
     setLinked(init.linked);
     setSt(init.st);
   }, [ready, chanIds]);
@@ -85,8 +93,41 @@ export function App() {
     resolvedOn.current = st.channel;
     const r = resolveKit(st.kit, st.channel, lookupOf(dbs[st.channel]));
     setDropped(r.dropped.length ? { ch: st.channel, list: r.dropped } : null);
-    setSt((s) => (s ? { ...s, kit: r.kit } : s));
+    let kit = r.kit;
+    if (addIds.current.length) {
+      const a = addToKit(dbs[st.channel], kit, addIds.current);
+      addIds.current = [];
+      kit = a.kit;
+      setAdded({ names: a.added, unknown: a.unknown });
+    }
+    setSt((s) => (s ? { ...s, kit } : s));
   }, [st?.channel, have]);
+
+  // the Blueprints page's data for this channel (which blueprint makes a piece, its recipe, the contracts that
+  // award it): fetched once the kit shows, optional. null = looked for and not there
+  const { list: bpChans, ready: bpReady } = useChannels("blueprints");
+  const bpFile = bpChans.find((c) => c.id === channel)?.file ?? "";
+  const [bpBy, setBpBy] = useState<Record<string, KitBlueprints | null>>({});
+  const haveBp = channel in bpBy;
+  useEffect(() => {
+    if (!channel || !have || !bpReady || haveBp) return;
+    if (!bpFile) { setBpBy((m) => ({ ...m, [channel]: null })); return; }
+    const ctl = new AbortController();
+    fetch(`${import.meta.env.BASE_URL}${bpFile}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: unknown) => setBpBy((m) => ({ ...m, [channel]: isBlueprintsData(d) ? { ix: indexBlueprints(d), byItem: blueprintsByItem(d) } : null })))
+      .catch((e: Error) => { if (e.name !== "AbortError") setBpBy((m) => ({ ...m, [channel]: null })); });
+    return () => ctl.abort();
+  }, [channel, have, bpReady, bpFile, haveBp]);
+
+  // owned blueprints: the Blueprints page's list in this browser, kept in step with its other tabs
+  const [owned, setOwned] = useState<Set<string>>(loadOwned);
+  const setOwn = useCallback((id: string, on: boolean) => setOwned((s) => { const next = toggleOwned(s, id, on); saveOwned(next); return next; }), []);
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === null || e.key.startsWith("lab:blueprints:owned")) setOwned(loadOwned()); };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
 
   const resolved = !!st && have && resolvedOn.current === st.channel;
   // address bar and storage follow the page once the kit is resolved
@@ -149,8 +190,15 @@ export function App() {
     for (const x of Object.values(dbs)) { const n = x.armorById.get(d.id)?.name ?? x.weaponById.get(d.id)?.name; if (n) return n; }
     return d.id;
   };
-  const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : ok && (dropped || linked > 1) ? (
+  const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : ok && (dropped || linked > 1 || added) ? (
     <div className="flex flex-col gap-2">
+      {added && (
+        <Alert tone={added.names.length ? "info" : "warning"} title={added.names.length ? `Put in the kit: ${added.names.join(", ")}` : "Nothing to put in the kit"}
+          action={<button type="button" className="text-xs text-muted underline hover:text-fg" onClick={() => setAdded(null)}>Dismiss</button>}>
+          {added.names.length > 0 && <>From a link on another page, on top of the kit this browser had open. </>}
+          {added.unknown.length > 0 && <>Not a kit piece in this game version: <span className="font-mono text-xs">{added.unknown.join(", ")}</span>.</>}
+        </Alert>
+      )}
       {dropped && dropped.ch === st.channel && (
         <Alert tone="warning" title={`Not on ${chans.find((c) => c.id === st.channel)?.label ?? st.channel}: ${dropped.list.length} dropped from the kit`}
           action={<button type="button" className="text-xs text-muted underline hover:text-fg" onClick={() => setDropped(null)}>Dismiss</button>}>
@@ -182,6 +230,7 @@ export function App() {
           <EnvironmentPanel env={env} worn={wornC} temp={st.settings.temp} crafted={craftedEnv} />
           <WeightPanel mass={mass} db={db} rules={rules} tiers={tiers} worn={worn} guns={guns} load={st.settings.load} />
           <CraftedPanel db={db} rules={rules} kit={st.kit} worn={worn} guns={guns} craft={craft} mit={st.settings.mit} />
+          <BlueprintsPanel bps={bpBy[st.channel] ?? null} loading={!(st.channel in bpBy)} worn={worn} guns={guns} channel={st.channel} kitBuild={db.build} owned={owned} setOwn={setOwn} />
           <TtkPanel />
           <HowCounted settings={st.settings} setSettings={setSettings} />
         </PageShell>

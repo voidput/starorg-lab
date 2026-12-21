@@ -31,6 +31,7 @@ const SHOTS = {
   kit: { url: "/kit.html", act: async (p) => { await tap(p, p.getByRole("button", { name: /load example kit/i }), 1500); } },
   missions: { url: "/missions.html?has=bp", act: async (p) => { await tap(p, p.locator("table tbody tr").nth(2), 1200); } },
   blueprints: { url: "/blueprints.html?kind=ship-weapon", act: async (p) => { await tap(p, p.locator("table tbody tr").nth(1), 1200); } },
+  resources: { url: "/resources.html?m=Raw_Quantainium" },
   snares: { url: "/snares.html#s=Stanton&o=Stanton1%2CRR_HUR_L1%2CRR_HUR_L2&d=RR_ARC_L1" },
   map: { url: "/map.html?channel=live&sys=Stanton", act: async (p) => { await tap(p, p.getByRole("button", { name: /^refinery/i }), 1500); } },
   hullprint: { url: "https://hullprint.starorg.tools/", act: async (p) => { await tap(p, p.getByText(/^Endless$/), 2500); } },

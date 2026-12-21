@@ -132,6 +132,8 @@ export interface BlueprintRow {
   ct?: number;
   /** recipe: [slot, material, quantity (SCU for a resource, units for an item), minimum quality (0 none)] */
   r: [slot: number, mat: number, qty: number, minQ: number][];
+  /** crafted quality: [recipe row, props index, curves index]: what the quality of that row's material changes */
+  q?: [row: number, prop: number, curve: number][];
   /** choose this many of the slots */
   pick?: number;
   /** irregular recipe tree: entries sharing a slot are alternatives */
@@ -162,6 +164,8 @@ export interface BlueprintMission {
   p: ([pool: number, chance: number] | [pool: number, chance: number, oc: 1])[];
 }
 
+export type QualityCurve = [kind: 0 | 1, ranges: [from: number, to: number, atFrom: number, atTo: number][]];
+
 export interface BlueprintsData {
   channel: string; build: string; extracted?: string;
   /** awarded: a released contract can award it; awardedUnreleased: only unreleased contracts can */
@@ -172,6 +176,11 @@ export interface BlueprintsData {
   slots: string[];
   /** [name, 0 resource | 1 item, key] */
   mats: [name: string, kind: 0 | 1, key: string][];
+  /** stats crafting quality changes: [property key, name] (absent in files baked before crafted quality) */
+  props?: [key: string, name: string][];
+  /** how a stat follows quality: [0 factor (multiplies the stat) | 1 additive (added to it), [first quality, last
+   *  quality, value at first, value at last][]] */
+  curves?: QualityCurve[];
   givers: string[];
   pools: BlueprintPool[];
   missions: BlueprintMission[];
@@ -284,7 +293,8 @@ function href(page: string, p: Record<string, string | undefined>, order: string
   return `./${page}${s ? `?${s}` : ""}`;
 }
 
-/** link into missions.html: `bp` filters to contracts awarding that blueprint, `m` opens a contract */
+/** link into missions.html: `bp` filters to contracts awarding that blueprint (several ids joined by a comma:
+ *  any of them), `m` opens a contract */
 export function missionsHref(p: { m?: string; bp?: string; giver?: string; dev?: string; channel?: string }): string {
   return href("missions.html", p, ["giver", "bp", "dev", "m", "channel"]);
 }
@@ -467,7 +477,7 @@ export function missionMatches(ix: MissionIndex, i: number, f: MissionFilter, ws
     if (h === "item" && !r.it?.length) return false;
     if (h === "rep" && !givesRep(r)) return false;
   }
-  if (f.bp && !ix.bpIds[i]?.includes(f.bp)) return false;
+  if (f.bp && !f.bp.split(",").some((b) => ix.bpIds[i]?.includes(b))) return false;
   return matches(missionSearchText(d, r), ws);
 }
 
@@ -642,4 +652,66 @@ export function sortBy<T>(rows: readonly T[], key: (r: T) => SortVal, dir: SortD
 export function pageOf<T>(rows: readonly T[], limit: number): { rows: T[]; more: number } {
   const n = Math.max(0, Math.floor(limit));
   return { rows: rows.slice(0, n), more: Math.max(0, rows.length - n) };
+}
+
+// ---------------------------------------------------------------- crafted quality
+
+/** the value of a quality curve at one quality: linear inside the range holding it; null outside every range */
+export function curveAt(c: QualityCurve | undefined, quality: number): number | null {
+  for (const [from, to, a, b] of Array.isArray(c?.[1]) ? c[1] : []) {
+    if (quality >= from && quality <= to) return to > from ? a + ((b - a) * (quality - from)) / (to - from) : a;
+  }
+  return null;
+}
+
+/** "×0.85" / "-15 %" for a factor, "+2" for an additive value */
+export function curveValueText(kind: 0 | 1, v: number | null): string {
+  if (v === null) return "–";
+  if (kind === 1) return `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(Number(v.toFixed(2)))}`;
+  const p = Number(((v - 1) * 100).toFixed(1));
+  return `${p > 0 ? "+" : p < 0 ? "−" : "±"}${Math.abs(p)} %`;
+}
+
+/** a curve as its tiers: steps ("Q0–249 −2 · Q250–499 −1") or slopes ("Q0 −15 % → Q1000 +15 %") */
+export function curveTiers(c: QualityCurve): string {
+  const [kind, ranges] = c;
+  const flat = ranges.every(([, , a, b]) => a === b);
+  if (flat) return ranges.map(([from, to, a]) => `Q${from}–${to} ${curveValueText(kind, a)}`).join(" · ");
+  const pts: string[] = [];
+  ranges.forEach(([from, to, a, b], i) => {
+    const prev = ranges[i - 1];
+    // a range that starts where the last one ended, at the same value, continues the line
+    if (!prev || prev[3] !== a || from - prev[1] > 1) pts.push(`Q${from} ${curveValueText(kind, a)}`);
+    pts.push(`Q${to} ${curveValueText(kind, b)}`);
+  });
+  return pts.join(" → ");
+}
+
+export interface CraftStat {
+  /** recipe row */
+  row: number; slot: string; mat: string; prop: string; name: string; curve: QualityCurve;
+}
+/** what the quality of each recipe material changes on the crafted item, in recipe order */
+export function craftStats(d: BlueprintsData, r: BlueprintRow): CraftStat[] {
+  const out: CraftStat[] = [];
+  for (const [row, pi, ci] of Array.isArray(r.q) ? r.q : []) {
+    const rec = r.r[row], prop = d.props?.[pi], curve = d.curves?.[ci];
+    if (!rec || !prop || !curve) continue;
+    out.push({ row, slot: d.slots[rec[0]] ?? "", mat: d.mats[rec[1]]?.[0] ?? "", prop: prop[0], name: prop[1], curve });
+  }
+  return out;
+}
+
+export interface CraftTotal { prop: string; name: string; kind: 0 | 1; value: number | null; slots: number }
+/** every stat at one quality per recipe row (`qOf(row)`), slots on the same stat combined: factors multiplied,
+ *  additive values summed (the page's reading: the files do not say how slots combine) */
+export function craftTotals(stats: readonly CraftStat[], qOf: (row: number) => number): CraftTotal[] {
+  const by = new Map<string, CraftTotal>();
+  for (const s of stats) {
+    const kind = s.curve[0], v = curveAt(s.curve, qOf(s.row)), key = `${s.prop}|${kind}`;
+    const t = by.get(key);
+    if (!t) by.set(key, { prop: s.prop, name: s.name, kind, value: v, slots: 1 });
+    else { t.slots++; t.value = t.value === null || v === null ? null : kind === 1 ? t.value + v : t.value * v; }
+  }
+  return [...by.values()];
 }

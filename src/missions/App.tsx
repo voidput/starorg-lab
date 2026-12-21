@@ -188,7 +188,10 @@ export function App() {
   }
 
   const d = ix.d;
-  const bpName = st.bp ? bpNames.get(st.bp) : undefined;
+  // a link from the FPS kit carries several blueprints (any of them): named when one, counted when more
+  const bpList = st.bp ? st.bp.split(",") : [];
+  const bpKnown = bpList.filter((b) => bpNames.has(b));
+  const bpName = bpKnown.length === 1 && bpList.length === 1 ? bpNames.get(bpKnown[0]) : bpKnown.length ? `any of ${bpKnown.length} blueprints` : undefined;
   const hasQ = st.q.trim() !== "";
   const empty = (
     <EmptyState title="No contract matches"
@@ -231,7 +234,7 @@ export function App() {
               {nVariants && <span className="tabular-nums">({fmtInt(rows.length)} with variants)</span>}
               {st.bp && (
                 <span className="inline-flex items-center gap-1">
-                  <Tag tone="info">awards: {bpName ?? st.bp}</Tag>
+                  <Tag tone="info" title={bpKnown.length > 1 ? bpKnown.map((b) => bpNames.get(b)).join(", ") : undefined}>awards: {bpName ?? st.bp}</Tag>
                   <Button size="icon" variant="ghost" aria-label="Remove the blueprint filter" title="Remove the blueprint filter" onClick={() => set({ bp: "" })}><X aria-hidden className="h-3.5 w-3.5" /></Button>
                 </span>
               )}

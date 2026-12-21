@@ -5,10 +5,13 @@
 // right pane.
 import { ExternalLink } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { altSources, missionsHref, oddsText, systemsOf, type BlueprintIndex } from "../contracts/data.ts";
+import { altSources, craftStats, craftTotals, curveAt, curveTiers, curveValueText, missionsHref, oddsText, systemsOf, type BlueprintIndex, type CraftStat } from "../contracts/data.ts";
 import type { ContractExtra } from "../contracts/extras.ts";
+import { kitHref, kitItemOf } from "../contracts/kitlink.ts";
+import { materialHref } from "../resources/data.ts";
 import { Button } from "../ui/Button.tsx";
 import { Note } from "../ui/Card.tsx";
+import { NumberField } from "../ui/NumberField.tsx";
 import { Highlight } from "../ui/Highlight.tsx";
 import { OwnMark } from "../ui/Progress.tsx";
 import { Dash, Table, TableCaption, TD, TH, TR } from "../ui/Table.tsx";
@@ -60,6 +63,63 @@ export function Facts({ v, q }: { v: BlueprintView; q: string }) {
   );
 }
 
+/** quality tiers offered as one-click picks: the bounds the files' stepped stats change at, and the two ends */
+const Q_TIERS = [0, 250, 500, 700, 900, 1000];
+
+/** Crafted stats: what the quality of each recipe material does to the crafted item, tier by tier (the files' value
+ *  ranges per slot), and every stat at one quality the player picks. */
+function Crafted({ id, name, stats, baked }: { id: string; name: string; stats: CraftStat[]; baked: boolean }) {
+  const [q, setQ] = useState<number | null>(500);
+  if (!baked) return null;
+  const at = q ?? 500;
+  const totals = craftTotals(stats, () => at);
+  return (
+    <section aria-labelledby={`cq-${id}`} className="flex flex-col gap-2">
+      <PaneHeading id={`cq-${id}`}>Crafted stats by material quality</PaneHeading>
+      {!stats.length ? <p className="m-0 text-xs text-muted">The files state no quality effect for this blueprint's slots.</p> : (
+        <>
+          <div className="overflow-x-auto rounded-lg border border-line-soft">
+            <Table className="w-full">
+              <TableCaption>What material quality changes on a crafted {name}: slot, stat, value by quality tier</TableCaption>
+              <thead><TR><TH className="text-left">Slot</TH><TH className="text-left">Stat</TH><TH className="text-left" title="The stat's change at each quality of the material in that slot. A % multiplies the stock stat; a plain number is added to it.">By quality</TH></TR></thead>
+              <tbody>
+                {stats.map((s, i) => (
+                  <TR key={i}>
+                    <TD className="whitespace-normal px-2 text-left align-top font-sans text-muted" title={s.mat}>{s.slot || <Dash />}</TD>
+                    <TD className="whitespace-normal px-2 text-left align-top font-sans">{s.name}</TD>
+                    <TD className="whitespace-normal px-2 text-left align-top">{curveTiers(s.curve)}</TD>
+                  </TR>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={`cqn-${id}`} className="text-xs text-muted">All materials at quality</label>
+            <NumberField id={`cqn-${id}`} value={q} onValueChange={(x) => setQ(x === null ? null : Math.min(1000, Math.max(0, Math.round(x))))} min={0} max={1000} step={50} size="sm" className="w-24" />
+            <span role="group" aria-label="Quality tiers" className="flex flex-wrap gap-1">
+              {Q_TIERS.map((t) => (
+                <button key={t} type="button" aria-pressed={at === t} onClick={() => setQ(t)}
+                  className={cn("min-h-7 rounded-full border px-2 font-mono text-xs tabular-nums pointer-coarse:min-h-11 pointer-coarse:px-3", at === t ? "border-accent bg-primary/30 text-fg" : "border-line bg-card/60 text-fg/85 hover:border-accent/60")}>{t}</button>
+              ))}
+            </span>
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[13px]" aria-live="polite">
+            {totals.map((t) => (
+              <li key={`${t.prop}|${t.kind}`} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0">{t.name}{t.slots > 1 && <span className="text-muted"> · {t.slots} slots ≈</span>}</span>
+                <span className={cn("shrink-0 font-mono tabular-nums", t.value === null ? "text-muted" : (t.kind === 1 ? t.value : t.value - 1) > 0 ? "text-nominal-ink" : (t.kind === 1 ? t.value : t.value - 1) < 0 ? "text-critical-ink" : "text-fg/85")}>
+                  {t.value === null ? "not stated" : curveValueText(t.kind, t.value)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Note>Value ranges are the blueprint's own. A <b>%</b> multiplies the stock stat, a plain number is added to it; up is not always better (recoil kick, fuel burn). Where several slots change one stat (≈) the page multiplies the factors or adds the numbers: the files do not say how they combine.</Note>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Details({ ix, views, v, owned, channel, extras, q, onJump, afterHow }: DetailProps) {
   const d = ix.d;
   const r = d.rows[v.i];
@@ -72,6 +132,7 @@ export function Details({ ix, views, v, owned, channel, extras, q, onJump, after
   const recipe = Array.isArray(r.r) ? r.r : [];
   const slots = new Set(recipe.map((x) => x[0])).size;
   const alt = altSources(r.alt);
+  const kitItem = kitItemOf(r);
   // contracts whose titles read the same carry their record name
   const titles = new Map<string, number>();
   for (const l of lines) if (l.mission.t) titles.set(l.mission.t, (titles.get(l.mission.t) ?? 0) + 1);
@@ -148,6 +209,12 @@ export function Details({ ix, views, v, owned, channel, extras, q, onJump, after
 
   return (
     <div className="flex flex-col gap-5 text-sm">
+      {kitItem && (
+        <a href={kitHref({ add: kitItem, channel })} title={`Put ${r.n} into your FPS kit: protection, weight and what crafted quality does to it`}
+          className="inline-flex w-fit items-center gap-1 rounded-md border border-line bg-elevated/50 px-2 py-1 text-xs text-accent-300 hover:border-accent pointer-coarse:min-h-11">
+          Try it in the FPS kit <ExternalLink aria-hidden className="h-3 w-3" />
+        </a>
+      )}
       <section aria-labelledby={`how-${v.id}`} className="flex flex-col gap-2">
         <PaneHeading id={`how-${v.id}`} extra={lines.length ? `${n(live.length)} contract${live.length === 1 ? "" : "s"}${dev.length ? ` + ${n(dev.length)} unreleased` : ""}` : undefined}>How to get it</PaneHeading>
         {!live.length && (
@@ -180,10 +247,13 @@ export function Details({ ix, views, v, owned, channel, extras, q, onJump, after
               <tbody>
                 {recipe.map(([slot, mat, qty, minQ], i) => {
                   const m = d.mats[mat];
+                  const where = materialHref(m, channel);
                   return (
                     <TR key={i}>
                       <TD className="whitespace-normal px-2 text-left font-sans text-muted">{d.slots[slot] ?? <Dash />}</TD>
-                      <TD className="whitespace-normal px-2 text-left font-sans">{m?.[0] ? <Highlight text={m[0]} q={q} /> : <Dash />}</TD>
+                      <TD className="whitespace-normal px-2 text-left font-sans">
+                        {m?.[0] ? where ? <a href={where} title={`${m[0]} on Mining and resources: where it is mined, its quality and what it refines from`} className="text-accent-300 underline-offset-2 hover:underline"><Highlight text={m[0]} q={q} /></a> : <Highlight text={m[0]} q={q} /> : <Dash />}
+                      </TD>
                       <TD className="px-2">{m?.[1] === 1 ? `x${amountText(qty)}` : `${amountText(qty)} SCU`}</TD>
                       <TD className="px-2">{minQ > 0 ? amountText(minQ) : <Dash />}</TD>
                     </TR>
@@ -197,6 +267,8 @@ export function Details({ ix, views, v, owned, channel, extras, q, onJump, after
         {r.rx && <Note>The recipe tree is not the usual shape: rows sharing a slot are alternatives, not all needed.</Note>}
         {r.ct == null && <Note>The files state no craft time.</Note>}
       </section>
+
+      <Crafted key={`q-${v.id}`} id={v.id} name={r.n} stats={craftStats(d, r)} baked={Array.isArray(d.curves) && d.curves.length > 0} />
 
       <section aria-labelledby={`alt-${v.id}`} className="flex flex-col gap-2">
         <PaneHeading id={`alt-${v.id}`}>Other sources of the item</PaneHeading>

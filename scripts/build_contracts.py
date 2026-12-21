@@ -211,26 +211,28 @@ class Places:
         return self.table.add(("r", rec), [name, m]), m
 
 
-def recipe(bp: dict) -> tuple[list[tuple[str, dict]], int | None, bool]:
-    """(slot label, leaf) per recipe leaf, `pick` when fewer slots than offered are needed, irregular flag."""
+def recipe(bp: dict) -> tuple[list[tuple[str, dict, list]], int | None, bool]:
+    """(slot label, leaf, the slot's quality modifiers) per recipe leaf, `pick` when fewer slots than offered are
+    needed, irregular flag. The modifiers are those of the nearest choice above the leaf that states any: what the
+    quality of the material put in that slot does to the crafted item."""
     tiers = bp.get("tiers") or []
     costs = tiers[0].get("costs") or [] if tiers else []
     root = costs[0] if len(costs) == 1 else None
     regular = (len(tiers) == 1 and root is not None and root.get("kind") == "choice"
                and all(o.get("kind") == "choice" and o.get("count") == 1 and len(o.get("options") or []) == 1
                        and o["options"][0].get("kind") in ("resource", "item") for o in root.get("options") or []))
-    out: list[tuple[str, dict]] = []
+    out: list[tuple[str, dict, list]] = []
 
-    def walk(node: dict, slot: str):
+    def walk(node: dict, slot: str, mods: list):
         k = node.get("kind")
         if k in ("resource", "item"):
-            out.append((slot, node))
+            out.append((slot, node, mods))
         elif k == "choice":
             for o in node.get("options") or []:
-                walk(o, o.get("label") or slot if o.get("kind") == "choice" else slot)
+                walk(o, o.get("label") or slot if o.get("kind") == "choice" else slot, o.get("modifiers") or mods if o.get("kind") == "choice" else mods)
 
     for c in costs:
-        walk(c, c.get("label") or "")
+        walk(c, c.get("label") or "", c.get("modifiers") or [])
     pick = None
     if root is not None and root.get("kind") == "choice":
         n = len(root.get("options") or [])
@@ -669,6 +671,9 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
 
     # ---- blueprints.json
     btypes, makers, slots, mats, bgivers = Table(), Table(), Table(), Table(), Table()
+    # crafted quality: the stats a slot's material quality changes, and the (deduplicated) value ranges
+    qprops, qcurves = Table(), Table()
+    prop_name = {p["property"]: p.get("name") for p in bdoc.get("properties") or [] if p.get("property") and p.get("name")}
     # maker code -> name: an item's manufacturerName, else game-manufacturers.json, else the code. Items with
     # source "blueprint" state the code as `manufacturer` (no manufacturerCode, no name).
     maker_name: dict[str, str] = {}
@@ -708,7 +713,16 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
             o["ct"] = num(tiers[0]["craftTimeSeconds"], 1)
         leaves, pick, irregular = recipe(b)
         r = []
-        for slot, leaf in leaves:
+        qm = []
+        for slot, leaf, mods in leaves:
+            for m in mods:
+                rng = [[num(x.get("startQuality"), 2), num(x.get("endQuality"), 2), num(x.get("atStart"), 4), num(x.get("atEnd"), 4)]
+                       for x in m.get("ranges") or [] if None not in (x.get("startQuality"), x.get("endQuality"), x.get("atStart"), x.get("atEnd"))]
+                if not rng or m.get("kind") not in ("factor", "additive"):
+                    continue  # a modifier the files give no values for
+                kind = 1 if m["kind"] == "additive" else 0
+                pi = qprops.add(m["property"], [m["property"], prop_name.get(m["property"]) or readable(m["property"].replace("gpp_", ""))])
+                qm.append([len(r), pi, qcurves.add(json.dumps([kind, rng]), [kind, rng])])
             if leaf["kind"] == "resource":
                 key = leaf["resource"]
                 name = (resources.get(key) or {}).get("displayName") or key
@@ -720,6 +734,8 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
                 qty = num(leaf.get("quantity"), 4)
             r.append([slots.add(slot), mi, qty, num(leaf.get("minQuality") or 0, 2)])
         o["r"] = r
+        if qm:
+            o["q"] = qm
         if pick:
             o["pick"] = pick
         if irregular:
@@ -760,6 +776,7 @@ def bake(data: Path, channel: str) -> tuple[dict, dict]:
         "counts": {"blueprints": len(brows), "awarded": len(awarded), "awardedUnreleased": len(awarded_dev), "pools": len(bpools), "missions": len(bmissions),
                    "obtain": obtain is not None},
         "types": btypes.items, "makers": makers.items, "slots": slots.items, "mats": mats.items,
+        "props": qprops.items, "curves": qcurves.items,
         "givers": bgivers.items, "pools": bpools, "missions": bmissions, "rows": brows,
     }
     # record names, ids, class names and keys are not display text; everything else must be clean
