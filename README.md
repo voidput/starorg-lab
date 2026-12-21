@@ -14,6 +14,7 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Blueprints (`blueprints.html`) | Every crafting blueprint: recipe (materials, amounts, minimum quality), craft time, the contracts that award it with their odds, other ways to get the item, and an owned list kept in this browser (export / import as JSON). Table, Collection and Plan views with one filter row (mode, search over blueprints and the contracts that award them, category, where from, sort, grouping with folds, more filters); the Plan lists contracts by what you still miss. `?m=<id>` lists what one contract awards. |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
 | Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon, an amenity finder (quick picks for refinery, freight elevator, loading dock, clinic; "only matches" hides the rest), a hover card per place (amenities, ores, terminals), mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
+| Quick wheel (`wheel.html`) | A prize wheel for org events: a list of names and a prize, spin to win, elimination or round robin, a winners log. The pick is made with the browser's secure random numbers before the wheel turns. Names stay in the browser: the address keeps them after a `#`, which is never sent to the web host; they leave only in a link you copy and share. Details in [docs/quick-wheel.md](docs/quick-wheel.md). |
 
 The multicrew turret sim lives on its own site: https://mcsim.starorg.tools/
 
@@ -87,6 +88,7 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, loadout, sna
 - `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker.
 - `src/kitmodel.ts`: FPS kit model (protection by zone, environment, mass); page in `src/kit/` (kit object and `?k=` codec in `schema.ts`); `scripts/build_kit.py`: its baker.
 - `src/contracts/data.ts`: missions and blueprints schema, filters, award odds and the cross-links; pages in `src/missions/` and `src/blueprints/`; `scripts/build_contracts.py`: their baker. Pipeline and files: [docs/missions-and-blueprints.md](docs/missions-and-blueprints.md).
+- `src/wheel/`: quick wheel page; pick, stop rotation, mode rules and link state in `wheel.ts` ([docs/quick-wheel.md](docs/quick-wheel.md)).
 - `src/shared/`: channels index, localStorage, number formats, share-link codec (`share.ts`).
 - `src/ui/`: shared React shell and primitives (React 19, Tailwind v4, Radix, cmdk); `src/footer.ts`: site footer.
 - `scripts/build_{fire,ttk,ordnance}.py`: bakers; `scripts/missile_{controllers,fit}.py`: salvo limits and missile fit.

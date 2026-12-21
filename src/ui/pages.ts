@@ -2,13 +2,13 @@
 // Order is nav order. `group` and `blurb` drive the home page; `nav: false` keeps an entry off the nav row
 // (home card only). External entries are tools still on their own sites, or installable apps that link to their
 // store listing, plus the StarOrg Tools Discord bot ("Apps and extensions"); see docs/plans/specs/unified-lab.md.
-export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Missions and crafting", "Navigation", "Training", "Controls", "Apps and extensions"] as const;
+export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Missions and crafting", "Navigation", "Org events", "Training", "Controls", "Apps and extensions"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
  * theme's chart colours (1..10). */
 export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
-  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe"] as const;
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel"] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -41,6 +41,8 @@ export const PAGES = [
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
   { id: "map", label: "Map", href: "./map.html", group: "Navigation", icon: "Map", tint: 4, preview: "./previews/map.webp",
     blurb: "Interactive map of Stanton, Pyro and Nyx: locations by type, mining resources, armistice and monitored zones, trade terminals." },
+  { id: "wheel", label: "Wheel", href: "./wheel.html", group: "Org events", icon: "LoaderPinwheel", tint: 2, preview: "./previews/wheel.webp", title: "Quick wheel",
+    blurb: "A prize wheel for org events: names, a prize, spin to win, elimination or round robin. A fair pick; the names stay in your browser." },
   { id: "hullprint", label: "Hullprint ↗", href: "https://hullprint.starorg.tools/", group: "Training", icon: "ScanEye", tint: 9, preview: "./previews/hullprint.webp", nav: false,
     blurb: "Name the ship from its silhouette or target hologram (separate site)." },
   { id: "sim", label: "Turret sim ↗", href: "https://mcsim.starorg.tools/", group: "Training", icon: "Crosshair", tint: 3, preview: "./previews/sim.webp",
