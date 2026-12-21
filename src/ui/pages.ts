@@ -1,14 +1,14 @@
 // The StarOrg Lab page registry: one list for the page nav (AppBar) and the home page cards.
 // Order is nav order. `group` and `blurb` drive the home page; `nav: false` keeps an entry off the nav row
 // (home card only). External entries are tools still on their own sites, or installable apps that link to their
-// store listing ("Apps and extensions"); see docs/plans/specs/unified-lab.md.
+// store listing, plus the StarOrg Tools Discord bot ("Apps and extensions"); see docs/plans/specs/unified-lab.md.
 export const GROUPS = ["Combat numbers", "Ships and builds", "On foot", "Missions and crafting", "Navigation", "Training", "Controls", "Apps and extensions"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
  * theme's chart colours (1..10). */
 export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
-  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle"] as const;
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot"] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -45,6 +45,8 @@ export const PAGES = [
     blurb: "Multicrew turret firing arcs and coverage on 3D ships (separate site)." },
   { id: "binds", label: "Bindings ↗", href: "https://bindscape.starorg.tools/", group: "Controls", icon: "Gamepad2", tint: 10, preview: "./previews/binds.webp", nav: false,
     blurb: "See and edit your binds per stick and button (separate site)." },
+  { id: "bot", label: "StarOrg Tools ↗", href: "https://starorg.tools/", group: "Apps and extensions", icon: "Bot", tint: 2, logo: "./marks/starorg.webp", nav: false,
+    blurb: "The Discord bot and web app for Star Citizen orgs: events with ship and crew seats, fleet boards, attendance and after-action reports." },
   { id: "codex", label: "StarOrg Codex ↗", href: "https://apps.microsoft.com/detail/9NWHZD6MLMLD", group: "Apps and extensions", icon: "BookOpenText", tint: 7, logo: "./marks/codex.webp", nav: false,
     blurb: "Clearer item, ship and mission text in game: sizes, grades and stats in the names, built from your own install and removable in one click." },
   { id: "rsiplus", label: "RSI+ ↗", href: "https://chromewebstore.google.com/detail/jpdcafgdkkhgffohcddpebmippacbide", group: "Apps and extensions", icon: "Puzzle", tint: 1, logo: "./marks/rsiplus.svg", nav: false,

@@ -33,7 +33,7 @@ npm run build      # static site in dist/
 ### Home page previews
 
 Each home card shows a screenshot of its page (`public/previews/<id>.webp`, 800x500) and a mark (lucide icon on a
-chart-colour tile; the StarOrg Codex and RSI+ cards use those apps' own logos from `public/marks/`). Icon, tint,
+chart-colour tile; the StarOrg Tools, StarOrg Codex and RSI+ cards use those apps' own logos from `public/marks/`). Icon, tint,
 logo and preview are fields of the page registry, `src/ui/pages.ts`. Refresh the screenshots after a UI change:
 
 ```bash

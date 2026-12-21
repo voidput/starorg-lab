@@ -30,6 +30,7 @@ const HOW: { icon: LucideIcon; title: string; say: string }[] = [
 /** installable apps: featured above the tool grid, each with what it is and the store it comes from */
 const APP_GROUP = "Apps and extensions";
 const APP: Partial<Record<PageId, { kind: string; store: string }>> = {
+  bot: { kind: "Discord bot", store: "Open StarOrg Tools" },
   codex: { kind: "Windows app", store: "Get it from Microsoft Store" },
   rsiplus: { kind: "Browser extension", store: "Add from Chrome Web Store" },
 };
@@ -128,8 +129,8 @@ function Home() {
       </div>
       <main className="mx-auto max-w-[1100px] px-4 py-10">
         <section aria-labelledby="apps-h" className="mb-12">
-          <h2 id="apps-h" className={eyebrow}><Tick />Apps to install<Rule /></h2>
-          <div className="grid gap-3 md:grid-cols-2">
+          <h2 id="apps-h" className={eyebrow}><Tick />Discord bot and apps<Rule /></h2>
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {(homeGroups().find((g) => g.group === APP_GROUP)?.cards ?? []).map((t) => {
               const app = APP[t.id as PageId];
               return (

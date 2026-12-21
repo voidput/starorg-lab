@@ -27,7 +27,7 @@ ok(cards.length === PAGES.length - 1, "every page but home has one home card");
 ok(cards.every((c) => c.title.length > 0 && c.blurb.length > 0), "every card has a title and a blurb");
 ok(cards.find((c) => c.id === "ordnance")?.title === "Missiles & countermeasures", "card title overrides the nav label");
 ok(NAV_PAGES.every((p) => !("nav" in p)) && NAV_PAGES.length < PAGES.length, "nav row leaves out home-only entries");
-ok(groups.at(-1)?.group === "Apps and extensions" && ["codex", "rsiplus"].every((id) => groups.at(-1)!.cards.some((c) => c.id === id) && !NAV_PAGES.some((p) => p.id === id)),
+ok(groups.at(-1)?.group === "Apps and extensions" && ["bot", "codex", "rsiplus"].every((id) => groups.at(-1)!.cards.some((c) => c.id === id) && !NAV_PAGES.some((p) => p.id === id)),
   "app store links are home cards in the last group, off the nav row");
 ok(NAV_PAGES.some((p) => p.id === "home") && NAV_PAGES.some((p) => p.id === "sim"), "nav row keeps home and the sim link");
 // registry table of docs/plans/specs/unified-lab.md: loadout = loadout.html, "Loadout", Ships and builds, after the combat pages
@@ -48,11 +48,11 @@ ok(PAGES.find((p) => p.id === "missions")?.href === "./missions.html" && PAGES.f
 const pub = (path: string) => new URL(`public/${path.replace(/^\.?\//, "")}`, root);
 ok(cards.every((c) => (MARK_ICONS as readonly string[]).includes(c.icon) && c.tint >= 1 && c.tint <= 10), "every card has a mark: a known icon and a chart tint");
 ok(cards.filter((c) => c.logo).every((c) => existsSync(pub(c.logo!))), "every app logo file exists in public/");
-ok(["codex", "rsiplus"].every((id) => !!cards.find((c) => c.id === id)?.logo), "the installable apps show their own logo");
+ok(["bot", "codex", "rsiplus"].every((id) => !!cards.find((c) => c.id === id)?.logo), "the installable apps show their own logo");
 const withPreview = cards.filter((c) => c.preview);
 ok(withPreview.every((c) => existsSync(pub(c.preview!))), `every preview file exists (${withPreview.map((c) => c.id).join(", ")})`);
 ok(withPreview.every((c) => c.preview === `./previews/${c.id}.webp`), "previews are public/previews/<id>.webp");
-ok(cards.every((c) => c.preview || ["codex", "rsiplus"].includes(c.id)), "every tool card has a preview (apps: logo only)");
+ok(cards.every((c) => c.preview || ["bot", "codex", "rsiplus"].includes(c.id)), "every tool card has a preview (apps: logo only)");
 const capture = readFileSync(new URL("scripts/capture_previews.mjs", root), "utf8");
 ok(withPreview.every((c) => capture.includes(`  ${c.id}: {`)), "every preview has a capture entry in scripts/capture_previews.mjs");
 
