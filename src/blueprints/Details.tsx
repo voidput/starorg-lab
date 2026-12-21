@@ -70,11 +70,20 @@ const Q_TIERS = [0, 250, 500, 700, 900, 1000];
 
 /** Crafted stats: what the quality of each recipe material does to the crafted item, tier by tier (the files' value
  *  ranges per slot), and every stat at one quality the player picks. */
-function Crafted({ id, name, stats, baked }: { id: string; name: string; stats: CraftStat[]; baked: boolean }) {
+const clampQ = (x: number, lo = 0) => Math.min(1000, Math.max(lo, Math.round(x)));
+
+function Crafted({ id, name, stats, baked, minQ }: { id: string; name: string; stats: CraftStat[]; baked: boolean; minQ: (row: number) => number }) {
   const [q, setQ] = useState<number | null>(500);
+  // per recipe row: the quality of that material when set on its own (else the "All materials" value)
+  const [per, setPer] = useState<Record<number, number>>({});
   if (!baked) return null;
   const at = q ?? 500;
-  const totals = craftTotals(stats, () => at);
+  const qOf = (row: number) => per[row] ?? Math.max(at, minQ(row));
+  const totals = craftTotals(stats, qOf);
+  // one line per material that changes a stat, in recipe order
+  const mats = [...new Map(stats.map((s) => [s.row, s])).values()].sort((a, b) => a.row - b.row);
+  const mixed = mats.some((m) => per[m.row] !== undefined && per[m.row] !== Math.max(at, minQ(m.row)));
+  const setAll = (x: number) => { setQ(x); setPer({}); };
   return (
     <section aria-labelledby={`cq-${id}`} className="flex flex-col gap-2">
       <PaneHeading id={`cq-${id}`}>Crafted stats by material quality</PaneHeading>
@@ -97,14 +106,32 @@ function Crafted({ id, name, stats, baked }: { id: string; name: string; stats: 
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor={`cqn-${id}`} className="text-xs text-muted">All materials at quality</label>
-            <NumberField id={`cqn-${id}`} value={q} onValueChange={(x) => setQ(x === null ? null : Math.min(1000, Math.max(0, Math.round(x))))} min={0} max={1000} step={50} size="sm" className="w-24" />
+            <NumberField id={`cqn-${id}`} value={q} onValueChange={(x) => { setQ(x === null ? null : clampQ(x)); setPer({}); }} min={0} max={1000} step={50} size="sm" className="w-24" />
             <span role="group" aria-label="Quality tiers" className="flex flex-wrap gap-1">
               {Q_TIERS.map((t) => (
-                <button key={t} type="button" aria-pressed={at === t} onClick={() => setQ(t)}
-                  className={cn("min-h-7 rounded-full border px-2 font-mono text-xs tabular-nums pointer-coarse:min-h-11 pointer-coarse:px-3", at === t ? "border-accent bg-primary/30 text-fg" : "border-line bg-card/60 text-fg/85 hover:border-accent/60")}>{t}</button>
+                <button key={t} type="button" aria-pressed={!mixed && at === t} onClick={() => setAll(t)}
+                  className={cn("min-h-7 rounded-full border px-2 font-mono text-xs tabular-nums pointer-coarse:min-h-11 pointer-coarse:px-3", !mixed && at === t ? "border-accent bg-primary/30 text-fg" : "border-line bg-card/60 text-fg/85 hover:border-accent/60")}>{t}</button>
               ))}
             </span>
           </div>
+          <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
+            <legend className="mb-1 flex w-full items-baseline justify-between gap-2 p-0 text-xs text-muted">
+              <span>Each material's quality</span>
+              {mixed && <button type="button" onClick={() => setPer({})} className="text-accent-300 underline-offset-2 hover:underline">Set all to {at}</button>}
+            </legend>
+            {mats.map((m) => {
+              const lo = minQ(m.row);
+              return (
+                <div key={m.row} className="flex items-center justify-between gap-2 text-[13px]">
+                  <label htmlFor={`cqm-${id}-${m.row}`} className="min-w-0">
+                    <span className="text-muted">{m.slot || "Slot"}</span> · {m.mat || "material"}{lo > 0 && <span className="text-muted"> (min {lo})</span>}
+                  </label>
+                  <NumberField id={`cqm-${id}-${m.row}`} value={qOf(m.row)} min={lo} max={1000} step={50} size="sm" className="w-24 shrink-0"
+                    onValueChange={(x) => setPer((p) => { const n = { ...p }; if (x === null) delete n[m.row]; else n[m.row] = clampQ(x, lo); return n; })} />
+                </div>
+              );
+            })}
+          </fieldset>
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[13px]" aria-live="polite">
             {totals.map((t) => (
               <li key={`${t.prop}|${t.kind}`} className="flex items-baseline justify-between gap-3">
@@ -115,7 +142,7 @@ function Crafted({ id, name, stats, baked }: { id: string; name: string; stats: 
               </li>
             ))}
           </ul>
-          <Note>Value ranges are the blueprint's own. A <b>%</b> multiplies the stock stat, a plain number is added to it; up is not always better (recoil kick, fuel burn). Where several slots change one stat (≈) the page multiplies the factors or adds the numbers: the files do not say how they combine.</Note>
+          <Note>Set one quality for every material, or each material on its own: a stat follows the quality of the material in its slot (never below the recipe's minimum). Value ranges are the blueprint's own. A <b>%</b> multiplies the stock stat, a plain number is added to it; up is not always better (recoil kick, fuel burn). Where several slots change one stat (≈) the page multiplies the factors or adds the numbers: the files do not say how they combine.</Note>
         </>
       )}
     </section>
@@ -270,7 +297,7 @@ export function Details({ ix, views, v, owned, channel, extras, q, onJump, after
         {r.ct == null && <Note>The files state no craft time.</Note>}
       </section>
 
-      <Crafted key={`q-${v.id}`} id={v.id} name={r.n} stats={craftStats(d, r)} baked={Array.isArray(d.curves) && d.curves.length > 0} />
+      <Crafted key={`q-${v.id}`} id={v.id} name={r.n} stats={craftStats(d, r)} baked={Array.isArray(d.curves) && d.curves.length > 0} minQ={(row) => r.r[row]?.[3] ?? 0} />
 
       <section aria-labelledby={`alt-${v.id}`} className="flex flex-col gap-2">
         <PaneHeading id={`alt-${v.id}`}>Other sources of the item</PaneHeading>

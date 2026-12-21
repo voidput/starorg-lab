@@ -235,7 +235,8 @@ the tables `props` (`[key, name]`, names from the dataset's `properties`) and `c
 - A factor is shown as a % change of the stock stat, an additive value as a plain number (Power Pips, Coolant Rating
   step at 250 / 500 / 700 / 900 and similar bounds).
 - "All materials at quality" (0 to 1000, tier buttons 0 / 250 / 500 / 700 / 900 / 1000) shows every stat at that
-  quality. Where several slots change one stat the page multiplies the factors or adds the numbers and marks the
+  quality. "Each material's quality" sets one material on its own (never below the recipe's minimum
+  quality); "Set all to N" or a new "All materials" value puts every material back on one quality. Where several slots change one stat the page multiplies the factors or adds the numbers and marks the
   line with "≈": the files do not say how slots combine.
 - A modifier the files give no ranges for is left out. A dump made before the extractor read modifiers (PTU
   5.0.205.26720) bakes none and the section is not shown.
