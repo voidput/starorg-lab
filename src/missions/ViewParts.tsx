@@ -3,6 +3,7 @@
 import { Boxes, Layers, Package } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { Highlight, type ListGroup } from "../ui/index.ts";
+import { VersionTag } from "../contracts/Versions.tsx";
 import { cn } from "../ui/tokens.ts";
 import { AwardDot, awardHint } from "./AwardBadge.tsx";
 import { AWARD_LABEL, entryBest, entryHas, entryPay, entrySys, fmtInt, fmtShort, type Entry, type GroupStat, type MissionView } from "./model.ts";
@@ -91,6 +92,7 @@ export function ContractCard({ e, q, selected, tabIndex, onOpen, onKeyDown, via 
         <span className="min-w-0 truncate font-medium tracking-wide text-muted uppercase">{v.type ?? "no type stated"}</span>
         {v.law !== null && <span className={cn("inline-flex shrink-0 items-center gap-1", v.law ? "text-critical-ink" : "text-nominal-ink")}><span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", v.law ? "bg-critical" : "bg-nominal")} />{v.law ? "illegal" : "lawful"}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-1">
+          <VersionTag ver={v.ver} />
           {v.added?.version && <span className="rounded border border-line px-1 font-mono text-[10px] text-fg/80">added {v.added.version}</span>}
           {sys.map((s) => <span key={s} className="rounded border border-info/40 px-1 text-[10px] font-semibold text-info-ink">{s}</span>)}
           {e.vars.length > 1 && <span className="inline-flex items-center gap-0.5 rounded-full border border-line px-1.5 font-mono text-[10px] text-muted" title={`${e.vars.length} variants: they differ only by system, place or payout`}><Layers aria-hidden className="h-2.5 w-2.5" />{e.vars.length}</span>}

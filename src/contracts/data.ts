@@ -87,6 +87,8 @@ export interface MissionRow {
   sub?: number;
   /** first seen in `seen.builds[fs]` (absent: broker entry, or newer than the first-seen index); 1 = no LIVE build has had it */
   fs?: number; pt?: 1;
+  /** changes between snapshots: see Versioned */
+  vc?: VersionChange[];
 }
 
 /** the builds records were first seen in (scripts/build_contracts.py add_first_seen, from sc-gamedata-dumps
@@ -143,6 +145,9 @@ export interface MissionsData {
   seen?: SeenInfo;
   /** the dump's note when its localisation is limited (no description text, fewer titles) */
   redacted?: string;
+  /** game versions (absent in files baked before them): the build table and the records gone since */
+  versions?: Versions;
+  removed?: RemovedEntry[];
   counts: { contracts: number; legacy: number; broker: number; released: number; payout: number; calculated: number; untitled: number };
   titles: string[]; descs: string[]; givers: string[];
   /** [key, label] */
@@ -192,8 +197,9 @@ export interface BlueprintRow {
   rx?: 1;
   /** other sources of the crafted item: 1 loot, 2 worn by an NPC, 4 Wikelo trade, 8 contract item award */
   alt?: number;
-  /** as MissionRow.fs / pt */
+  /** as MissionRow.fs / pt / vc */
   fs?: number; pt?: 1;
+  vc?: VersionChange[];
 }
 
 export interface BlueprintPool {
@@ -241,6 +247,8 @@ export interface BlueprintsData {
   pools: BlueprintPool[];
   missions: BlueprintMission[];
   rows: BlueprintRow[];
+  versions?: Versions;
+  removed?: RemovedEntry[];
 }
 
 /** rq modes */
@@ -770,4 +778,262 @@ export function craftTotals(stats: readonly CraftStat[], qOf: (row: number) => n
     else { t.slots++; t.value = t.value === null || v === null ? null : kind === 1 ? t.value + v : t.value * v; }
   }
   return [...by.values()];
+}
+
+// ---------------------------------------------------------------- game versions
+// Two sources, one feature:
+// - ADDED IN: the first-seen index of sc-gamedata-dumps (file `seen`, row `fs` / `pt`; addedOf above). The only place
+//   the pages say when a record was added: the Added column, the "Added in" filter, the "New in this build" chip and
+//   Compare's Added list all read it.
+// - CHANGES and REMOVED: the snapshot history (scripts/version_history.py): file `versions` (its own build table: the
+//   builds sc-gamedata has snapshots of, not every patch), row `vc` (builds where it changed, as one-letter codes over
+//   a normalised set of fields) and `removed`. Each kind of record (contracts, broker entries, blueprints) is in its own
+//   set of snapshots (`has`): between two snapshots of its kind nothing is known about a record, so a change is only
+//   placed between two snapshots of its kind, and Compare leaves a kind's changes out when From or To has none of it.
+// The two tables hold build strings of the same form ("5.0.205.33738"): they are compared by version (cmpBuild),
+// never by index.
+
+/** the snapshot build table of a baked file */
+export interface Versions {
+  /** builds, oldest first (numeric order); rows' vc and removed entries index into it */
+  builds: string[];
+  /** per source (missions: c / l / b, blueprints: bp): the first build holding that kind of record */
+  first: Record<string, number>;
+  /** per source: the builds with a snapshot of that kind of record (absent in older files: every build from `first`) */
+  has?: Record<string, number[]>;
+  /** builds whose changes were not looked for (baked without snapshots: carried over) */
+  unchecked?: number[];
+  /** the build of this file */
+  last: number;
+  /** the LIVE / PTU build of the files when the file was baked */
+  live?: string | null;
+  ptu?: string | null;
+  /** read from the snapshots, or carried over from the previous bake (no snapshots there: no new changes found) */
+  from?: "snapshots" | "carried";
+}
+/** a record an earlier snapshot holds and a later one does not: [id, name as its files gave it, first snapshot holding
+ *  it, last seen, gone in, source, back in]. No `back`: this build lacks it too (not a row). With `back`: a gap, missing
+ *  from the snapshots of its kind from `gone` up to `back`, where it is in the files again (a row). */
+export type RemovedEntry = [id: string, name: string, first: number, last: number, gone: number, src?: string, back?: number];
+/** [build index, change codes] */
+export type VersionChange = [build: number, codes: string];
+/** what a row carries for its game versions: fs / pt from the first-seen index, vc from the snapshots */
+export interface Versioned { id: string; s?: string; fs?: number; pt?: 1; vc?: VersionChange[] }
+
+/** change codes -> words (missions file: contracts, legacy contracts and broker entries share them) */
+export const MISSION_CHANGES: Record<string, string> = {
+  T: "title", Y: "type", W: "reward", P: "reputation reward", S: "standing needed", L: "legality", N: "release state",
+  C: "time to complete", G: "giver", B: "blueprint rewards",
+};
+export const BLUEPRINT_CHANGES: Record<string, string> = { M: "materials", A: "amounts", Q: "minimum quality", T: "craft time", P: "crafted item", R: "reward pools" };
+/** what a source's snapshots are called ("no contracts snapshot at …") */
+export const SOURCE_NOUN: Record<string, string> = { c: "contracts", l: "contracts", b: "broker entries", bp: "blueprints" };
+
+const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
+
+/** a build string as numbers, for ordering ("4.10.201.48085" < "5.0.202.46035"); not a number part reads 0 */
+export const vkey = (b: string): number[] => (b || "0").split(/[.-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : 0));
+/** order of two build strings: < 0 when a is older */
+export function cmpBuild(a: string, b: string): number {
+  const x = vkey(a), y = vkey(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] ?? 0) - (y[i] ?? 0); if (d) return d; }
+  return 0;
+}
+
+/** the file's snapshot build table when it has a usable one, else null (a file baked before the history) */
+export function versionsOf(d: { versions?: unknown }): Versions | null {
+  const v = d.versions as Versions | undefined;
+  if (!isObj(v) || !Array.isArray(v.builds) || !v.builds.length || !v.builds.every((b) => typeof b === "string")) return null;
+  if (!isInt(v.last) || v.last < 0 || v.last >= v.builds.length || !isObj(v.first)) return null;
+  return v;
+}
+
+/** removed entries that resolve against the build table */
+export function removedOf(d: { removed?: unknown }, v: Versions | null): RemovedEntry[] {
+  if (!v || !Array.isArray(d.removed)) return [];
+  const ok = (i: unknown) => isInt(i) && i >= 0 && i < v.builds.length;
+  return (d.removed as unknown[]).filter((r): r is RemovedEntry => Array.isArray(r) && typeof r[0] === "string" && typeof r[1] === "string" && ok(r[2]) && ok(r[3]) && ok(r[4])
+    && (r[5] === undefined || typeof r[5] === "string") && (r[6] === undefined || ok(r[6])));
+}
+
+/** the builds with a snapshot of a source, oldest first: `has` when the file has it, else every build from `first` */
+export function snapsOf(v: Versions | null, src: string): number[] {
+  if (!v) return [];
+  const h = v.has?.[src];
+  if (Array.isArray(h) && h.every(isInt)) return h;
+  const f = v.first[src];
+  return isInt(f) ? v.builds.map((_, i) => i).filter((i) => i >= f) : [];
+}
+
+/** a source has a snapshot at build index b */
+export const hasSnap = (v: Versions | null, src: string, b: number): boolean => snapsOf(v, src).includes(b);
+
+/** the sources of `srcs` (as nouns, deduplicated) that have no snapshot at build index b */
+export function nounsWithout(v: Versions | null, srcs: readonly string[], b: number): string[] {
+  return [...new Set(srcs.filter((s) => !hasSnap(v, s, b)).map((s) => SOURCE_NOUN[s] ?? s))];
+}
+
+/** builds in (lo, hi] whose changes were not looked for (a bake without snapshots) */
+export function uncheckedIn(v: Versions | null, lo: number, hi: number): number[] {
+  return v && Array.isArray(v.unchecked) ? v.unchecked.filter((i) => isInt(i) && i > lo && i <= hi) : [];
+}
+
+/** a row's gaps: the removed entries with a back-in build for its id */
+export const gapsOf = (removed: readonly RemovedEntry[], id: string): RemovedEntry[] => removed.filter((x) => x[0] === id && x[6] !== undefined);
+
+/** the build index a build string has in the table, -1 when it has none */
+export const buildIndex = (v: Versions | null, build: string): number => (v ? v.builds.indexOf(build) : -1);
+
+/** change codes -> words, unknown codes as they are */
+export const changeWords = (codes: string, names: Record<string, string>): string[] => [...codes].map((c) => names[c] ?? c);
+
+/** a row's changes, oldest first: build and what changed */
+export function changesOf(v: Versions | null, r: Versioned, names: Record<string, string>): { build: number; label: string; what: string[] }[] {
+  if (!v || !Array.isArray(r.vc)) return [];
+  return r.vc.filter((x) => Array.isArray(x) && isInt(x[0]) && x[0] >= 0 && x[0] < v.builds.length && typeof x[1] === "string")
+    .map(([b, c]) => ({ build: b, label: v.builds[b], what: changeWords(c, names) }));
+}
+
+/** "Changed in 5.0.203.55743 (reputation reward, standing needed), 5.0.205.26720 (release state)"; null when none */
+export function changedText(v: Versions | null, r: Versioned, names: Record<string, string>): string | null {
+  const ch = changesOf(v, r, names);
+  return ch.length ? `Changed in ${ch.map((c) => `${c.label} (${c.what.join(", ")})`).join(", ")}` : null;
+}
+
+/** the first-seen index says the row was first seen in `build`, the build of the file (not the index's oldest build,
+ *  where "first seen" means "at or before") */
+export function isNewIn(seen: SeenInfo | undefined, build: string, r: { fs?: number; pt?: 1 }): boolean {
+  const a = addedOf(seen, r);
+  return !!a && a.version !== null && a.build === build;
+}
+
+/** changed in the build of the file (the snapshot history) */
+export const isChangedIn = (v: Versions | null, r: Versioned): boolean => !!v && (r.vc ?? []).some((x) => x[0] === v.last);
+
+/** a row's tag: "new" (the first-seen index: first seen in the build of the file) / "changed" (the snapshots: changed
+ *  in it) / null; new wins */
+export function rowVersion(seen: SeenInfo | undefined, build: string, v: Versions | null, r: Versioned): "new" | "changed" | null {
+  return isNewIn(seen, build, r) ? "new" : isChangedIn(v, r) ? "changed" : null;
+}
+
+/** game-version filter: new = first seen in the file's build (the first-seen index); changed = changed in vb (the
+ *  snapshots). "Added in" is its own filter (`added`, a game version: addedVersions). */
+export type VersionMode = "" | "new" | "changed";
+export const VERSION_MODES: VersionMode[] = ["new", "changed"];
+export interface VersionFilter { ver: VersionMode; vb: string }
+/** what the filter reads from the file */
+export interface VersionFile { seen?: SeenInfo; build: string; v: Versions | null }
+
+/** does a row pass the game-version filter. No source for the mode (no index / no history, or a build the table
+ *  lacks): nothing passes a set filter. */
+export function versionMatches(file: VersionFile, r: Versioned, f: VersionFilter): boolean {
+  if (!f.ver) return true;
+  if (f.ver === "new") return isNewIn(file.seen, file.build, r);
+  const b = buildIndex(file.v, f.vb);
+  return b >= 0 && (r.vc ?? []).some((x) => x[0] === b);
+}
+
+/** "New in 5.0.205.33738" / "Changed in X" */
+export function versionFilterText(build: string, f: VersionFilter): string {
+  return f.ver === "new" ? `New in ${build || "this build"}` : `Changed in ${f.vb}`;
+}
+
+export interface VersionDiff {
+  /** rows the first-seen index has first seen after `from`, up to `to` (never a row of the index's oldest build) */
+  added: number[];
+  /** rows that existed at `from` and changed after it, up to `to` (snapshots), with the codes merged over the builds */
+  changed: { row: number; codes: string }[];
+  /** records that existed at `from` and were gone by `to` (snapshots) */
+  removed: RemovedEntry[];
+  /** rows missing from some snapshot up to `from` and back by `to`: [row, its gap entry]. Not "added": Added is the
+   *  first-seen index's answer only */
+  back: { row: number; gap: RemovedEntry }[];
+  /** rows (that `keep` lets through, not in `added`) of a kind with no snapshot at `from` or at `to`, by source: their
+   *  changes are not known for this range */
+  left: Record<string, number>;
+}
+
+/** what changed between two builds of the snapshot table (from < to; swapped when given the other way). Added comes
+ *  from the first-seen index (`seen`, each row's `fs`) only, compared with the two builds by version; changed, removed
+ *  and gaps (back) from the snapshots. `keep` limits the rows (the page's other filters); `keepGone` limits removed records (not
+ *  rows: the page matches their name only). */
+export function versionDiff(v: Versions | null, seen: SeenInfo | undefined, rows: readonly Versioned[], removed: readonly RemovedEntry[], from: number, to: number,
+  keep: (i: number) => boolean = () => true, keepGone: (x: RemovedEntry) => boolean = () => true): VersionDiff {
+  const out: VersionDiff = { added: [], changed: [], removed: [], back: [], left: {} };
+  if (!v || from === to || !isInt(from) || !isInt(to) || !v.builds[from] || !v.builds[to]) return out;
+  if (from > to) [from, to] = [to, from];
+  const lo = from, hi = to, loB = v.builds[lo], hiB = v.builds[hi];
+  const both = new Map<string, boolean>();
+  const comparable = (src: string) => {
+    let b = both.get(src);
+    if (b === undefined) both.set(src, (b = hasSnap(v, src, lo) && hasSnap(v, src, hi)));
+    return b;
+  };
+  const list: readonly Versioned[] = Array.isArray(rows) ? rows : [];
+  const rowOf = new Map<string, number>();
+  list.forEach((r, i) => {
+    if (!keep(i)) return;
+    rowOf.set(r.id, i);
+    const a = addedOf(seen, r);
+    if (a && a.version !== null && cmpBuild(a.build, loB) > 0) {
+      if (cmpBuild(a.build, hiB) <= 0) out.added.push(i);
+      return; // first seen after `to`: not in this range
+    }
+    const src = r.s ?? "bp";
+    if (!comparable(src)) { out.left[src] = (out.left[src] ?? 0) + 1; return; }
+    const codes = (r.vc ?? []).filter((x) => x[0] > lo && x[0] <= hi).map((x) => x[1]).join("");
+    if (codes) out.changed.push({ row: i, codes: [...new Set(codes)].join("") });
+  });
+  for (const x of Array.isArray(removed) ? removed : []) {
+    const [id, , first, , gone, src, back] = x;
+    if (src !== undefined && !comparable(src)) continue; // an older entry without a source: as before (no per-kind check)
+    if (back !== undefined) {
+      // a gap: a row. Absent at `from`, in the files at `to` again; or in at `from`, absent at `to`
+      const i = rowOf.get(id);
+      if (i === undefined) continue;
+      if (gone <= lo && back > lo && back <= hi) out.back.push({ row: i, gap: x });
+      else if (first <= lo && gone > lo && gone <= hi && back > hi && keepGone(x)) out.removed.push(x);
+      continue;
+    }
+    // a record first seen after `from` and gone after `to` is not listed: its first build is the snapshots' (or a
+    // carried guess), and "added in" is the first-seen index's answer only
+    if (keepGone(x) && first <= lo && gone > lo && gone <= hi) out.removed.push(x);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- game versions: page state
+
+/** a build as the URL may carry it ("5.0.205.33738"); anything else is dropped */
+export const BUILD_RE = /^\d{1,4}(?:\.\d{1,8}){1,4}$/;
+export const buildParam = (v: unknown): string | undefined => (typeof v === "string" && BUILD_RE.test(v) ? v : undefined);
+export const versionModeParam = (v: unknown): VersionMode | undefined =>
+  v === "" ? "" : VERSION_MODES.includes(v as VersionMode) ? (v as VersionMode) : undefined;
+
+/** the version parts of a page state */
+export interface VersionState { ver: VersionMode; vb: string; vfrom: string; vto: string }
+
+/** the patch that drops what this file lacks: a build its snapshot table does not have (a link from another bake),
+ *  "changed" with no build left, "new" without a first-seen index (`seen`). {} when nothing is wrong. */
+export function fixVersionState(st: VersionState, v: Versions | null, seen: boolean): Partial<VersionState> {
+  const has = (b: string) => !!v && v.builds.includes(b);
+  const p: Partial<VersionState> = {};
+  if (st.vb && !has(st.vb)) p.vb = "";
+  if (st.vfrom && !has(st.vfrom)) p.vfrom = "";
+  if (st.vto && !has(st.vto)) p.vto = "";
+  const vb = p.vb ?? st.vb;
+  if (st.ver === "new" ? !seen : st.ver === "changed" && (!v || !vb)) { p.ver = ""; if (st.vb) p.vb = ""; }
+  if (st.ver === "new" && st.vb) p.vb = "";
+  return p;
+}
+
+/** Compare's two builds: `vto` or the file's build, `vfrom` or the build before `to`; null when the table has fewer
+ *  than two builds */
+export function compareRange(v: Versions | null, vfrom: string, vto: string): { from: number; to: number } | null {
+  if (!v || v.builds.length < 2) return null;
+  const ti = v.builds.indexOf(vto);
+  const to = ti >= 0 ? ti : v.last;
+  const fi = v.builds.indexOf(vfrom);
+  const from = fi >= 0 ? fi : to > 0 ? to - 1 : 1;
+  return { from, to };
 }

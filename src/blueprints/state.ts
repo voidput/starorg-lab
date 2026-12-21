@@ -3,14 +3,14 @@
 // blueprint (`bp`), the contract picked in the Plan (`pc`) and the contract filter (`m`) come from links and are not
 // saved. Older links keep working: `from=mission` (any contract) reads as the three award classes. No DOM: node tests
 // import this.
-import { KINDS, SYSTEMS, type BlueprintKind, type SystemName } from "../contracts/data.ts";
+import { buildParam, KINDS, SYSTEMS, versionModeParam, type BlueprintKind, type SystemName, type VersionMode } from "../contracts/data.ts";
 import type { SortDir } from "../ui/sort.ts";
 import { GROUP_IDS, SORT_KEYS, WHERE_IDS, type BlueprintQuery, type GroupBy, type Where } from "./model.ts";
 
 export const LS_KEY = "lab:blueprints:v1";
 
-export type View = "table" | "collection" | "plan";
-export const VIEW_IDS: View[] = ["table", "collection", "plan"];
+export type View = "table" | "collection" | "plan" | "compare";
+export const VIEW_IDS: View[] = ["table", "collection", "plan", "compare"];
 /** the Plan's list: blueprints, or the contracts that award them */
 export type PlanList = "bp" | "missions";
 
@@ -25,11 +25,17 @@ export interface BlueprintsState extends BlueprintQuery {
   bp: string;
   /** contract id picked in the Plan's Missions list */
   pc: string;
+  /** game-version filter ("" off: "new" = first seen in this build, "changed" = changed in `vb`) and its build */
+  ver: VersionMode;
+  vb: string;
+  /** Compare versions: the two builds ("" = the build before `vto`, the file's build) */
+  vfrom: string;
+  vto: string;
 }
 
 export const DEFAULT: BlueprintsState = {
   channel: "live", q: "", kind: [], where: [], own: "", type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "", m: "",
-  sort: "name", dir: 1, group: "kind", view: "table", list: "bp", bp: "", pc: "",
+  sort: "name", dir: 1, group: "kind", view: "table", list: "bp", bp: "", pc: "", ver: "", vb: "", vfrom: "", vto: "",
 };
 
 /** what localStorage keeps: the view as a query string, without `bp`, `pc` and `m` */
@@ -37,7 +43,7 @@ export interface Saved { view?: string }
 
 /** every parameter the page reads */
 export const PARAMS = ["channel", "q", "kind", "from", "own", "type", "size", "mfr", "mat", "giver", "sys", "added", "m", "bp", "pc",
-  "sort", "dir", "group", "view", "list"] as const;
+  "sort", "dir", "group", "view", "list", "ver", "vb", "vfrom", "vto"] as const;
 
 const KIND_IDS = KINDS.map((k) => k.id) as string[];
 const id = (s: string | null) => (s ?? "").trim().toLowerCase();
@@ -70,6 +76,10 @@ function fromQuery(search: string): BlueprintsState {
     group: group === "none" ? "" : (GROUP_IDS as string[]).includes(group) ? (group as GroupBy) : DEFAULT.group,
     view: (VIEW_IDS as string[]).includes(view) ? (view as View) : DEFAULT.view,
     list: id(q.get("list")) === "missions" ? "missions" : "bp",
+    ver: versionModeParam(q.get("ver") ?? "") ?? "",
+    vb: buildParam(q.get("vb")) ?? "",
+    vfrom: buildParam(q.get("vfrom")) ?? "",
+    vto: buildParam(q.get("vto")) ?? "",
   };
 }
 
@@ -115,6 +125,10 @@ export function toQuery(st: BlueprintsState): string {
   if (st.list !== DEFAULT.list) q.set("list", st.list);
   if (st.bp) q.set("bp", st.bp);
   if (st.pc) q.set("pc", st.pc);
+  if (st.ver) q.set("ver", st.ver);
+  if (st.ver && st.ver !== "new" && st.vb) q.set("vb", st.vb);
+  if (st.vfrom) q.set("vfrom", st.vfrom);
+  if (st.vto) q.set("vto", st.vto);
   return q.toString().replace(/%2C/g, ",");
 }
 
@@ -123,18 +137,20 @@ export const toSaved = (st: BlueprintsState): Saved => ({ view: toQuery({ ...st,
 
 /** the filter part (what the rows are scanned with) */
 export function toFilter(st: BlueprintQuery): BlueprintQuery {
-  const { q, kind, where, own, type, size, mfr, mat, giver, sys, added, m } = st;
-  return { q, kind, where, own, type, size, mfr, mat, giver, sys, added, m };
+  const { q, kind, where, own, type, size, mfr, mat, giver, sys, added, m, ver, vb } = st;
+  return { q, kind, where, own, type, size, mfr, mat, giver, sys, added, m, ver: ver ?? "", vb: vb ?? "" };
 }
 
 /** a filter away from the defaults that "Clear filters" clears: not the mode, not the search */
 export const isFiltered = (st: BlueprintsState): boolean =>
   st.kind.length > 0 || st.where.length > 0 || st.type !== "" || st.size.length > 0 || st.mfr !== "" || st.mat !== ""
-  || st.giver !== "" || st.sys.length > 0 || st.added !== "" || st.m !== "";
+  || st.giver !== "" || st.sys.length > 0 || st.added !== "" || st.m !== "" || st.ver !== "";
 
 /** chips and More filters back to the defaults; mode, search, sort, grouping, view and selection kept */
 export const clearFilters = (st: BlueprintsState): BlueprintsState =>
-  ({ ...st, kind: [], where: [], type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "", m: "" });
+  ({ ...st, kind: [], where: [], type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "", m: "", ver: "", vb: "" });
 
 /** the More filters back to the defaults */
-export const clearMore = (st: BlueprintsState): BlueprintsState => ({ ...st, type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "" });
+export const clearMore = (st: BlueprintsState): BlueprintsState => ({
+  ...st, type: "", size: [], mfr: "", mat: "", giver: "", sys: [], added: "", ...(st.ver === "new" ? {} : { ver: "" as const, vb: "" }),
+});

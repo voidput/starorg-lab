@@ -9,6 +9,7 @@ import { addedText, systemsOf, type BlueprintIndex } from "../contracts/data.ts"
 import type { Column } from "../ui/DataTable.tsx";
 import { GroupedTable } from "../ui/GroupedTable.tsx";
 import { Highlight } from "../ui/Highlight.tsx";
+import { VersionTag } from "../contracts/Versions.tsx";
 import type { ListItem } from "../ui/listing.ts";
 import { OwnMark, ProgressBar } from "../ui/Progress.tsx";
 import type { SortState } from "../ui/DataTable.tsx";
@@ -92,7 +93,7 @@ export function TableView({ ix, items, owned, onOwn, via, q, sort, onSort, onTog
             const { hit, src, m } = srcOf(v);
             return (
               <span className="flex min-w-0 flex-col gap-0.5 font-sans">
-                <span className="truncate text-[13px] font-medium"><Highlight text={v.name} q={q} /></span>
+                <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate text-[13px] font-medium"><Highlight text={v.name} q={q} /></span><VersionTag ver={v.ver} /></span>
                 <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
                   <AwardBadge award={src?.award ?? null} className="h-4 text-[10px]" />
                   {src && m && <span className="min-w-0 truncate">{hit >= 0 && "via "}<ContractName m={m} d={d} q={q} /></span>}
@@ -107,7 +108,7 @@ export function TableView({ ix, items, owned, onOwn, via, q, sort, onSort, onTog
     const has = (k: OptionalCol) => fit.cols.includes(k);
     const cols: Column<BlueprintView>[] = [
       { ...c("name"), header: "Blueprint", sticky: true, cellTitle: (v) => v.name,
-        cell: (v) => <span className="font-sans text-[13px] font-medium"><Highlight text={v.name} q={q} /></span>,
+        cell: (v) => <span className="flex min-w-0 items-center gap-1.5 font-sans text-[13px] font-medium"><span className="min-w-0 truncate"><Highlight text={v.name} q={q} /></span><VersionTag ver={v.ver} /></span>,
         cellClass: () => "w-(--bp-name) min-w-(--bp-name) max-w-(--bp-name) sm:max-w-(--bp-name)" },
       { ...ownCol, cellClass: () => "w-[60px] min-w-[60px] max-w-[60px] px-0" },
     ];

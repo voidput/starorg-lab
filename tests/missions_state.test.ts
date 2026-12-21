@@ -5,7 +5,7 @@
 // Run: node --no-warnings tests/missions_state.test.ts
 import { readFileSync } from "node:fs";
 import {
-  filterMissions, fold, indexMissions, isMissionsData, MISSION_FILTER, missionsHref, repGain, type MissionsData,
+  filterMissions, fixVersionState, fold, indexMissions, isMissionsData, MISSION_FILTER, missionsHref, repGain, versionMatches, versionsOf, type MissionsData,
 } from "../src/contracts/data.ts";
 import {
   blueprintNames, buildModel, cardRows, type MissionView, chainSteps, diffRanges, entryBest, entryPay, entrySpread, facets, rangeText, typeChips, varRange, filterViews, fmtMoney, groupEntries, groupExtra, guildFacets, addedFacets,
@@ -101,6 +101,25 @@ ok(missionsHref({ bp: full.bp, channel: "live" }) === `./missions.html?bp=${full
 ok(parseState(missionsHref({ bp: full.bp, channel: "ptu" }).split("?")[1]).bp === full.bp, "missionsHref -> parseState: bp");
 ok(parseState(missionsHref({ m: full.m }).split("?")[1]).m === full.m, "missionsHref -> parseState: m");
 
+// ---- game versions in the state: filter mode + build, Compare's two builds
+{
+  const v = { ...DEFAULT, ver: "changed" as const, vb: "5.0.203.55743", vfrom: "4.10.196.36804", vto: "5.0.205.33738", view: "compare" as const };
+  const q = toQuery(v);
+  ok(q === "view=compare&ver=changed&vb=5.0.203.55743&vfrom=4.10.196.36804&vto=5.0.205.33738" && JSON.stringify(parseState(q)) === JSON.stringify(v), `version state round trip: ${q}`);
+  ok(!("ver" in parseQuery("ver=added&vb=5.0.203.55743")) && !("ver" in parseQuery("ver=since")), "added / since modes are gone (Added in is its own filter: added=5.0)");
+  ok(toQuery({ ...DEFAULT, ver: "new", vb: "5.0.203.55743" }) === "ver=new", "ver=new carries no build (defaults left out)");
+  ok(VIEW_KEYS.includes("compare") && toQuery({ ...DEFAULT, view: "compare" }) === "view=compare", "compare is a view");
+  const bad = parseQuery("ver=bogus&vb=5.0;drop&vfrom=latest&vto=<x>");
+  ok(!("ver" in bad) && !("vb" in bad) && !("vfrom" in bad) && !("vto" in bad), `bad version params dropped (${JSON.stringify(bad)})`);
+  ok(JSON.stringify(cleanSaved({ ver: "changed", vb: "5.0.203.55743", vfrom: "x", vto: "" })) === `{"ver":"changed","vb":"5.0.203.55743","vto":""}`, "saved version state cleaned field by field");
+  ok(isSharedView("ver=new") && isSharedView("vfrom=4.10.196.36804"), "a version link is a shared view");
+  ok(activeFilters({ ...DEFAULT, ver: "new" }) === 1 && moreCount({ ...DEFAULT, ver: "new" }) === 0 && moreCount({ ...DEFAULT, ver: "changed", vb: "4.10.196.36804" }) === 1,
+    "New in this build is a chip; the other modes count under More filters");
+  const cf = clearFilters({ ...v, ver: "changed" });
+  ok(cf.ver === "" && cf.vb === "" && cf.vfrom === v.vfrom && cf.vto === v.vto && cf.view === "compare", "Clear filters clears the version filter, keeps Compare's builds");
+  ok(clearMore({ ver: "new" }).ver === undefined && clearMore({ ver: "changed" }).ver === "" && clearMore({ ver: "changed" }).added === "", "clearMore keeps the New chip, clears the Game version field and Added in");
+}
+
 // ---- model on the baked data, both channels
 for (const file of ["missions.json", "missions-ptu.json"]) {
   const j: unknown = JSON.parse(readFileSync(new URL(`../public/${file}`, import.meta.url), "utf8"));
@@ -155,6 +174,21 @@ for (const file of ["missions.json", "missions-ptu.json"]) {
   }
   const hand = d.rows.filter((r) => r.s !== "b" && !r.nr).length;
   ok(def.rows.length === hand && hand === d.counts.released, `${file}: default view = released contracts (${hand})`);
+  // game versions: the filter narrows as a hand count says; a build the table lacks is dropped from the state
+  const vs = versionsOf(d);
+  ok(!!vs, `${file}: has a build table`);
+  if (vs) {
+    const b203 = vs.builds.indexOf("5.0.203.55743");
+    const handCh = d.rows.filter((r) => r.s !== "b" && !r.nr && (r.vc ?? []).some((x) => x[0] === b203)).length;
+    ok(F({ ver: "changed", vb: "5.0.203.55743" }).rows.length === handCh, `${file}: changed in 5.0.203.55743 = ${handCh} released contracts`);
+    const handNew = views.filter((x) => !x.unreleased && x.s !== "b" && x.ver === "new").length;
+    ok(b203 > 0 && F({ ver: "new" }).rows.length === handNew && (def.counts.ver.get("new") ?? 0) === handNew, `${file}: New in this build chip count = rows (${handNew})`);
+    const vfile = { seen: d.seen, build: d.build, v: vs };
+    ok(views.every((x) => (x.ver === "new") === versionMatches(vfile, d.rows[x.i], { ver: "new", vb: "" }))
+      && views.every((x) => (x.ver === "new") === (x.added !== null && x.added.version !== null && x.added.build === d.build)), `${file}: the row tag, the New filter and the Added in index agree`);
+    ok(F({ ver: "changed", vb: "1.2.3.4" }).rows.length === 0 && JSON.stringify(fixVersionState({ ver: "changed", vb: "1.2.3.4", vfrom: "", vto: "" }, vs, true)) === `{"vb":"","ver":""}`,
+      `${file}: a build the file lacks matches nothing and is dropped from the state`);
+  }
   const t1 = performance.now();
   for (const q of ["s", "sa", "sal", "salv", "salvage", "salvage pyro"]) F({ q });
   const tType = (performance.now() - t1) / 6;

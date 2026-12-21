@@ -5,7 +5,8 @@
 // right pane.
 import { ExternalLink } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { addedText, altSources, craftStats, craftTotals, curveAt, curveTiers, curveValueText, missionsHref, oddsText, systemsOf, type BlueprintIndex, type CraftStat } from "../contracts/data.ts";
+import { VersionHistory } from "../contracts/Versions.tsx";
+import { addedText, altSources, BLUEPRINT_CHANGES, gapsOf, removedOf, versionsOf, craftStats, craftTotals, curveAt, curveTiers, curveValueText, missionsHref, oddsText, systemsOf, type BlueprintIndex, type CraftStat } from "../contracts/data.ts";
 import type { ContractExtra } from "../contracts/extras.ts";
 import { kitHref, kitItemOf } from "../contracts/kitlink.ts";
 import { materialHref } from "../resources/data.ts";
@@ -276,6 +277,11 @@ export function Details({ ix, views, v, owned, channel, extras, q, onJump, after
         {!d.counts.obtain ? <p className="m-0 text-xs text-muted">Not read for this build (the item-obtain dump was missing).</p>
           : alt.length ? <div className="flex flex-wrap gap-1">{alt.map((a) => <Tag key={a} tone="violet">{a}</Tag>)}</div>
             : <p className="m-0 text-xs text-muted">None in the published data.</p>}
+      </section>
+
+      <section aria-labelledby={`ver-${v.id}`} className="flex flex-col gap-2">
+        <PaneHeading id={`ver-${v.id}`}>Changes between builds</PaneHeading>
+        <VersionHistory v={versionsOf(ix.d)} r={r} names={BLUEPRINT_CHANGES} gaps={gapsOf(removedOf(ix.d, versionsOf(ix.d)), r.id)} />
       </section>
 
       <section aria-labelledby={`ids-${v.id}`} className="flex flex-col gap-2">

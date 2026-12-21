@@ -5,8 +5,8 @@
 // runs it in node.
 import {
   addedOf, awardRank, factionSlug, fold, minRep, missionFactions, missionGiver, missionTitle, missionType, needsStanding, poolAwards,
-  repGain, standingLabel, systemMask, systemsOf, words, type Added, type AwardClass, type HasKind, type MissionIndex, type MissionRow,
-  type MissionsData, type SortDir, type SystemName,
+  repGain, rowVersion, standingLabel, systemMask, systemsOf, versionMatches, versionsOf, words, type Added, type AwardClass, type HasKind, type MissionIndex, type MissionRow,
+  type MissionsData, type SortDir, type SystemName, type VersionFile,
 } from "../contracts/data.ts";
 import { standingNeeded } from "../contracts/extras.ts";
 import { readableRecord, readableScope } from "../contracts/names.ts";
@@ -91,6 +91,8 @@ export interface MissionView {
   vsig: string;
   /** folded search text, space padded: title, record, giver, factions, type, places, systems, blueprints, items */
   hay: string;
+  /** first seen in ("new") or changed in ("changed") the build of the file; null otherwise or without a history */
+  ver: "new" | "changed" | null;
 }
 
 export const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -200,6 +202,7 @@ export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView
       chain?.id[i] ?? -1, chain?.step[i] ?? 0,
     ]),
     hay: ` ${fold([t.text, r.k, giver ?? "", ...factions, ty?.[1] ?? "", ...places, ...sys, ...poolNames(d, r), ...itemNames(d, r)].join(" "))} `,
+    ver: rowVersion(d.seen, d.build, versionsOf(d), r),
   };
 }
 
@@ -308,7 +311,11 @@ export function rewardsOf(v: MissionView): RewardKey[] {
   return out;
 }
 
-export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "guild" | "added" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">;
+export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "guild" | "added" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">
+  & Partial<Pick<MissionsState, "ver" | "vb">>;
+
+/** what the game-version filter reads from a file: its first-seen index, its build, its snapshot table */
+export const versionFile = (d: MissionsData): VersionFile => ({ seen: d.seen, build: d.build, v: versionsOf(d) });
 
 const passType = (v: MissionView, f: ViewFilter) => !f.type.length || (v.typeKey !== null && f.type.includes(v.typeKey));
 const passSys = (v: MissionView, m: number) => !m || (v.sysMask & m) !== 0;
@@ -337,23 +344,27 @@ function passBase(ix: MissionIndex, v: MissionView, f: ViewFilter, ws: string[])
 export interface Filtered {
   /** rows passing every filter, in file order */
   rows: MissionView[];
-  /** chip counts: what each chip gives with the other chip groups applied (rewards: added to the picked ones) */
-  counts: { type: Map<string, number>; sys: Map<string, number>; law: Map<string, number>; rew: Map<string, number> };
+  /** chip counts: what each chip gives with the other chip groups applied (rewards: added to the picked ones; ver: the
+   *  "New in this build" chip, with every other filter applied) */
+  counts: { type: Map<string, number>; sys: Map<string, number>; law: Map<string, number>; rew: Map<string, number>; ver: Map<string, number> };
 }
 
 export function filterViews(ix: MissionIndex, views: readonly MissionView[], f: ViewFilter): Filtered {
   const ws = words(f.q);
   const m = systemMask(f.sys);
   const base = (Array.isArray(views) ? views : []).filter((v) => passBase(ix, v, f, ws));
+  const vfile = versionFile(ix.d), vf = { ver: f.ver ?? "", vb: f.vb ?? "" };
   const T = (v: MissionView) => passType(v, f), S = (v: MissionView) => passSys(v, m), L = (v: MissionView) => passLaw(v, f), R = (v: MissionView) => passRew(v, f);
-  const rows = base.filter((v) => T(v) && S(v) && L(v) && R(v));
+  const V = (v: MissionView) => !vf.ver || versionMatches(vfile, ix.d.rows[v.i], vf);
+  const rows = base.filter((v) => T(v) && S(v) && L(v) && R(v) && V(v));
   return {
     rows,
     counts: {
-      type: countBy(base.filter((v) => S(v) && L(v) && R(v)), (v) => v.typeKey),
-      sys: countBy(base.filter((v) => T(v) && L(v) && R(v)), (v) => v.sys),
-      law: countBy(base.filter((v) => T(v) && S(v) && R(v)), (v) => (v.law === 0 ? "lawful" : v.law === 1 ? "illegal" : null)),
+      type: countBy(base.filter((v) => S(v) && L(v) && R(v) && V(v)), (v) => v.typeKey),
+      sys: countBy(base.filter((v) => T(v) && L(v) && R(v) && V(v)), (v) => v.sys),
+      law: countBy(base.filter((v) => T(v) && S(v) && R(v) && V(v)), (v) => (v.law === 0 ? "lawful" : v.law === 1 ? "illegal" : null)),
       rew: countBy(rows, rewardsOf),
+      ver: countBy(base.filter((v) => T(v) && S(v) && L(v) && R(v)), (v) => (v.ver === "new" ? "new" : null)),
     },
   };
 }

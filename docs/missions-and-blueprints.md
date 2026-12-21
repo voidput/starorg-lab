@@ -65,15 +65,8 @@ The baker refuses to write (exits non-zero) when:
 - Reputation: stated amounts -> `rep`; `results.calculatedReputation` -> `crep: [[faction, scope]]` (no amount;
   counts for the has=rep filter). Broker requirements with no faction (NPC reliability / fired scopes) keep faction
   index -1 and show the scope.
-- Added in (both pages): the baker joins `first-seen.json` of `voidput/sc-gamedata-dumps` (root of `main`;
-  `$FIRST_SEEN`, else `$SC_GAMEDATA/first-seen.json`; optional, a bake without it carries no versions and says so).
-  File `seen = {builds: [[build, version, channel]], base, baseV}` (builds in version order, only those used), row
-  `fs` = index of the build it was first seen in, `pt` 1 = no LIVE build has had it yet. A row first seen in the
-  oldest build (`fs === base`) was added at or before it: shown as `≤ 4.10`, never "added in". Builds newer than the
-  baked one are ignored. `addedOf` / `addedText` / `addedVersions` in `src/contracts/data.ts`. Both pages: Added
-  column (Missions: wide table only; Blueprints: when it fits), More filters "Added in" (`added=5.0`), Sort "Added
-  in" (`sort=added`), a line in the detail; Missions cards tag `added 5.0`. LIVE 5.0.205.33738: 396 contracts and 87
-  blueprints added in 5.0, 27 blueprints in 4.10. `data-sync.yml` fetches the index and sets `FIRST_SEEN`.
+- Game versions (both pages): added in from the first-seen index (`seen`, row `fs` / `pt`), changes and removed
+  records from the local snapshots (`versions`, row `vc`, `removed`). See [Game versions](#game-versions).
 - Reputation per faction (no bake change: `rep` already holds every success entry): an entry in the `Guild` scope
   is the guild's part, the rest the company's (`MissionView.guildRep` / `ownRep` / `repParts`). The table, cards and
   ladder show `G +150 ≠ +175` (≠ when the two differ, · when they match), the detail lists each faction with a
@@ -270,6 +263,101 @@ blueprints (the rest are clothes and weapon attachments, which the kit does not 
 - Owned ticks in the kit are the same `lab:blueprints:owned:v1` list; a tick on either page shows on the other.
 - Missions has no direct link into the kit: its pools carry blueprint ids and names, not the record name.
 
+## Game versions
+
+Two sources, one feature. **When a record was added** comes only from the first-seen index; **what changed and what
+is gone** comes only from our local snapshots. "Added in" is never taken from the snapshots: their own first builds
+(`removed` entries, gap rows) are not shown as "added" or "first seen" anywhere.
+
+### Added in: the first-seen index
+
+- The baker joins `first-seen.json` of `voidput/sc-gamedata-dumps` (root of `main`; `$FIRST_SEEN`, else
+  `$SC_GAMEDATA/first-seen.json`; optional, a bake without it carries no added-in and says so on stderr).
+  `data-sync.yml` fetches it and sets `FIRST_SEEN`. `first_seen_index` / `add_first_seen` in `build_contracts.py`.
+- File `seen = {builds: [[build, version, channel]], base, baseV}` (builds in version order, only those used), row
+  `fs` = index into `seen.builds` of the build it was first seen in, `pt` 1 = no LIVE build has had it yet. Broker
+  entries are not in the index (no `fs`). A row first seen in the index's oldest build (`fs === base`) was added at
+  or before it: shown as `≤ 4.10`, never "added in". Builds newer than the baked one are ignored.
+- Page (`addedOf` / `addedText` / `addedVersions` in `src/contracts/data.ts`): Added column (Missions: wide table
+  only; Blueprints: when it fits), More filters "Added in" (`added=5.0`), Sort "Added in" (`sort=added`), an "Added"
+  line in the detail; Missions cards tag `added 5.0`. LIVE 5.0.205.33738: 396 contracts and 87 blueprints added in
+  5.0, 27 blueprints in 4.10.
+- The same index drives the **New in this build** chip (`ver=new`) and the row tag `new`: first seen, by the index,
+  in the build of the file itself (not its oldest build). As baked, no contract or blueprint is first seen in
+  5.0.205.33738 (LIVE) or 5.0.205.26720 (PTU) (the newest builds the index has them in are 5.0.203.55743 and
+  5.0.205.6879), so the chip reads 0 on both channels. The `new` tag shows build-level news the Added column
+  (a game version) does not.
+- Compare's **Added** list (below) is the index's only: rows whose first-seen build is after From and at or before
+  To, compared by version number (the index's builds need not be snapshot builds: 5.0.204.x has no snapshot). Gap
+  rows back in the range are their own **Back** list, not Added.
+
+### Changes and removed records: the snapshots
+
+Baked by `scripts/version_history.py` (called from `bake()` in `build_contracts.py`).
+
+- **Snapshot builds, not every patch**: `$SC_GAMEDATA/snapshots/<build>/game-{blueprints,missions,contracts}.json.gz`
+  (+ `_snapshot.json`), ordered by numeric version, never by snapshot date. The baked data stands in for its own
+  build. A bake reads only snapshots whose build is <= the build being baked (the PTU file never sees the later LIVE
+  build). The table is the file's `versions.builds`: its own list, separate from `seen.builds` (the index has builds
+  with no snapshot and the other way round); the page compares the two by version (`cmpBuild`), never by index.
+- **Each kind of record has its own snapshots** (`versions.has[c|l|b|bp]`): blueprints and broker entries are in all
+  9 builds, contracts in 4 only (4.10.201.48085, 5.0.203.55743, 5.0.205.26720, 5.0.205.33738; 5.0.202.46035 and
+  5.0.203.25460 hold missions and blueprints but no `game-contracts`). A change is only placed between two snapshots
+  of the record's kind; Compare leaves a kind's changes out (with a note naming its snapshots) when From or To has
+  none of it. A legacy row (`l`) is a contract record with the contracts' list; its changes merge its broker
+  entry's.
+- Per row: `vc` = `[[build index, codes]]`: the builds where the record differs from the previous snapshot holding
+  it. The baker writes no other per-row history field (`fs` is the index's).
+- Changes compare a **normalised subset of fields every snapshot states the same way**, so an extractor format
+  change is not a game change; a field one snapshot lacks is not compared, except title, type, legality and time to
+  complete (T / Y / L / C) between two dumps of the same `_schema`. Blueprints: materials (M), amounts (A), minimum
+  quality (Q), craft time (T), crafted item (P), reward pools (R: the set of `rewardedBy[].pool`, only where the dump
+  states `rewardedBy`); **slot labels are not compared** (their spelling flips between extractor versions: "SIGNAL
+  PROVESSOR" / "SIGNAL PROCESSOR", "STOCK:" / "STOCK"), nor quality modifiers, label keys or names. Contracts: title
+  (T), type (Y), reward (W), reputation on success (P), standing rules (S), legality (L), notForRelease /
+  workInProgress (N), time to complete (C), giver (G), blueprint rewards (B). Broker entries: title, reward, lawful,
+  type. The page spells the codes out (`MISSION_CHANGES`, `BLUEPRINT_CHANGES`).
+- `removed` = `[[id, name, first snapshot holding it, last seen, gone in, source, back in?]]` (indices into
+  `versions.builds`; the name as that record's own file gave it). With a back-in index it is a **gap**: missing from
+  a middle snapshot of its kind and back later (blueprint f784e808, Skarnov Rifle Battery (30 cap): not in
+  5.0.202.46035, back in 5.0.203.25460). The first-snapshot field only decides whether a record existed at Compare's
+  From (Removed list); it is never shown. The baker does not join the index to removed records (the index has some
+  of them), so a record first seen in a Compare range and gone after its To is in no list.
+- `versions` = `{builds, first, has, last, live, ptu, from, unchecked?}` (`live` / `ptu` from `data/` and
+  `data-ptu/` `_build`, else the channel index; `from` = `snapshots` or `carried`).
+- **No snapshots folder (CI: the dumps repo has none): carried over** from the previously baked public files (this
+  channel's and the other channel's, builds <= the baked one) by record id: `vc` and `removed` are kept; every build
+  of their tables and their `has` lists are kept; an id they had and the build lacks goes to `removed` (last seen =
+  that file's build, first = the first table build at or after its first-seen build in that file's `seen`, else that
+  file's build); a removed id back again becomes a gap; no new changes are found, and a build no previous file had
+  goes to `versions.unchecked` (the page says so in the detail, Compare, the Game version field and "How to read
+  this"). A previous file's row `fs` is the index's and is never read as a history index. A carried re-bake of the
+  same build gives the same `versions` / `vc` / `removed` as the snapshot bake (`tests/build_contracts_history_test.py`
+  on the real public files).
+- As baked (LIVE 5.0.205.33738 / PTU 5.0.205.26720, same history up to the PTU build): contracts: 212 rows changed
+  (5.0.203.55743: 55, 5.0.205.26720: 158), 3 removed (last seen 4.10.201.48085, gone in 5.0.203.55743); blueprints:
+  48 rows changed (4.10.200.58746: 1, 5.0.202.46035: 22, 5.0.203.55743: 25, 5.0.205.26720: 1), 1 gap; broker
+  entries: none. About +3.8 KB (missions) and +1.1 KB (blueprints) per file.
+
+### On the pages (shared parts in `src/contracts/Versions.tsx`)
+
+- Filter row chip **Version: New in this build** (the index, see above); More filters **Game version**: Changed in
+  <build> (the snapshots; a build with no snapshot of a listed kind shows a note naming that kind's snapshots).
+  URL: `ver=new|changed`, `vb=<build>`. The former added / since modes are gone: "Added in" (`added=5.0`) is the
+  index's own filter, and old `ver=added|since` links are dropped.
+- Row tags `new` / `changed` (Missions table and cards, Blueprints table): `changed` = a change in the file's build.
+- Detail panel: the index's "Added" line (facts), and a "Changes between builds" section: gaps and every change
+  (build: what).
+- View **Versions** (`view=compare`): From and To snapshot builds (`vfrom`, `vto`; default: the build before the
+  file's build, and the file's build); lists Added (the index only), Changed (with what), Removed (name, last seen,
+  gone in) and, when there are any, Back (rows missing from a snapshot up to From and back by To). Added and Changed follow the search
+  and filters above (Added in included) but not the game-version filter; Removed follows the search text only. On
+  Missions with unreleased contracts hidden, a line counts the added / changed ones among them with an "Include
+  unreleased" button.
+- A build the file's table lacks is dropped from the state (`fixVersionState`; `ver=new` without an index too).
+  "How to read this": the Missions "Added in" entry and a "Changes between builds" entry on both pages. Build numbers
+  are shown as the files give them; no patch names or dates.
+
 ## Gaps the pages state instead of guessing
 
 Payouts: most contracts carry no amount (`calculated` by the game at run time) and the page says so. Award odds
@@ -284,6 +372,16 @@ these in its "How to read this" card, marked game data or inferred.
   ship; the six files are in the commit step's `git add`.
 - `tests/contracts.test.ts` (schema, joins, filters, both channels; compares recipes against the source when
   `SC_GAMEDATA` is set), `tests/missions_state.test.ts`, `tests/blueprints_state.test.ts`; all in `npm test`.
+- Game versions: `tests/contracts.test.ts` checks the index (`seen` covers every `fs`, `addedOf`) and the helpers
+  on hand-made data (index + snapshot table with different builds), the snapshot tables (numeric order, the PTU file
+  holds no later build, every change build a snapshot of the row's kind) and, when `$SC_GAMEDATA/snapshots` exists,
+  recomputes the removed list, the gaps and the craft-time changes from the gz files; Compare's Added list equals a
+  hand count from the index, every range's Added rows on the baked files are first seen in it by the index, and the
+  page's Added list is `diff.added` alone. It also runs `uv run python tests/build_contracts_history_test.py` (normalisers, fake
+  snapshots folders incl. a broker-only build and a gap, no `fs` written, the carry-over rule incl. a gone record's
+  first build from the previous file's `seen`, and a carried re-bake of the real public files); that file is not in
+  `test:bake` yet. `missions_state` / `blueprints_state` check the state (ver / vb / vfrom / vto), the New chip = the
+  index, Changed in = a hand count.
 
 ## See also
 

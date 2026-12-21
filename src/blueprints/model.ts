@@ -4,8 +4,9 @@
 // blueprint surest first. Index, odds, recipe text and craft time come from ../contracts/data.ts.
 // No DOM, no React: tests/blueprints_state.test.ts runs it on the baked files.
 import {
-  awardOdds, awardRank, craftTime, fold, kindLabel, KINDS, recipeText, SYSTEM_BIT, systemsOf, SYSTEMS, words,
+  awardOdds, awardRank, craftTime, fold, kindLabel, KINDS, recipeText, rowVersion, SYSTEM_BIT, systemsOf, SYSTEMS, versionMatches, versionsOf, words,
   type Award, type BlueprintIndex, type BlueprintKind, type BlueprintMission, type BlueprintsData, type SystemName, addedOf, addedVersions, type Added,
+  type VersionFile, type VersionMode,
 } from "../contracts/data.ts";
 import type { ContractExtra } from "../contracts/extras.ts";
 import { readableRecord } from "../contracts/names.ts";
@@ -89,11 +90,14 @@ export interface BlueprintView {
   added: Added | null;
   /** its own search text, folded, space padded: name, record, type, maker, materials */
   hay: string;
+  /** first seen in ("new") or changed in ("changed") the build of the file; null otherwise or without a history */
+  ver: "new" | "changed" | null;
 }
 
 export function buildRows(ix: BlueprintIndex): BlueprintView[] {
   const d = ix.d;
   const rows = Array.isArray(d.rows) ? d.rows : [];
+  const vs = versionsOf(d);
   return rows.map((r, i): BlueprintView => {
     const src = ix.sources[i] ?? [], live = ix.live[i] ?? [];
     const mk = r.mf !== undefined ? d.makers[r.mf] : undefined;
@@ -113,6 +117,7 @@ export function buildRows(ix: BlueprintIndex): BlueprintView[] {
       best, bestMission: live[0]?.mission ?? -1, where: whereOf(best),
       sys, givers: ix.givers[i] ?? [], added: addedOf(d.seen, r),
       hay: ` ${fold([r.n, r.k, type, mk?.[1] ?? "", mk?.[0] ?? "", ...(r.r ?? []).map(([, m]) => d.mats[m]?.[0] ?? "")].join(" "))} `,
+      ver: rowVersion(d.seen, d.build, vs, r),
     };
   });
 }
@@ -175,10 +180,13 @@ export interface BlueprintQuery {
   added: string;
   /** contract id: blueprints that contract's pools hold (a link from the Missions page) */
   m: string;
+  /** game-version filter (data.ts versionMatches): mode and its build; absent = off */
+  ver?: VersionMode;
+  vb?: string;
 }
 
 /** facet bits of a row's failures */
-export const F = { q: 1, kind: 2, where: 4, own: 8, more: 16, m: 32 } as const;
+export const F = { q: 1, kind: 2, where: 4, own: 8, more: 16, m: 32, ver: 64 } as const;
 
 export interface Scan {
   /** per row: the facets it fails (F bits), 0 = shown */
@@ -211,6 +219,7 @@ export function scan(ix: BlueprintIndex, views: readonly BlueprintView[], f: Blu
   const mi = f.m ? ix.missionById.get(f.m) : undefined;
   const mRows = f.m ? new Set(mi === undefined ? [] : ix.missionRows[mi] ?? []) : null;
   const moreOn = !!(f.type || f.size.length || f.mfr || f.mat || f.giver || f.sys.length || f.added);
+  const vfile = versionFile(ix.d), vf = { ver: f.ver ?? "", vb: f.vb ?? "" } as const;
   for (let k = 0; k < n; k++) {
     const v = views[k];
     let b = 0;
@@ -222,6 +231,7 @@ export function scan(ix: BlueprintIndex, views: readonly BlueprintView[], f: Blu
     if (f.own) { const o = owned.has(v.id); if (f.own === "owned" ? !o : o) b |= F.own; }
     if (moreOn && moreFails(ix, v, f).length) b |= F.more;
     if (mRows && !mRows.has(v.i)) b |= F.m;
+    if (vf.ver && !versionMatches(vfile, ix.d.rows[v.i], vf)) b |= F.ver;
     fail[k] = b;
   }
   return { fail, via };
@@ -234,28 +244,34 @@ export function passing(views: readonly BlueprintView[], s: Scan, ignore = 0): B
   return out;
 }
 
+/** what the game-version filter reads from a file: its first-seen index, its build, its snapshot table */
+export const versionFile = (d: BlueprintsData): VersionFile => ({ seen: d.seen, build: d.build, v: versionsOf(d) });
+
 export interface Counts {
   mode: { all: number; owned: number; missing: number };
   kind: Map<string, number>;
   where: Map<string, number>;
+  /** the "New in this build" chip: rows first seen in the build of the file, under every other filter */
+  ver: Map<string, number>;
 }
 
 /** chip counts: each facet counted under every other filter */
 export function facetCounts(views: readonly BlueprintView[], s: Scan, owned: ReadonlySet<string>): Counts {
   const mode = { all: 0, owned: 0, missing: 0 };
-  const kind = new Map<string, number>(), where = new Map<string, number>();
+  const kind = new Map<string, number>(), where = new Map<string, number>(), ver = new Map<string, number>();
   for (let k = 0; k < views.length; k++) {
     const b = s.fail[k], v = views[k];
     if ((b & ~F.own) === 0) { mode.all++; if (owned.has(v.id)) mode.owned++; else mode.missing++; }
     if ((b & ~F.kind) === 0) kind.set(v.kind, (kind.get(v.kind) ?? 0) + 1);
     if ((b & ~F.where) === 0) where.set(v.where, (where.get(v.where) ?? 0) + 1);
+    if ((b & ~F.ver) === 0 && v.ver === "new") ver.set("new", (ver.get("new") ?? 0) + 1);
   }
-  return { mode, kind, where };
+  return { mode, kind, where, ver };
 }
 
-/** how many "More filters" are set */
+/** how many "More filters" are set (the "New in this build" chip is not one) */
 export const moreCount = (f: BlueprintQuery): number =>
-  [f.type, f.mfr, f.mat, f.giver, f.added].filter(Boolean).length + (f.size.length ? 1 : 0) + (f.sys.length ? 1 : 0);
+  [f.type, f.mfr, f.mat, f.giver, f.added].filter(Boolean).length + (f.size.length ? 1 : 0) + (f.sys.length ? 1 : 0) + (f.ver && f.ver !== "new" ? 1 : 0);
 
 /** the state change that shows row `v` again: only what hides it is cleared (the search, a chip row, the mode, one of
  *  the More filters, the contract filter); {} when nothing hides it */
@@ -274,6 +290,7 @@ export function revealPatch(ix: BlueprintIndex, v: BlueprintView, f: BlueprintQu
     const mi = ix.missionById.get(f.m);
     if (mi === undefined || !ix.missionRows[mi]?.includes(v.i)) p.m = "";
   }
+  if (f.ver && !versionMatches(versionFile(ix.d), ix.d.rows[v.i], { ver: f.ver, vb: f.vb ?? "" })) { p.ver = ""; p.vb = ""; }
   return p;
 }
 
