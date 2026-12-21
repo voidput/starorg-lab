@@ -246,6 +246,32 @@ jobs:
             [ "$GOT" = "$BUILD" ] || echo "::warning::baked $OUT is build '$GOT', expected '$BUILD'"
           done
 
+      - name: Bake mining and resources data
+        if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          CH: ${{ steps.meta.outputs.ch }}
+          BUILD: ${{ steps.check.outputs.build }}
+        run: |
+          set -euo pipefail
+          DIR=data; [ "$CH" = ptu ] && DIR=data-ptu
+          # game-mining.json and game-refining.json are optional (rock physics, refining methods), and so are the
+          # rock calculator's gear datasets (game-weapons, game-strings-english, game-item-tags, game-ships,
+          # game-blueprints): without one of them "gear" is null and the Calculator tab says so.
+          # The dumps carry no UEX snapshot: public/resources-uex.json (refinery bonuses) is baked on a dev machine
+          # with `npm run bake:refineries` and left as is here.
+          for f in game-commodities game-mining-spawns; do
+            [ -f "$SC_GAMEDATA/$DIR/$f.json" ] || { echo "::notice::dump has no $f.json; mining and resources data left as is"; exit 0; }
+          done
+          # Like the contracts step: a dump the baker refuses must not hold back the other data.
+          if ! uv run python scripts/build_resources.py --channel "$CH"; then
+            echo "::warning::build_resources.py failed on this dump; mining and resources data left as is"
+            git checkout -- public/resources.json public/resources-ptu.json public/resources-channels.json || true
+            exit 0
+          fi
+          OUT=public/resources.json; [ "$CH" = ptu ] && OUT=public/resources-ptu.json
+          GOT=$(jq -r '.build // empty' "$OUT")
+          [ "$GOT" = "$BUILD" ] || echo "::warning::baked $OUT is build '$GOT', expected '$BUILD'"
+
       - name: Commit and push
         id: commit
         if: steps.meta.outputs.skip == 'false' && steps.check.outputs.skip == 'false'
@@ -261,7 +287,8 @@ jobs:
             public/loadout.json public/loadout-ptu.json public/loadout-channels.json \
             public/kit.json public/kit-ptu.json public/kit-channels.json \
             public/missions.json public/missions-ptu.json public/missions-channels.json \
-            public/blueprints.json public/blueprints-ptu.json public/blueprints-channels.json
+            public/blueprints.json public/blueprints-ptu.json public/blueprints-channels.json \
+            public/resources.json public/resources-ptu.json public/resources-channels.json
           if git diff --cached --quiet; then
             echo "::notice::no data change for $CHANNEL $BUILD"
             echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0

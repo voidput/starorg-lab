@@ -325,7 +325,7 @@ function passBase(ix: MissionIndex, v: MissionView, f: ViewFilter, ws: string[])
   if (f.pay > 0 && (v.payTop ?? 0) < f.pay) return false;
   if (f.norep && v.needsRep) return false;
   if (f.maxrep > 0 && v.minRep !== null && v.minRep > f.maxrep) return false;
-  if (f.bp && !ix.bpIds[v.i]?.includes(f.bp)) return false;
+  if (f.bp && !f.bp.split(",").some((b) => ix.bpIds[v.i]?.includes(b))) return false;
   for (const w of ws) if (!v.hay.includes(w)) return false;
   return true;
 }

@@ -61,6 +61,8 @@ export type Saved = Partial<Omit<MissionsState, "m" | "bp">>;
 
 const HAS: HasKind[] = ["bp", "item", "rep"];
 const ID = /^[0-9a-f-]{8,64}$/;
+/** most blueprint ids one `bp` filter carries (a kit has 9 slots) */
+export const BP_MAX = 12;
 const CHANNEL = /^[a-z0-9-]{1,16}$/;
 const TYPE = /^[A-Za-z0-9_.-]{1,48}$/;
 const GUILD = /^[a-z0-9-]{1,32}$/;
@@ -114,7 +116,8 @@ export function parseQuery(search: string): Partial<MissionsState> {
   if (q.has("norep")) out.norep = q.get("norep") === "1";
   if (q.has("dev")) out.dev = q.get("dev") === "1";
   if (q.has("vars")) out.vars = q.get("vars") !== "0";
-  if (q.has("bp")) set("bp", id(q.get("bp")?.toLowerCase()));
+  // one blueprint id, or several joined by a comma (a link from the FPS kit: any of them); bad ids are left out
+  if (q.has("bp")) set("bp", csv(q.get("bp")?.toLowerCase() ?? "").filter((x) => id(x)).slice(0, BP_MAX).join(",") || undefined);
   if (q.has("m")) set("m", id(q.get("m")?.toLowerCase()));
   if (q.has("sort")) set("sort", sortKey(q.get("sort")));
   if (q.has("dir")) set("dir", dir(q.get("dir")));

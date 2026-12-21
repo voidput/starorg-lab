@@ -8,7 +8,8 @@ import {
   award, awardRank, blueprintsHref, BLUEPRINT_FILTER, craftTime, filterBlueprints, filterMissions, indexBlueprints,
   indexMissions, isBlueprintsData, isMissionsData, MISSION_FILTER, missionsHref, missionTitle, needsStanding, oddsText,
   pageOf, poolAwards, recipeText, givesRep, statesPay, sortBy, systemMask, systemsOf, words, matches,
-  type BlueprintsData, type MissionsData,
+  craftStats, craftTotals, curveAt, curveTiers, curveValueText,
+  type BlueprintsData, type MissionsData, type QualityCurve,
 } from "../src/contracts/data.ts";
 
 let fails = 0;
@@ -37,6 +38,27 @@ ok(craftTime(780) === "13 min" && craftTime(90) === "1 min 30 s" && craftTime(0)
 ok(sortBy([{ v: 2 }, { v: null }, { v: 1 }], (r) => r.v, "desc").map((r) => r.v).join() === "2,1," &&
   sortBy([{ v: "b" }, { v: "" }, { v: "a" }], (r) => r.v).map((r) => r.v).join() === "a,b,", "sortBy: empty values last both ways");
 ok(pageOf([1, 2, 3], 2).rows.length === 2 && pageOf([1, 2, 3], 2).more === 1 && pageOf([1], 300).more === 0, "pageOf");
+
+// ---- crafted quality
+{
+  const two: QualityCurve = [0, [[0, 500, 0.8, 1], [501, 1000, 1, 1.2]]];
+  const steps: QualityCurve = [1, [[0, 249, -2, -2], [250, 499, -1, -1], [500, 699, 0, 0], [700, 899, 1, 1], [900, 1000, 2, 2]]];
+  const high: QualityCurve = [0, [[500, 1000, 1, 1.2]]];
+  ok(curveAt(two, 0) === 0.8 && curveAt(two, 250) === 0.9 && curveAt(two, 500) === 1 && Math.abs(curveAt(two, 750)! - 1.0998) < 1e-3 && curveAt(two, 1000) === 1.2, "curveAt: linear inside each range");
+  ok(curveAt(steps, 0) === -2 && curveAt(steps, 499) === -1 && curveAt(steps, 700) === 1 && curveAt(steps, 1000) === 2, "curveAt: stepped additive tiers");
+  ok(curveAt(high, 499) === null && curveAt(two, 500.5) === null && curveAt(undefined, 5) === null, "curveAt: null outside every range");
+  ok(curveValueText(0, 0.85) === "−15 %" && curveValueText(0, 1.2) === "+20 %" && curveValueText(0, 1) === "±0 %" && curveValueText(1, 2) === "+2" && curveValueText(1, -3) === "−3" && curveValueText(0, null) === "–", "curveValueText");
+  ok(curveTiers(two) === "Q0 −20 % → Q500 ±0 % → Q1000 +20 %", `curveTiers joins a continued line (${curveTiers(two)})`);
+  ok(curveTiers(steps) === "Q0–249 −2 · Q250–499 −1 · Q500–699 ±0 · Q700–899 +1 · Q900–1000 +2", `curveTiers lists steps (${curveTiers(steps)})`);
+  const st = [
+    { row: 0, slot: "A", mat: "Iron", prop: "p", name: "P", curve: two }, { row: 1, slot: "B", mat: "Gold", prop: "p", name: "P", curve: two },
+    { row: 1, slot: "B", mat: "Gold", prop: "w", name: "W", curve: steps }, { row: 2, slot: "C", mat: "Tin", prop: "w", name: "W", curve: steps },
+    { row: 2, slot: "C", mat: "Tin", prop: "h", name: "H", curve: high },
+  ];
+  const t = craftTotals(st, (row) => [0, 1000, 950][row]);
+  ok(t.length === 3 && Math.abs(t[0].value! - 0.96) < 1e-9 && t[0].slots === 2 && t[1].value === 4 && t[1].kind === 1 && Math.abs(t[2].value! - 1.18) < 1e-9, "craftTotals: factors multiply, additive values sum, per-row quality");
+  ok(craftTotals(st, () => 100)[2].value === null, "craftTotals: a quality outside the ranges is not stated");
+}
 
 // ---- baked files
 const mIdx = read("missions-channels.json") as { id: string; file: string; build: string }[];
@@ -166,6 +188,8 @@ for (const mc of mIdx) {
   const race = rows.find((r) => r.k === "WildstarRacing_Race1_LorvilleOutskirts_TimeTrial");
   if (race) ok(race.rw === 0 && (race.rwm ?? 0) > 0 && filterMissions(mx, { ...MISSION_FILTER, paid: true, src: "all", dev: true }).includes(rows.indexOf(race)), `${tag}: a stated reward of 0 with a stated maximum counts as a payout`);
 
+  ok(Array.isArray(B.props) && Array.isArray(B.curves) && br.every((r) => (r.q ?? []).every(([row, pi, ci]) => row < r.r.length && inRange(pi, B.props!) && inRange(ci, B.curves!)))
+    && B.curves!.every((c) => (c[0] === 0 || c[0] === 1) && c[1].length > 0 && c[1].every((x) => x.length === 4 && x.every(Number.isFinite) && x[0] <= x[1])), `${tag}: crafted quality rows, stats and curves resolve`);
   // ---- a known blueprint's recipe against the source file
   const akura = br.find((r) => r.k === "BP_CRAFT_SHLD_BEHR_S03_5CA_SCItem");
   ok(!!akura && recipeText(B, akura) === "Iron 1.2 SCU · Corundum 1.9 SCU · Glacosite x170" && akura.ct === 780 && akura.kd === "ship-component" && akura.sz === 3,
@@ -189,6 +213,28 @@ for (const mc of mIdx) {
       if (t !== r.r.map(([sl, m, q]) => [B.slots[sl], B.mats[m][2], q].join("|")).join()) diff++;
     }
     ok(diff === 0, `${tag}: every regular recipe = source (${diff} differ)`);
+    // crafted quality: every modifier with value ranges on a regular recipe's slot is baked, with the source's ranges
+    // (a dump made before the extractor read modifiers states none: then nothing is baked and the page says so)
+    let qDiff = 0, qCount = 0, qSource = 0;
+    for (const r of br) {
+      const b = byId.get(r.id);
+      if (!b || r.rx) continue;
+      const theirs: string[] = [];
+      b.tiers[0].costs[0].options.forEach((o: any, j: number) => {
+        for (const m of o.modifiers ?? []) {
+          if (!(m.ranges ?? []).length) continue;
+          qSource++;
+          theirs.push([j, m.property, m.kind, m.ranges.map((x: any) => [x.startQuality, x.endQuality, x.atStart, x.atEnd].join(":")).join("/")].join("|"));
+        }
+      });
+      const mine = (r.q ?? []).map(([row, pi, ci]) => [row, B.props![pi][0], B.curves![ci][0] ? "additive" : "factor", B.curves![ci][1].map((x) => x.join(":")).join("/")].join("|"));
+      qCount += mine.length;
+      if (mine.join() !== theirs.join()) qDiff++;
+    }
+    ok(qDiff === 0 && qCount === qSource && (mc.id !== "live" || qCount > 4000), `${tag}: crafted quality modifiers = source (${qCount} baked of ${qSource}, ${qDiff} blueprints differ)`);
+    const aq = craftStats(B, akura!);
+    ok(!qSource ? aq.length === 0 : aq.length === 3 && aq[0].name === "Integrity" && aq[0].slot === "Shell" && aq[1].name === "Max. Shield Strength" && curveAt(aq[0].curve, 1000) === 1.2
+      && Math.abs(craftTotals(aq, () => 1000)[1].value! - 1.21) < 1e-9, `${tag}: Akura crafted stats (Shell integrity +20 %, two shield slots x1.21 at 1000)`);
     // every blueprint whose crafted item states a maker (manufacturerCode, or manufacturer on "blueprint" items) has one
     const tagsDoc = JSON.parse(readFileSync(join(GAMEDATA, mc.id === "live" ? "data" : "data-ptu", "game-item-tags.json"), "utf8"));
     const items = new Map((tagsDoc.items as any[]).filter((x) => x.className).map((x) => [x.className.toLowerCase(), x]));
