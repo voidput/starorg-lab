@@ -14,7 +14,7 @@ import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
-import { isSiteId, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
+import { isSiteId, SITE_EAGER, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 // the globe, its relief drawing and the site tiles load when a surface is first opened
 const SurfaceCanvas = lazy(() => import("./SurfaceCanvas.tsx").then((m) => ({ default: m.SurfaceCanvas })));
@@ -101,7 +101,9 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, nonce]);
 
-  const needSites = !!baseIx && SITE_SYSTEMS.includes(st.sys);
+  // Nyx: with the system (its settlements have names to search); Stanton / Pyro: once a surface or a site is open
+  const needSites = !!baseIx && (SITE_EAGER.includes(st.sys) || (SITE_SYSTEMS.includes(st.sys) && (!!st.surf || isSiteId(st.sel))));
+  const needZones = !!baseIx && SITE_EAGER.includes(st.sys);
   useEffect(() => {
     if (!needSites || sitesRaw) return;
     const ctl = new AbortController();
@@ -114,14 +116,14 @@ export function App() {
   // ground maps (geology, terrain height): the list with the sites, a body's image when its surface opens
   const [groundMeta, setGroundMeta] = useState<ZonesMeta | null>(null);
   useEffect(() => {
-    if (!needSites || groundMeta) return;
+    if (!needZones || groundMeta) return;
     const ctl = new AbortController();
     fetch(`${import.meta.env.BASE_URL}map-zones.json`, { signal: ctl.signal })
       .then((r) => { if (!r.ok) throw new Error(`map-zones.json: HTTP ${r.status}`); return r.json(); })
       .then((raw: unknown) => { const z = parseZones(raw); if (z) setGroundMeta(z); })
       .catch((e: Error) => { if (e.name !== "AbortError") console.warn(e); });
     return () => ctl.abort();
-  }, [needSites, groundMeta]);
+  }, [needZones, groundMeta]);
   const [zoneGrids, setZoneGrids] = useState<Record<string, ZoneGrid>>({});
   const groundImg = (st.surf && groundMeta?.bodies.get(st.surf)?.img) || "";
   const haveGrid = !!zoneGrids[st.surf];

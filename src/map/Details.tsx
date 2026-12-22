@@ -6,7 +6,7 @@ import type { Index, Loc } from "./data.ts";
 import { pathOf } from "./data.ts";
 import { fmtDist, fmtLatLon, latLon } from "./geo.ts";
 import { SitePlan } from "./SitePlan.tsx";
-import { catOf, clusterMates, clusterOf, regionOf, siteBody, sitesOn, tileLabel, tileSummary, tilesOf } from "./sites.ts";
+import { catOf, SITE_CATS, clusterMates, clusterOf, regionOf, siteBody, sitesOn, tileLabel, tileSummary, tilesOf } from "./sites.ts";
 import { fmtShare, groundLabel, MINE_KINDS, MINE_LABEL, minesBy } from "./mining.ts";
 import { snapDate, termLabel } from "./trade.ts";
 import { Badge } from "../ui/Badge.tsx";
@@ -162,7 +162,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
       )}
       {sb && onBody.length > 0 && (
         <div>
-          <SectionHeading as="h3" description={`From the planet's object container (${ix.sites!.channel.toUpperCase()} ${ix.sites!.build}), not the star map: the in-game map may show none of them.`}>Surface sites ({onBody.length})</SectionHeading>
+          <SectionHeading as="h3" description={`From the body's object container (${ix.sites!.channel.toUpperCase()} ${ix.sites!.build}), not the star map: the in-game map may show none of them.`}>Surface sites ({onBody.length})</SectionHeading>
           {halls.length > 0 && (
             <>
               <p className="m-0 mb-1 text-xs font-semibold text-fg/90">Guild halls ({halls.length})</p>
@@ -178,7 +178,19 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
               </ul>
             </>
           )}
-          <p className="m-0 mb-1 text-xs font-semibold text-fg/90">Regions</p>
+          {sb.regions.length === 0 && (
+            <table className="w-full border-collapse text-xs">
+              <tbody>
+                {SITE_CATS.map((c) => [c, onBody.filter((x) => x.site!.c === c.id).length] as const).filter(([, n]) => n > 0).map(([c, n]) => (
+                  <tr key={c.id} className="border-t border-line-soft">
+                    <td className="py-1 pr-2">{c.label}</td>
+                    <td className="py-1 text-right font-mono tabular-nums">{n}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {sb.regions.length > 0 && <p className="m-0 mb-1 text-xs font-semibold text-fg/90">Regions</p>}
           <table className="w-full border-collapse text-xs">
             <tbody>
               {sb.regions.map((r, i) => (

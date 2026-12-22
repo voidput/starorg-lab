@@ -37,7 +37,36 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "public/map-sites.json"
 # map location id (build_map.py) -> object container, relative to <raw>/Data/ObjectContainers
+# bodies with a sector > cluster > site tree (the rest are read as a flat list, see FLAT)
 BODIES = {"Nyx1": "PU/system/nyx/nyx1.socpak"}
+MAP = ROOT / "public/map.json"
+# a container location this close to a star map place (metres) is that place: the map has it already
+SAME_PLACE = 1500.0
+# how far from the body's mean radius a location may sit and still be on the surface (metres)
+SURFACE_BAND = 20000.0
+# Stanton and Pyro bodies hold no sector > cluster > site tree: a flat list of location entities with code names.
+# token in the code name -> (category, name shown). First match wins; None = not a place on the ground.
+FLAT = [
+    (r"_orbtl_|vlk_spwn", None),
+    (r"(rock|sand|acidic)\d+_(unoc|occu)_", "cave"),
+    (r"drlct", ("derelict", "Derelict outpost")),
+    (r"col_bnkr", ("bunker", "Bunker")),
+    (r"hideout|ugf_", ("bunker", "Underground facility")),
+    (r"securitypost", ("security", "Security post")),
+    (r"asd_facility", ("facility", "ASD facility")),
+    (r"fob_abnd", ("fob", "Abandoned forward base")),
+    (r"lab(\d|_|$)", ("science", "Research lab")),
+    (r"shuttlestation", ("logistics", "Shuttle station")),
+    (r"depot", ("logistics", "Depot")),
+    (r"platform", ("platform", "Platform")),
+    (r"trdpst", ("outpost", "Trading post")),
+    (r"hmstd", ("hab", "Homestead")),
+    (r"_frm_", ("farm", "Farm")),
+    (r"_mng_", ("mining", "Mining outpost")),
+    (r"_scrp_", ("outpost", "Scrapyard")),
+    (r"otpst|outpost", ("outpost", "Outpost")),
+]
+CAVE = {"rock": "Rock cave", "sand": "Sand cave", "acidic": "Acidic cave"}
 
 Vec = tuple[float, float, float]
 Quat = tuple[float, float, float, float]  # w, x, y, z
@@ -129,6 +158,81 @@ def member(pak: Path, info: zipfile.ZipInfo) -> bytes:
     if info.compress_type == zipfile.ZIP_DEFLATED:
         return zlib.decompress(data, -15)
     raise SystemExit(f"{pak.name}: {info.filename} uses compression {info.compress_type}")
+
+
+def body_yaws(raw: Path) -> dict[str, float]:
+    """body id (lower case) -> degrees its container is turned about z against the system's axes (the star map's frame)."""
+    out: dict[str, float] = {}
+    for pak in sorted((raw / "Data/ObjectContainers/PU/system").glob("*/*system.socpak")):
+        with zipfile.ZipFile(pak) as z:
+            inner = next((n for n in z.namelist() if n.lower() == pak.stem.lower() + ".xml"), None)
+            if not inner:
+                continue
+            root = ET.fromstring(z.read(inner))
+
+        def walk(node: ET.Element, Q: Quat) -> None:
+            for ch in node.findall("ChildObjectContainers/Child"):
+                q = qmul(Q, quat(ch.get("rot")))
+                stem = (ch.get("name") or "").replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".socpak")
+                if re.fullmatch(r"[a-z]+\d+[a-z]?", stem):
+                    w, x, y, zq = q
+                    out[stem] = math.degrees(math.atan2(2 * (w * zq + x * y), 1 - 2 * (y * y + zq * zq)))
+                walk(ch, q)
+
+        walk(root, (1.0, 0.0, 0.0, 0.0))
+    return out
+
+
+def flat_site(name: str) -> tuple[str, str] | None:
+    """(category, shown name) of a code-named location entity; None when it is not a place on the ground."""
+    low = name.lower()
+    for pat, hit in FLAT:
+        m = re.search(pat, low)
+        if not m:
+            continue
+        if hit is None:
+            return None
+        if hit == "cave":
+            return "cave", CAVE[m.group(1)] + (" (occupied)" if m.group(2) == "occu" else "") + (", fauna" if low.endswith("fauna") else "")
+        return hit  # type: ignore[return-value]
+    return "other", "Location"
+
+
+def bake_flat(xml_bytes: bytes, radius: float, yaw_deg: float, known: list[Vec], green: set[str] = frozenset()) -> dict:
+    """A body with a flat list of location entities (Stanton, Pyro): the ones on the ground the star map does not have.
+
+    Positions are turned by the body's yaw into the frame the star map places (and the page) use."""
+    root = ET.fromstring(xml_bytes)
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    sites: list[dict] = []
+    ids: set[str] = set()
+    skipped = {"known": 0, "off": 0, "none": 0}
+    for ch in root.iter("Child"):
+        if ch.get("class") != "RastarLocationEntity":
+            continue
+        p = vec(ch.get("pos"))
+        if abs(math.hypot(*p) - radius) > SURFACE_BAND:
+            skipped["off"] += 1
+            continue
+        hit = flat_site(ch.get("entityName") or "")
+        if hit is None:
+            skipped["none"] += 1
+            continue
+        q = (p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2])
+        if any(math.dist(q, k) < SAME_PLACE for k in known):
+            skipped["known"] += 1
+            continue
+        g = (ch.get("guid") or "").replace("-", "")
+        sid = next((g[:n] for n in (10, 14, 32) if g[:n] and g[:n] not in ids), None)
+        if not sid:
+            continue
+        ids.add(sid)
+        e: dict = {"id": sid, "n": hit[1], "c": hit[0], "g": 1, "loc": [round(v) for v in q]}
+        if (ch.get("guid") or "").lower() in green:
+            e["az"] = 1
+        sites.append(e)
+    sites.sort(key=lambda x: (x["n"], x["id"]))
+    return {"regions": [], "clusters": [], "tiles": [], "sites": sites, "_skipped": skipped}
 
 
 def bake(xml_bytes: bytes, green: set[str] = frozenset()) -> dict:
@@ -235,20 +339,49 @@ def main() -> None:
     except (FileNotFoundError, json.JSONDecodeError):
         raise SystemExit(f"missing {raw / '_build.json'}: point --raw at a raw sc-gamedata extraction")
     doc: dict = {"build": b.get("build"), "channel": (b.get("channel") or "").lower(), "extracted": b.get("extracted"), "bodies": {}}
-    for body, rel in BODIES.items():
+    if not doc["channel"] and OUT.exists():  # an extraction that does not say: keep what the file said
+        was = json.loads(OUT.read_text())
+        if was.get("build") == doc["build"]:
+            doc["channel"], doc["extracted"] = was.get("channel") or "", was.get("extracted")
+    # every planet and moon of the map with a container of its own; the star map places on it, to leave those out
+    world = json.loads(MAP.read_text())
+    if world.get("build") != doc["build"]:
+        print(f"note: public/map.json is build {world.get('build')}, the extraction {doc['build']}: places may not line up", file=sys.stderr)
+    yaws = body_yaws(raw)
+    bodies = dict(BODIES)
+    for l in world["locations"]:
+        if l.get("k") in ("planet", "moon") and l["id"] not in bodies:
+            bodies[l["id"]] = f"PU/system/{l['s'].lower()}/{l['id'].lower()}.socpak"
+    for body, rel in sorted(bodies.items()):
         pak = raw / "Data/ObjectContainers" / rel
         if not pak.exists():
-            print(f"{body}: no {pak}, skipped", file=sys.stderr)
+            if body in BODIES:
+                print(f"{body}: no {pak}, skipped", file=sys.stderr)
             continue
         with zipfile.ZipFile(pak) as z:
             inner = next(n for n in z.namelist() if "/" not in n.replace("\\", "/") and n.endswith(".xml") and not n.endswith("_editor.xml"))
             # hcd/<entity guid>.xml: context data of a location; a GreenZoneContextData block makes it an armistice zone
             green = {i.filename.rsplit("/", 1)[-1][:-4].lower() for i in z.infolist()
                      if "/hcd/" in i.filename.lower() and i.filename.endswith(".xml") and b"greenZoneSettings" in member(pak, i)}
-            doc["bodies"][body] = bake(z.read(inner), green)
-        d = doc["bodies"][body]
-        print(f"{body}: {len(d['regions'])} regions, {len(d['clusters'])} clusters, {len(d['sites'])} sites "
-              f"({sum(1 for s in d['sites'] if s.get('gh'))} with a guild hall), {sum(len(s.get('t', [])) // 4 for s in d['sites'])} tiles of {len(d['tiles'])} kinds")
+            xml = z.read(inner)
+        if body in BODIES:
+            doc["bodies"][body] = bake(xml, green)
+            d = doc["bodies"][body]
+            print(f"{body}: {len(d['regions'])} regions, {len(d['clusters'])} clusters, {len(d['sites'])} sites "
+                  f"({sum(1 for s in d['sites'] if s.get('gh'))} with a guild hall), {sum(len(s.get('t', [])) // 4 for s in d['sites'])} tiles of {len(d['tiles'])} kinds")
+            continue
+        me = next(l for l in world["locations"] if l["id"] == body)
+        radius = (me.get("body") or {}).get("radius") or me.get("r") or 0
+        known = [tuple(l["loc"]) for l in world["locations"] if l.get("tw") == body and l.get("loc")]
+        d = bake_flat(xml, radius, yaws.get(body.lower(), 0.0), known, green)
+        sk = d.pop("_skipped")
+        if not d["sites"]:
+            continue
+        doc["bodies"][body] = d
+        kinds: dict[str, int] = {}
+        for x in d["sites"]:
+            kinds[x["c"]] = kinds.get(x["c"], 0) + 1
+        print(f"{body}: {len(d['sites'])} sites {dict(sorted(kinds.items()))}; left out: {sk['known']} the star map has, {sk['off']} off the surface, {sk['none']} not places")
     if not doc["bodies"]:
         raise SystemExit("nothing baked")
     OUT.write_text(json.dumps(doc, separators=(",", ":"), ensure_ascii=False))

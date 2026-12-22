@@ -99,5 +99,28 @@ ok(isSiteId("s:Nyx1:4482b01581") && !isSiteId("Stanton1") && !isSiteId("s:Nyx1:<
   ok(parseState(toSearch({ ...DEFAULT_STATE, sf: ["scrap", "nest"] })).sf?.join() === "nest,scrap" && parseState("?sf=x,cave").sf?.join() === "cave", "state: site finders round-trip, unknown ones dropped");
 }
 
+// Stanton and Pyro bodies: a flat list of code-named locations the star map does not have
+{
+  const base = indexMap(read("map.json")), ix = withSites(base, raw);
+  const flat = Object.keys(raw.bodies).filter((b) => b !== "Nyx1");
+  ok(flat.length >= 20 && flat.every((b) => /^(Stanton|Pyro)\d[a-f]?$/.test(b) && !!base.byId.get(b)), `sites on ${flat.length} Stanton and Pyro bodies, each one a body of the map`);
+  let n = 0, off = 0, dup = 0, unknown = 0;
+  for (const b of flat) {
+    const body = ix.byId.get(b)!, R = body.body?.radius ?? body.r ?? 0;
+    const known = base.D.locations.filter((l) => l.tw === b && l.loc);
+    for (const l of sitesOn(ix, b)) {
+      n++;
+      if (Math.abs(Math.hypot(...l.loc!) - R) > 20000) off++;
+      if (known.some((k) => Math.hypot(k.loc![0] - l.loc![0], k.loc![1] - l.loc![1], k.loc![2] - l.loc![2]) < 1500)) dup++;
+      if (!SITE_CAT[l.site!.c] && l.site!.c !== "other") unknown++;
+      if (!l.site!.g) unknown++;
+    }
+  }
+  ok(n > 500 && off === 0, `${n} flat sites, all on their body's surface`);
+  ok(dup === 0, "none repeats a place the star map already has");
+  ok(unknown === 0, "each has a known category and is marked as having no name of its own");
+  ok(sitesOn(ix, "Stanton2b").some((l) => l.site!.c === "cave") && siteBody(ix, "Stanton2b")!.regions.length === 0, "Daymar: caves, no regions");
+}
+
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("map sites: all ok");

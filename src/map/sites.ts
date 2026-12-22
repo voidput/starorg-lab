@@ -1,11 +1,15 @@
-// Surface sites of bodies whose places are not star map objects (Nyx I): public/map-sites.json, baked by
-// scripts/build_map_sites.py from the planet's object container (sectors > clusters > locations > tiles).
+// Surface sites the star map does not list: public/map-sites.json, baked by scripts/build_map_sites.py from each
+// body's object container. Nyx I: sectors > clusters > locations > tiles. Stanton and Pyro bodies: a flat list of
+// code-named locations (caves, bunkers, derelicts, outposts), shown by kind.
 // Merged into the map index as ordinary places that turn with the body, so the globe, search, details and
 // links work on them like on any outpost. Pure (tests/map_sites.test.ts).
 import type { Index, Kind, Loc, SystemId, Vec3 } from "./data.ts";
 
 /** systems that have a body in map-sites.json: the file is only fetched while one of them is open */
-export const SITE_SYSTEMS: SystemId[] = ["Nyx"];
+export const SITE_SYSTEMS: SystemId[] = ["Nyx", "Stanton", "Pyro"];
+/** systems whose sites are wanted in the system view too (named settlements to search for); the others (caves,
+ * bunkers and derelicts with no name of their own) are fetched when one of their surfaces is opened */
+export const SITE_EAGER: SystemId[] = ["Nyx"];
 
 export interface SiteCat {
   id: string;
@@ -30,6 +34,12 @@ export const SITE_CATS: SiteCat[] = [
   { id: "security", label: "Security posts", one: "Security post", def: true, kind: "outpost", color: "--color-info" },
   { id: "compound", label: "Compounds", one: "Compound", def: true, kind: "outpost", color: "--color-critical" },
   { id: "cache", label: "Outlaw stashes", one: "Outlaw stash", def: true, kind: "outpost", color: "--color-warning" },
+  { id: "outpost", label: "Outposts", one: "Outpost", def: true, kind: "outpost", color: "--color-chart-4" },
+  { id: "bunker", label: "Bunkers", one: "Bunker", def: true, kind: "outpost", color: "--color-info" },
+  { id: "derelict", label: "Derelicts", one: "Derelict", def: true, kind: "poi", color: "--color-chart-7" },
+  { id: "facility", label: "Facilities", one: "Facility", def: true, kind: "outpost", color: "--color-chart-6" },
+  { id: "fob", label: "Abandoned bases", one: "Abandoned base", def: true, kind: "poi", color: "--color-chart-9" },
+  { id: "platform", label: "Platforms", one: "Platform", def: true, kind: "poi", color: "--color-chart-2" },
   { id: "cave", label: "Caves", one: "Cave", def: true, kind: "poi", color: "--color-chart-8" },
   { id: "terraformer", label: "Terraformers", one: "Terraformer", def: true, kind: "poi", color: "--color-chart-9" },
   { id: "graveyard", label: "Ship graveyards", one: "Ship graveyard", def: true, kind: "poi", color: "--color-chart-8" },
