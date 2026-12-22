@@ -1,14 +1,14 @@
 ---
-title: Map surface sites (Nyx I)
+title: Map surface sites
 tags: [map, data, nyx]
-updated: 2026-12-19
+updated: 2026-12-21
 ---
 
-# Map surface sites (Nyx I)
+# Map surface sites
 
 The star map dataset (`game-starmap.json`, what `scripts/build_map.py` bakes) lists no place on Nyx I. Its
 settlements, guild halls, outposts, caves and probes are in the planet's object container instead. The map page
-reads them from a second file, `public/map-sites.json`, and shows them on the Nyx I surface view.
+reads them from a second file, `public/map-sites.json`, and shows them on the surface view. Nyx I first; the Stanton and Pyro bodies are covered further down.
 
 ## What the page shows
 
@@ -137,6 +137,53 @@ How sure each part is:
 
 A mining row lists what the rock holds, so an ore is shown on the geology of every rock that carries it (titanium
 sits in the aslarite rock on limestone 02 as well as in its own rock on semi-arid soil).
+
+## Stanton and Pyro bodies
+
+The other planets and moons hold no sector > cluster > site tree: their container is a flat list of
+`RastarLocationEntity` children with code names (`RL_Pyro1_rock01_unoc_001_size04_001_001`, `p2_col_bnkr_007`,
+`RastarLocation_Outpost_Drlct_Sml005_Stanton1`). `build_map_sites.py` reads every planet and moon of
+`public/map.json` that has a container (`PU/system/<system>/<body>.socpak`) and keeps the locations that:
+
+- sit on the surface (within 20 km of the body's radius);
+- are not within 1.5 km of a place the star map already has (those keep their star map name and data);
+- are places on the ground (orbital markers and creature spawns are dropped).
+
+The category comes from a token in the code name (the `FLAT` table in the baker): caves (rock, sand, acidic;
+occupied or not), bunkers and underground facilities, derelict outposts, outposts, labs, depots. None has a name
+in the files, so each is shown by kind ("Rock cave", "Bunker") and marked generic: it is drawn and can be clicked,
+and is not a search entry. No tiles, clusters or regions: the details panel lists counts by kind instead.
+
+Positions are turned by the body's yaw (the rotation its container carries in the system container) into the
+frame the star map places use. Check: with the yaw, 16 of Pyro I's star map places land on a container location;
+without it, none.
+
+Not known from the files: what the xs outposts and bunkers of Pyro are in play (many stand inside a named
+settlement), and whether every cave entrance is open in the current build.
+
+The page fetches `map-sites.json` for Stanton and Pyro only once a surface (or a linked site) is open; Nyx still
+loads it with the system, since its settlements have names to search.
+
+## Height-map relief (every body)
+
+`scripts/build_terrain.py` (`npm run bake:terrain`, needs the game install: pass `SC_ROOT`) reads each planet's and moon's
+global elevation texture from `Data.p4k` and writes `public/terrain/<Record>.png` (16-bit height in two channels, at most
+512 px wide), `<Record>-hi.png` (the full map, where the game has one) and `index.json` (scale, offset, yaw, sea flag).
+26 bodies on LIVE 5.0.205.33738. CI cannot bake it: the files are committed.
+
+- The surface view opens from the small copy and swaps the full map in once it has loaded (`src/map/terrainLoad.ts`).
+- `src/map/terrain.ts` draws it: altitude tint, hill shading, contour lines whose interval follows the zoom, the high
+  points on screen (`peaks=1` in the URL), the altitude under the cursor, and for a selected site the ground under it
+  and the highest ground within 25 km.
+- On Nyx I it replaces the zone map's own coarse relief; "Terrain relief" (`zn`) switches both. Geology, wetland and
+  wetness draw over it.
+- It shows ranges, basins and plains. The game adds finer ground on top, so the slope of one landing spot is not in it.
+
+## Layout
+
+The map fills the window under the header. Search, layers and finders float in a panel on the left (it can be hidden),
+the system switch and a surface picker (every planet and moon with relief or sites) in a bar at the top, relief and zoom
+tools on the right, and the selected place in a panel beside them (a sheet under 1280 px).
 
 ## Tests
 

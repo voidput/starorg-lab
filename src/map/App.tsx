@@ -1,10 +1,10 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
-import { Crosshair, Filter, Globe2, Info, Link2, Maximize2, Minus, Plus, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Crosshair, Filter, Info, Link2, Maximize2, Minus, Mountain, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, SlidersHorizontal, Triangle, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
-import { indexMap, SYSTEMS, type Index, type Loc, type UexItems } from "./data.ts";
+import { indexMap, SYSTEMS, type Index, type Loc, type SystemId, type UexItems } from "./data.ts";
 import { Controls } from "./Controls.tsx";
 import { Details } from "./Details.tsx";
 import { HoverCard } from "./HoverCard.tsx";
@@ -14,9 +14,12 @@ import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
-import { isSiteId, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
+import { isSiteId, SITE_EAGER, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
-import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
+// the globe, its relief drawing and the site tiles load when a surface is first opened
+const SurfaceCanvas = lazy(() => import("./SurfaceCanvas.tsx").then((m) => ({ default: m.SurfaceCanvas })));
+import { fmtAlt, fmtTexel } from "./terrain.ts";
+import { useTerrain, useTerrainIndex } from "./terrainLoad.ts";
 import { loadGrid, oreGeology, parseZones, wetHarvest, type ZoneGrid, type ZonesMeta } from "./zones.ts";
 import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
@@ -29,6 +32,8 @@ import { useNow, usePosition } from "../shared/position/usePosition.ts";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { useAppBarSlot } from "../ui/appBarSlot.ts";
 import { Button } from "../ui/Button.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Select } from "../ui/Select.tsx";
 import { Sheet } from "../ui/Sheet.tsx";
 import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
 import { RAIL_QUERY, useMediaQuery } from "../ui/useMediaQuery.ts";
@@ -96,7 +101,9 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, nonce]);
 
-  const needSites = !!baseIx && SITE_SYSTEMS.includes(st.sys);
+  // Nyx: with the system (its settlements have names to search); Stanton / Pyro: once a surface or a site is open
+  const needSites = !!baseIx && (SITE_EAGER.includes(st.sys) || (SITE_SYSTEMS.includes(st.sys) && (!!st.surf || isSiteId(st.sel))));
+  const needZones = !!baseIx && SITE_EAGER.includes(st.sys);
   useEffect(() => {
     if (!needSites || sitesRaw) return;
     const ctl = new AbortController();
@@ -109,14 +116,14 @@ export function App() {
   // ground maps (geology, terrain height): the list with the sites, a body's image when its surface opens
   const [groundMeta, setGroundMeta] = useState<ZonesMeta | null>(null);
   useEffect(() => {
-    if (!needSites || groundMeta) return;
+    if (!needZones || groundMeta) return;
     const ctl = new AbortController();
     fetch(`${import.meta.env.BASE_URL}map-zones.json`, { signal: ctl.signal })
       .then((r) => { if (!r.ok) throw new Error(`map-zones.json: HTTP ${r.status}`); return r.json(); })
       .then((raw: unknown) => { const z = parseZones(raw); if (z) setGroundMeta(z); })
       .catch((e: Error) => { if (e.name !== "AbortError") console.warn(e); });
     return () => ctl.abort();
-  }, [needSites, groundMeta]);
+  }, [needZones, groundMeta]);
   const [zoneGrids, setZoneGrids] = useState<Record<string, ZoneGrid>>({});
   const groundImg = (st.surf && groundMeta?.bodies.get(st.surf)?.img) || "";
   const haveGrid = !!zoneGrids[st.surf];
@@ -191,6 +198,8 @@ export function App() {
 
   // ---- derived ----
   const wide = useMediaQuery(RAIL_QUERY);
+  // room for the details beside the map; under it they open as a sheet so they are never below the fold
+  const roomy = useMediaQuery("(min-width: 1280px)");
   const layers = useMemo(() => new Set(st.layers), [st.layers]);
   const zones = useMemo(() => new Set<ZoneId>(st.zones), [st.zones]);
   const ore = st.tab === "mining" ? st.ore : "";
@@ -225,6 +234,15 @@ export function App() {
     return only ? all.filter(({ l }) => keep.has(l.id) || l.k === "star" || l.k === "planet" || l.k === "moon") : all;
   }, [ix, st.sys, layers, st.hid, st.sel, heat, only, cats]);
   const surfBody = ix && st.surf ? ix.byId.get(st.surf) : undefined;
+  // relief from the game's own height maps (public/terrain): a small copy first, the full map after it
+  const reliefIx = useTerrainIndex();
+  // the full height map (up to 8 MB) only once the view has closed in on this body, and never with data saver on
+  const [detailFor, setDetailFor] = useState("");
+  const surfId = surfBody?.id ?? "";
+  const wantDetail = useCallback(() => { if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) setDetailFor(surfId); }, [surfId]);
+  const { terrain, err: reliefErr, loadingFull } = useTerrain(reliefIx, surfId, surfBody?.body?.radius ?? surfBody?.r ?? 0, detailFor === surfId);
+  const hasRelief = useCallback((id: string) => !!reliefIx?.bodies[id], [reliefIx]);
+  const reliefOn = st.zn.includes("relief");
   const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid, cats))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only, cats]);
   // the body's own site data (Nyx I): regions for the globe, every site for the category counts
   const bodySites = useMemo(() => (ix && surfBody ? sitesOn(ix, surfBody.id) : []), [ix, surfBody]);
@@ -241,7 +259,20 @@ export function App() {
     const wetOre = !!ore && !!grid.body.wet && wetHarvest(ix.minesAt.get(surfBody.id) ?? []).ores.has(ore);
     return { grid, relief: st.zn.includes("relief"), geo: st.zn.includes("geo") || !!hot, hot, wet: !!grid.body.wet && (st.zn.includes("wet") || wetOre), moist: st.zn.includes("moist") };
   }, [grid, ix, surfBody, ore, st.zn]);
-  const siteBodies = useMemo(() => (ix?.sites ? [...ix.sites.bodies.keys()].map((id) => ix.byId.get(id)).filter((l): l is Loc => !!l && l.s === st.sys).map((l) => ({ id: l.id, n: l.n, n_sites: sitesOn(ix, l.id).length })) : []), [ix, st.sys]);
+  // every planet and moon of the system that has a surface to open: relief, or places on it
+  const surfaces = useMemo(() => {
+    if (!ix) return [];
+    const count = new Map<string, number>();
+    for (const l of ix.D.locations) if (l.tw && l.loc) count.set(l.tw, (count.get(l.tw) ?? 0) + 1);
+    const ok = (l: Loc) => ix.world.has(l.id) && (!!reliefIx?.bodies[l.id] || !!count.get(l.id));
+    const bodies = (ix.bySystem.get(st.sys) ?? []).filter((l) => l.k === "planet" || l.k === "moon");
+    const byId = (a: Loc, b: Loc) => a.id.localeCompare(b.id, "en", { numeric: true });
+    const opt = (l: Loc, group: string) => ({ value: l.id, group, short: l.n, label: <span className="inline-flex w-full items-baseline justify-between gap-3">{l.n}<span className="font-mono text-xs text-muted tabular-nums">{(count.get(l.id) ?? 0).toLocaleString("en-US")}{reliefIx?.bodies[l.id] ? "" : " · no relief"}</span></span> });
+    return [
+      ...bodies.filter((l) => l.k === "planet" && ok(l)).sort(byId).map((l) => opt(l, "Planets")),
+      ...bodies.filter((l) => l.k === "moon" && ok(l)).sort(byId).map((l) => opt(l, `Moons of ${ix.byId.get(l.p ?? "")?.n ?? st.sys}`)),
+    ];
+  }, [ix, st.sys, reliefIx]);
   const tileCache = useRef(new WeakMap<Loc, Tile[]>());
   const tilesFor = useCallback((l: Loc) => {
     const x = cur.current.ix;
@@ -260,6 +291,10 @@ export function App() {
   const flyReq = useRef("");
   const [detailOpen, setDetailOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const [railShown, setRailShown] = useState(true);
+  /** the floating details were closed with nothing selected (your position only): the info button brings them back */
+  const [panelShut, setPanelShut] = useState(false);
+  useEffect(() => { if (st.sel) setPanelShut(false); }, [st.sel]);
   const go = useCallback((id: string, fly = true) => {
     const x = cur.current.ix;
     const l = x?.byId.get(id);
@@ -269,10 +304,10 @@ export function App() {
       return { ...s, sel: id, sys: l.s, surf: keepSurf ? s.surf : "" };
     });
     if (fly) { flyReq.current = id; setRailOpen(false); }
-    if (!wideRef.current) setDetailOpen(true);
+    if (!roomyRef.current) setDetailOpen(true);
   }, [set]);
-  const wideRef = useRef(wide);
-  wideRef.current = wide;
+  const roomyRef = useRef(roomy);
+  roomyRef.current = roomy;
   useEffect(() => {
     const id = flyReq.current;
     if (!id) return;
@@ -347,7 +382,7 @@ export function App() {
     <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
   const details = selL ? (
-    <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} />
+    <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} hasRelief={hasRelief} />
   ) : (
     <p className="m-0 text-sm text-muted">Click a place on the map, or search for one, to see what it is, its zones, what you can mine there and its trade terminals.</p>
   );
@@ -368,86 +403,133 @@ export function App() {
     </span>
   );
 
-  const mapH = wide ? "h-[calc(100dvh-var(--hdr,4rem)-2rem)] min-h-[480px]" : "h-[calc(100dvh-var(--hdr,4rem)-1.5rem)] min-h-[420px]";
+  // the map fills the window under the header; search / layers, the tools and the selected place float over it
+  const PANEL = "rounded-lg border border-line/80 bg-void/80 shadow-[0_10px_32px_rgb(0_0_0/0.45)] backdrop-blur-md";
+  const hasPanel = !!selL || !!fromYou;
+  const dock = wide && railShown, floatDetails = roomy && hasPanel && !panelShut;
+  const about = (
+    <details className="group border-t border-line/60 pt-2 text-xs text-muted">
+      <summary className="cursor-pointer list-none rounded hover:text-fg focus-visible:outline-2 focus-visible:outline-accent-400 pointer-coarse:py-2 [&::-webkit-details-marker]:hidden">
+        <span className="underline decoration-dotted underline-offset-2">About this data</span> · {ix.D.channel.toUpperCase()} {ix.D.build}
+      </summary>
+      <div className="mt-1.5 flex flex-col gap-1.5">
+        {surfBody && terrain && (
+          <p className="m-0">
+            Relief: the game's own global height map of {surfBody.n} ({reliefIx?.build ? `LIVE ${reliefIx.build}` : "game files"}), {fmtAlt(terrain.lo)} to {fmtAlt(terrain.hi)}, one sample every {fmtTexel(terrain.texel)} at the equator.
+            It shows ranges, basins and plains; the game adds finer ground on top, so a single ridge or a landing spot's slope is not in it.{terrain.m.sea ? " Blue: at or under 0 m on a body with an ocean." : ""}
+          </p>
+        )}
+        {surfBody && terrain === undefined && reliefIx && <p className="m-0">No height map for {surfBody.n} in the game files (gas giant or city planet).</p>}
+        <p className="m-0">Star map, bodies and mining spawns from the game files. Places that turn with a planet are drawn where the files put them; in game they move as it turns.</p>
+        {bodySites.length > 0 && ix.sites && <p className="m-0">Surface sites of {surfBody!.n}: from the planet's object container, {ix.sites.channel.toUpperCase()} build {ix.sites.build}{ix.sites.build !== ix.D.build ? " (not this build: the layout may have moved since)" : ""}. Zoom in on a site for its tiles; a tile is drawn as a square of its nominal size, the files give no outline.</p>}
+        {surfBody && SITE_SYSTEMS.includes(st.sys) && sitesRaw?.err && <p className="m-0">Surface sites could not be loaded ({sitesRaw.err}).</p>}
+      </div>
+    </details>
+  );
+  const railFull = (
+    <div className="flex flex-col gap-3">
+      {rail}
+      {surfBody && (
+        <p className="m-0 border-t border-line/60 pt-2 text-xs text-muted">
+          <span className="text-fg/85">{sites.filter((x) => !x.orbit).length.toLocaleString("en-US")} sites on {surfBody.n}</span> · lat / long in the body's frame.{" "}
+          {orbiting.length > 0 && <>In orbit (not on the globe): {orbiting.slice(0, 6).map((x, i) => <span key={x.l.id}>{i > 0 && ", "}<button type="button" className="text-fg/85 hover:text-accent-300 hover:underline" onClick={() => go(x.l.id, false)}>{x.l.n}</button></span>)}{orbiting.length > 6 && ` and ${orbiting.length - 6} more`}. </>}
+          {unplaced.length > 0 && <>{unplaced.length} more with no position in the game files (listed under the body's details).</>}
+        </p>
+      )}
+      {about}
+    </div>
+  );
+  const tool = (label: string, icon: React.ReactNode, onClick: () => void, opts: { active?: boolean; disabled?: boolean } = {}) => (
+    <Tooltip content={label} side="left"><Button size="icon" variant="ghost" aria-label={label} aria-pressed={opts.active} active={opts.active} disabled={opts.disabled} onClick={onClick}>{icon}</Button></Tooltip>
+  );
+  const ic = "h-4 w-4";
+  const siteChips = bodySites.some((l) => l.site?.gh || l.site?.az);
   return (
     <TooltipProvider>
+      <a href="#map" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-white">Skip to the map</a>
       {appBar}
       {!wide && slot && createPortal(
-        <Button ref={railOpener} variant="secondary" onClick={() => setRailOpen(true)} icon={<SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />} aria-haspopup="dialog" aria-expanded={railOpen} aria-label="Layers and finders" title="Layers and finders">
-          <span className="max-sm:sr-only">Layers</span>
+        <Button ref={railOpener} variant="secondary" onClick={() => setRailOpen(true)} icon={<SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />} aria-haspopup="dialog" aria-expanded={railOpen} aria-label="Search, layers and finders" title="Search, layers and finders">
+          <span className="max-sm:sr-only">Search & layers</span>
         </Button>, slot)}
-      <main className={wide ? "mx-auto grid max-w-[1920px] gap-3 px-4 py-4 grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_23rem]" : "mx-auto flex max-w-[1680px] flex-col gap-2 px-3 py-3"}>
-        {switchErr && <div role="alert" className="card col-span-full flex flex-wrap items-center gap-2 border-critical/40 px-4 py-2 text-sm"><span className="flex-1">{switchErr}</span><Button variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button></div>}
-        {wide && (
-          <aside aria-label="Layers and finders" className={`card min-w-0 self-start overflow-y-auto p-3 sticky top-[calc(var(--hdr,4rem)+1rem)] ${mapH}`}>{rail}</aside>
-        )}
-        <section aria-label="Map" className={`flex min-w-0 flex-col gap-2 ${mapH}`}>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {surfBody ? (
-              <>
-                <Button size="xs" icon={<Undo2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => { flyReq.current = surfBody.id; set({ surf: "" }); }}>{st.sys} system</Button>
-                <span className="text-sm font-semibold text-fg">{surfBody.n} surface</span>
-                <span className="text-xs text-muted">{sites.filter((s) => !s.orbit).length} sites · lat / long in the body's frame</span>
-              </>
-            ) : (
-              <>
-                <span className="text-sm font-semibold text-fg">{st.sys} system</span>
-                {/* bodies with surface sites (Nyx I): a way in that does not depend on knowing the double-click */}
-                {siteBodies.map((b) => (
-                  <Button key={b.id} size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(b.id)} title={`Open the surface of ${b.n}: settlements, guild halls, outposts`}>
-                    {b.n} surface <span className="font-mono font-normal tabular-nums opacity-80">{b.n_sites.toLocaleString("en-US")} sites</span>
-                  </Button>
-                ))}
-              </>
-            )}
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-              {legendHeat}
-              <GuildHallButton sites={bodySites} on={st.gh} onChange={(gh) => set({ gh })} />
-              <ArmisticeButton sites={bodySites} on={st.az} onChange={(az) => set({ az })} />
-              {legendHeat && <Tooltip content={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}><Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })}>Only matches</Button></Tooltip>}
-              <Tooltip content="Zoom in"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => canvas.current?.zoom(1.6)}><Plus aria-hidden className="h-4 w-4" /></Button></Tooltip>
-              <Tooltip content="Zoom out"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => canvas.current?.zoom(1 / 1.6)}><Minus aria-hidden className="h-4 w-4" /></Button></Tooltip>
-              <Tooltip content={surfBody ? "Whole globe" : "Fit the system"}><Button size="icon" variant="ghost" aria-label={surfBody ? "Whole globe" : "Fit the system"} onClick={() => canvas.current?.fit()}><Maximize2 aria-hidden className="h-4 w-4" /></Button></Tooltip>
-              {fix && <Tooltip content={`Centre on your position (${fix.sys})`}><Button size="icon" variant="ghost" aria-label="Centre on me" onClick={centreOnMe}><Crosshair aria-hidden className="h-4 w-4 text-chart-5" /></Button></Tooltip>}
-              {!wide && (selL || fix) && <Button ref={detailOpener} size="xs" icon={<Info aria-hidden className="h-3.5 w-3.5" />} onClick={() => setDetailOpen(true)} aria-haspopup="dialog">Details</Button>}
-            </div>
-          </div>
+      <main className="relative h-[calc(100dvh-var(--hdr,4rem))] min-h-[460px] overflow-hidden bg-void"
+        style={{ "--map-l": dock ? "21.5rem" : "0px", "--map-r": floatDetails ? "27.25rem" : "3.5rem" } as React.CSSProperties}>
+        <section id="map" tabIndex={-1} aria-label="Map" className="absolute inset-0">
+          <h2 className="sr-only">{surfBody ? `${surfBody.n} surface` : `${st.sys} system`}</h2>
           {surfBody ? (
-            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="min-h-0 flex-1"
+            <Suspense fallback={<p className="absolute inset-0 m-0 grid place-items-center font-mono text-sm text-muted">Loading the surface view…</p>}>
+            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="h-full w-full"
               regions={regions} tilesOf={bodySites.length ? tilesFor : undefined} ground={ground}
+              terrain={reliefErr ? undefined : terrain} relief={reliefOn} peaks={st.peaks} padLeft={dock ? 344 : 0} onDetail={wantDetail} loadingFull={loadingFull}
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
+            </Suspense>
           ) : (
             <SystemCanvas ref={canvas} ix={ix} sys={st.sys} scene={scene} zones={zones} tilt={st.tilt} om={layers.has("om")} sel={st.sel} heat={heat} heatColor={heatColor}
               me={meHere ? { p: meHere.at, label: meLabel, half: Math.max(2e4, Math.min(5e10, (meHere.nearest[0]?.d ?? 1e6) * 1.5)) } : undefined}
-              onPick={onPick} onDrill={(id) => onSurface(id)} tip={tip} className="min-h-0 flex-1" />
+              onPick={onPick} onDrill={(id) => onSurface(id)} tip={tip} className="h-full w-full" />
           )}
+        </section>
+
+        {dock && <aside aria-label="Search, layers and finders" className={`${PANEL} absolute top-3 bottom-3 left-3 w-80 overflow-y-auto p-3`}>{railFull}</aside>}
+
+        {/* where you are: system, then the planet or moon; under it what a finder is ringing */}
+        <div className="pointer-events-none absolute top-3 right-[calc(var(--map-r)+0.75rem)] left-[calc(var(--map-l)+0.75rem)] flex flex-wrap items-start gap-2 max-sm:top-2 max-sm:right-14 max-sm:left-2">
+          <div className={`${PANEL} pointer-events-auto flex items-center gap-1 p-1`}>
+            {wide && tool(railShown ? "Hide search and layers" : "Show search and layers", railShown ? <PanelLeftClose aria-hidden className={ic} /> : <PanelLeftOpen aria-hidden className={ic} />, () => setRailShown((v) => !v))}
+            <SegmentedControl<SystemId> aria-label="Star system" value={st.sys} onValueChange={(sys) => set({ sys, sel: "", surf: "" })} className="border-0 bg-transparent"
+              options={SYSTEMS.map((x) => ({ value: x, label: x, disabled: !(ix.bySystem.get(x)?.length) }))} />
+            {surfaces.length > 0 && (
+              <Select aria-label="Planet or moon surface" size="sm" className="w-44 max-sm:w-32" value={st.surf} onValueChange={(id) => { if (id) onSurface(id); else { flyReq.current = st.surf; set({ surf: "" }); } }}
+                options={[{ value: "", label: `${st.sys} system (whole map)`, short: "Open a surface…" }, ...surfaces]} />
+            )}
+          </div>
+          {(legendHeat || siteChips) && (
+            <div className={`${PANEL} pointer-events-auto flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1`}>
+              {legendHeat}
+              <GuildHallButton sites={bodySites} on={st.gh} onChange={(gh) => set({ gh })} />
+              <ArmisticeButton sites={bodySites} on={st.az} onChange={(az) => set({ az })} />
+              {legendHeat && <Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })} title={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}>Only matches</Button>}
+            </div>
+          )}
+          {switchErr && <div role="alert" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-critical/50 px-3 py-1.5 text-sm`}><span>{switchErr}</span><Button size="xs" variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button></div>}
+          {surfBody && reliefErr && <div role="alert" className={`${PANEL} pointer-events-auto px-3 py-2 text-xs text-warning`}>Couldn't load the relief of {surfBody.n} ({reliefErr}).</div>}
           {meOver && meOver.lon === undefined && (
-            <p className="m-0 text-xs text-chart-5">
+            <p className={`${PANEL} pointer-events-auto m-0 max-w-md px-3 py-2 text-xs text-chart-5`}>
               Dashed ring: your latitude ({Math.abs(meOver.lat).toFixed(1)}° {meOver.lat >= 0 ? "N" : "S"}). Where on it you are depends on {surfBody!.n}'s turn, which the game files do not give: set the turn by pasting while standing at a known place (From your position).
             </p>
           )}
-          {surfBody && (orbiting.length > 0 || unplaced.length > 0) && (
-            <p className="m-0 text-xs text-muted">
-              {orbiting.length > 0 && <>In orbit (not on the globe): {orbiting.slice(0, 6).map((s, i) => <span key={s.l.id}>{i > 0 && ", "}<button type="button" className="text-fg/85 hover:text-accent-300 hover:underline" onClick={() => go(s.l.id, false)}>{s.l.n}</button></span>)}{orbiting.length > 6 && ` and ${orbiting.length - 6} more`}. </>}
-              {unplaced.length > 0 && <>{unplaced.length} more with no position in the game files (listed under the body's details).</>}
-            </p>
+        </div>
+
+        {/* map tools */}
+        <div className="absolute top-3 right-3 flex flex-col gap-2 max-sm:top-2 max-sm:right-2">
+          {surfBody && terrain !== undefined && (
+            <div role="group" aria-label="Relief" className={`${PANEL} flex flex-col gap-0.5 p-1`}>
+              {tool(reliefOn ? "Hide the relief (plain globe)" : "Show the relief: altitude tint, hill shading, contour lines", <Mountain aria-hidden className={ic} />, () => set({ zn: reliefOn ? st.zn.filter((z) => z !== "relief") : [...st.zn, "relief"] }), { active: reliefOn })}
+              {tool(st.peaks ? "Hide the high points" : "Mark the high points on screen with their altitude", <Triangle aria-hidden className={ic} />, () => set({ peaks: !st.peaks }), { active: st.peaks && reliefOn, disabled: !reliefOn })}
+            </div>
           )}
-          <p className="m-0 text-xs text-muted">
-            {ix.D.channel.toUpperCase()} game data {ix.D.build}: star map, bodies and mining spawns from the game files. Places that turn with a planet are drawn where the files put them; in game they move as it turns.
-            {bodySites.length > 0 && ix.sites && <> Surface sites of {surfBody!.n}: from the planet's object container, {ix.sites.channel.toUpperCase()} build {ix.sites.build}{ix.sites.build !== ix.D.build ? " (not this build: the layout may have moved since)" : ""}. Zoom in on a site for its tiles; a tile is drawn as a square of its nominal size, the files give no outline.</>}
-            {surfBody && SITE_SYSTEMS.includes(st.sys) && sitesRaw?.err && <> Surface sites could not be loaded ({sitesRaw.err}).</>}
-          </p>
-        </section>
-        {wide && (
-          <aside aria-label="Selected place and your position" className="card min-w-0 overflow-y-auto p-3 xl:sticky xl:top-[calc(var(--hdr,4rem)+1rem)] xl:max-h-[calc(100dvh-var(--hdr,4rem)-2rem)] xl:self-start max-xl:col-span-2 max-xl:col-start-2">{panel}</aside>
+          <div role="group" aria-label="Zoom" className={`${PANEL} flex flex-col gap-0.5 p-1`}>
+            {tool("Zoom in", <Plus aria-hidden className={ic} />, () => canvas.current?.zoom(1.6))}
+            {tool("Zoom out", <Minus aria-hidden className={ic} />, () => canvas.current?.zoom(1 / 1.6))}
+            {tool(surfBody ? "Whole globe" : "Fit the system", <Maximize2 aria-hidden className={ic} />, () => canvas.current?.fit())}
+            {fix && tool(`Centre on your position (${fix.sys})`, <Crosshair aria-hidden className={`${ic} text-chart-5`} />, centreOnMe)}
+          </div>
+          {hasPanel && !floatDetails && (
+            <div className={`${PANEL} p-1`}>
+              <Tooltip content={selL ? `Details of ${selL.n}` : "Your position"} side="left"><Button ref={detailOpener} size="icon" variant="ghost" aria-label={selL ? `Details of ${selL.n}` : "Your position"} aria-haspopup={roomy ? undefined : "dialog"} active onClick={() => (roomy ? setPanelShut(false) : setDetailOpen(true))}><Info aria-hidden className={ic} /></Button></Tooltip>
+            </div>
+          )}
+        </div>
+
+        {floatDetails && (
+          <aside aria-label="Selected place and your position" className={`${PANEL} absolute top-3 right-[3.75rem] max-h-[calc(100%-1.5rem)] w-[23rem] overflow-y-auto p-3`}>
+            <Button size="icon" variant="ghost" aria-label={selL ? "Close the details" : "Hide your position"} className="float-right -mt-1 -mr-1" onClick={() => (selL ? set({ sel: "" }) : setPanelShut(true))}><X aria-hidden className={ic} /></Button>
+            {panel}
+          </aside>
         )}
       </main>
-      {!wide && (
-        <>
-          <Sheet open={railOpen} onOpenChange={setRailOpen} title="Layers & finders" returnFocus={railOpener}>{rail}</Sheet>
-          <Sheet open={detailOpen && (!!selL || !!fix)} onOpenChange={setDetailOpen} title={selL?.n ?? "Your position"} side="right" returnFocus={detailOpener}>{panel}</Sheet>
-        </>
-      )}
+      {!wide && <Sheet open={railOpen} onOpenChange={setRailOpen} title="Search, layers & finders" returnFocus={railOpener}>{railFull}</Sheet>}
+      {!roomy && <Sheet open={detailOpen && hasPanel} onOpenChange={setDetailOpen} title={selL?.n ?? "Your position"} side="right" returnFocus={detailOpener}>{panel}</Sheet>}
     </TooltipProvider>
   );
 }
