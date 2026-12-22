@@ -1,7 +1,7 @@
 // RRR calculator (src/rrr/model.ts): supply lines, the plan against a hold, the URL, and the baked files.
 // Run: node --no-warnings tests/rrr.test.ts
 import { readFileSync } from "node:fs";
-import { cleanFleet, DEFAULT, fitsIn, isFighter, linesFor, MAX_MIS, missileLines, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
+import { cleanFleet, cleanLoad, DEFAULT, loadOf, ownPlan, fitsIn, isFighter, linesFor, MAX_MIS, missileLines, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
@@ -56,6 +56,34 @@ ok(y[0].per === 2000 && yields(d.rules, "cscu")[0].per === 200000, "yield: hull 
 ok(near(y.find((x) => x.label === "Missiles S2")!.per, 4) && near(y.find((x) => x.label === "Missiles S3")!.per, 1) && !y.some((x) => x.label === "Missiles S9"), "yield: missiles per SCU, stocked sizes only");
 
 // ---- URL ----
+// ---- a load set by hand ----
+{
+  const o = ownPlan(d, [["A", 1]], { ...full, mis: 2 }, { rmc: 5, fuel: 3, qt: 4 }, 100), l = (k: string) => o.lines.find((x) => x.key === k)!;
+  ok(near(l("rmc").lasts!, 2.5) && near(l("fuel").lasts!, 1.5) && near(l("qt").lasts!, 4), "own load: each line lasts its SCU over one service's need");
+  ok(l("decoys").lasts === 0 && o.covers === 0 && o.first === "decoys", "own load: a line the fleet draws on but none aboard covers nothing");
+  const o2 = ownPlan(d, [["A", 1]], { ...full, mis: 2 }, { rmc: 5, fuel: 3, qt: 4, decoys: 1, noise: 1, rounds: 1 }, 100);
+  ok(o2.covers === 1 && o2.first === "fuel", "own load: whole services, and the line that runs out first");
+  ok(near(o2.total, 15 + 2 * 0.25 + 2 * 1) && near(o2.free, 100 - 17.5), "own load: total is what is aboard plus the missile stock");
+  ok(near(o2.lines.find((x) => x.key === "decoys")!.qty, 2000) && near(o2.lines.find((x) => x.key === "rounds")!.qty, 2000), "own load: SCU aboard as rounds");
+  const b = ownPlan(d, [["B", 1]], full, { rmc: 10, decoys: 3 }, 100);
+  ok(b.lines.find((x) => x.key === "decoys")!.lasts === null && b.first === "fuel" && b.covers === 0, "own load: a line the fleet takes none of does not limit");
+  const none = ownPlan(d, [], full, { rmc: 10 }, 100);
+  ok(none.covers === Infinity && none.first === null && near(none.total, 10), "own load: no fleet, nothing to cover");
+  const half = ownPlan(d, [["A", 1]], { ...full, dmg: 0.5 }, { rmc: 5 }, 100);
+  ok(near(half.lines[0].lasts!, 5), "own load: lighter damage, the same load lasts longer");
+  ok(near(ownPlan(d, [["A", 1]], { ...full, unit: "cscu" }, { rmc: 1 }, 100).lines[0].lasts!, 50) , "own load: RMC in cSCU");
+  const lo = loadOf(plan(d, [["A", 1]], { ...full, mis: 2 }, 100));
+  ok(lo.rmc === 2 && lo.fuel === 2 && lo.qt === 1 && lo.decoys === 1 && lo.rounds === 1 && !("m2" in lo), "load of a plan: whole SCU, rounded up, no missile lines");
+  ok(ownPlan(d, [["A", 1]], full, lo, 100).covers === 1, "load of a plan covers that plan");
+  ok(JSON.stringify(cleanLoad({ rmc: "7", fuel: -1, qt: NaN, junk: 3, noise: 1e9 })) === JSON.stringify({ rmc: 7, noise: 1e6 }) && JSON.stringify(cleanLoad(null)) === "{}", "clean load: known lines, positive, capped");
+  const q = toQuery({ ...DEFAULT, own: true, load: { rmc: 50, qt: 2.5 } });
+  ok(q === "own=1&load=rmc:50,qt:2.5", "own load: in the URL");
+  const back = parseState("?" + q);
+  ok(back.own && back.load.rmc === 50 && back.load.qt === 2.5 && !parseState("").own, "own load: read back");
+  ok(parseState("", { load: { fuel: 9 } }).load.fuel === 9 && parseState("?load=rmc:1", { load: { fuel: 9 } }).load.fuel === undefined, "own load: saved load, the URL wins");
+  ok(JSON.stringify(parseState("?load=x,rmc:abc,:4,fuel:3:9").load) === "{}" || parseState("?load=x,rmc:abc,:4,fuel:3:9").load.fuel === 3, "own load: junk in the URL");
+}
+
 ok(toQuery(DEFAULT) === "", "default state: empty query");
 const st = { ...DEFAULT, channel: "ptu", carrier: "AEGS_Idris_M", cap: 900, fleet: [["AEGS_Gladius", 4], ["ANVL_F7A_Mk2", 2]] as [string, number][], dmg: 0.75, fuel: 0.5, ord: 0.25, services: 3, unit: "cscu" as const, mis: 20 };
 const back = parseState("?" + toQuery(st));

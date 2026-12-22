@@ -121,6 +121,51 @@ export function plan(d: RrrData, fleet: [string, number][], k: Knobs, capacity: 
   return { lines, once, stock, total, capacity, free: capacity - total, covers: once > 0 ? Math.max(0, Math.floor((capacity - stock) / once + 1e-9)) : Infinity };
 }
 
+/** supply lines whose amount aboard the pilot sets by hand, in SCU (missiles use Knobs.mis) */
+export const LOAD_KEYS = ["rmc", "fuel", "qt", "decoys", "noise", "rounds"] as const;
+export type LoadKey = (typeof LOAD_KEYS)[number];
+export type Load = Partial<Record<LoadKey, number>>;
+export const MAX_LOAD = 1e6;
+const LOAD_LABEL: Record<LoadKey, string> = { rmc: "Hull repair", fuel: "Hydrogen fuel", qt: "Quantum fuel", decoys: "Decoys (flares)", noise: "Noise", rounds: "Ballistic rounds" };
+export function cleanLoad(v: unknown): Load {
+  const out: Load = {};
+  if (!v || typeof v !== "object") return out;
+  for (const key of LOAD_KEYS) { const n = Number((v as Record<string, unknown>)[key]); if (Number.isFinite(n) && n > 0) out[key] = Math.min(MAX_LOAD, Math.round(n * 100) / 100); }
+  return out;
+}
+export interface OwnLine extends Line {
+  /** SCU one service of the fleet takes of this line (0: the fleet uses none, or a missile line) */
+  need: number;
+  /** services of the fleet this line lasts: scu / need. null when the fleet takes none of it */
+  lasts: number | null;
+  share: number;
+}
+export interface OwnPlan {
+  lines: OwnLine[];
+  total: number; capacity: number; free: number;
+  /** whole services the load covers: the least over the lines the fleet draws on (Infinity: no fleet, or it draws on nothing) */
+  covers: number;
+  /** the line that runs out first, null when nothing is drawn on */
+  first: LineKey | null;
+}
+/** a load set by hand: `load` SCU of each supply line plus the missile stock, and how many services of the fleet it lasts */
+export function ownPlan(d: RrrData, fleet: [string, number][], k: Knobs, load: Load, capacity: number): OwnPlan {
+  const r = d.rules, need = new Map(linesFor(d, fleet, k).map((l) => [l.key, l]));
+  const share = (x: number) => (capacity > 0 ? x / capacity : 0);
+  const lines: OwnLine[] = LOAD_KEYS.map((key) => {
+    const s = num(load[key]), n = need.get(key), per = n && n.scu > 0 ? n.qty / n.scu : key === "rmc" ? (k.unit === "scu" ? 1 : 100) : key === "decoys" ? num(r.decoysPerScu) : key === "noise" ? num(r.noisePerScu) : key === "rounds" ? 0 : 1;
+    const unit = key === "rmc" ? (k.unit === "scu" ? "SCU" : "cSCU") : key === "fuel" || key === "qt" ? "SCU" : "rounds";
+    return { key, label: key === "rmc" ? `${LOAD_LABEL.rmc} (${r.commodity})` : LOAD_LABEL[key], qty: s * per, unit, scu: s, kind: key === "rmc" || key === "fuel" || key === "qt" ? "model" as const : "data" as const, need: n?.scu ?? 0, lasts: n && n.scu > 0 ? s / n.scu : null, share: share(s) };
+  });
+  lines.push(...missileLines(r, k.mis).map((l) => ({ ...l, need: 0, lasts: null, share: share(l.scu) })));
+  const total = lines.reduce((a, l) => a + l.scu, 0);
+  let covers = Infinity, first: LineKey | null = null;
+  for (const l of lines) if (l.lasts != null && l.lasts < covers) { covers = l.lasts; first = l.key; }
+  return { lines, total, capacity, free: capacity - total, covers: isFinite(covers) ? Math.floor(covers + 1e-9) : Infinity, first };
+}
+/** the load one plan asks for, as a hand-set load: every line rounded up to a whole SCU */
+export const loadOf = (p: Plan): Load => cleanLoad(Object.fromEntries(p.lines.filter((l) => (LOAD_KEYS as readonly string[]).includes(l.key)).map((l) => [l.key, Math.ceil(l.scu - 1e-9)])));
+
 /** what one SCU of hold holds, per supply line */
 export function yields(r: RrrRules, unit: RmcUnit): { label: string; per: number; unit: string; kind: "data" | "model" }[] {
   return [
@@ -134,10 +179,10 @@ export function yields(r: RrrRules, unit: RmcUnit): { label: string; per: number
 
 // ---- view state (URL) ----
 export const LS_KEY = "lab:rrr:v1";
-export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][]; /** offer every ship for the fleet, not only fighters and ships that fit in the carrier */ all: boolean }
-export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", mis: DEFAULT_MIS, all: false };
+export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][]; /** offer every ship for the fleet, not only fighters and ships that fit in the carrier */ all: boolean; /** the load is set by hand (`load`), not worked out from the fleet */ own: boolean; load: Load }
+export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", mis: DEFAULT_MIS, all: false, own: false, load: {} };
 export const MAX_FLEET = 24, MAX_COUNT = 99, MAX_SERVICES = 50;
-export interface Saved { carrier?: string; fleet?: [string, number][] }
+export interface Saved { carrier?: string; fleet?: [string, number][]; load?: Load }
 
 const pct = (q: URLSearchParams, key: string, def: number) => { const v = Number(q.get(key)); return q.has(key) && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) / 100 : def; };
 export function cleanFleet(v: unknown): [string, number][] {
@@ -164,6 +209,8 @@ export function parseState(search: string, saved: Saved = {}): RrrState {
     unit: q.get("unit") === "cscu" ? "cscu" : DEFAULT.unit,
     mis: q.has("mis") && Number.isFinite(mis) ? Math.min(MAX_MIS, Math.max(0, Math.round(mis))) : DEFAULT.mis,
     all: q.get("all") === "1",
+    own: q.get("own") === "1",
+    load: q.has("load") ? cleanLoad(Object.fromEntries((q.get("load") ?? "").split(",").map((p) => p.split(":")))) : cleanLoad(saved.load),
   };
 }
 export function toQuery(st: RrrState): string {
@@ -179,6 +226,9 @@ export function toQuery(st: RrrState): string {
   if (st.unit !== DEFAULT.unit) q.set("unit", st.unit);
   if (st.mis !== DEFAULT.mis) q.set("mis", String(st.mis));
   if (st.all) q.set("all", "1");
+  if (st.own) q.set("own", "1");
+  const load = LOAD_KEYS.flatMap((key) => (st.load[key] ? [`${key}:${st.load[key]}`] : []));
+  if (load.length) q.set("load", load.join(","));
   return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
 }
 

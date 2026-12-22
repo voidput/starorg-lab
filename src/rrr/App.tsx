@@ -1,7 +1,7 @@
 // RRR calculator (rrr.html): pick a carrier and a fleet, set how beaten up, dry and empty the ships come in, and
 // read what the hold has to carry per supply line and how many full services it covers.
 // Data: public/rrr(-ptu).json (scripts/build_rrr.py). Supply lines, the plan and the URL: ./model.ts.
-import { Link2, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ClipboardList, Link2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { k } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
@@ -22,8 +22,8 @@ import { StatKPITile } from "../ui/StatKPITile.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  DEFAULT, FIT_SHARE, fitsIn, fleetOf, isFighter, linesFor, serviceable, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_MIS, MAX_SERVICES, MISSILE_SIZES, parseState, plan, scu, toQuery, yields,
-  type RmcUnit, type RrrData, type RrrState, type Saved,
+  DEFAULT, FIT_SHARE, fitsIn, fleetOf, isFighter, linesFor, loadOf, MAX_LOAD, ownPlan, serviceable, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_MIS, MAX_SERVICES, MISSILE_SIZES, parseState, plan, scu, toQuery, yields,
+  type Load, type LoadKey, type RmcUnit, type RrrData, type RrrState, type Saved,
 } from "./model.ts";
 
 const Model = () => <Tag tone="warning" dashed className="ml-1 px-1" title="model choice, not measured in game">model</Tag>;
@@ -64,13 +64,16 @@ export function App() {
   const qs = toQuery(st);
   useEffect(() => { history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`); }, [qs]);
   const fleetKey = st.fleet.map((f) => f.join(":")).join(",");
-  useEffect(() => { saveJsonDebounced(LS_KEY, { carrier: st.carrier, fleet: st.fleet } satisfies Saved, 150); }, [st.carrier, fleetKey]);
+  const loadKey = JSON.stringify(st.load);
+  useEffect(() => { saveJsonDebounced(LS_KEY, { carrier: st.carrier, fleet: st.fleet, load: st.load } satisfies Saved, 150); }, [st.carrier, fleetKey, loadKey]);
 
   const carriers = Array.isArray(data?.carriers) ? data.carriers : [];
   const carrier = carriers.find((c) => c.id === st.carrier) ?? [...carriers].sort((a, b) => b.cargo - a.cargo)[0];
   const capacity = st.cap ?? carrier?.cargo ?? 0;
   const ships = data ? fleetOf(data, st.fleet) : [];
   const p = useMemo(() => (data ? plan(data, st.fleet, st, capacity) : null), [data, fleetKey, st.dmg, st.fuel, st.ord, st.services, st.unit, st.mis, capacity]);
+  const o = useMemo(() => (data ? ownPlan(data, st.fleet, st, st.load, capacity) : null), [data, fleetKey, st.dmg, st.fuel, st.ord, st.unit, st.mis, loadKey, capacity]);
+  const [listCopied, setListCopied] = useState(false);
   const perShip = useMemo(() => new Map(data ? ships.map(({ s }) => [s.id, linesFor(data, [[s.id, 1]], st).reduce((a, l) => a + l.scu, 0)]) : []), [data, fleetKey, st.dmg, st.fuel, st.ord, st.unit]);
   const carrierShip = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).find((s) => s.id === carrier?.id), [data, carrier?.id]);
   const offered = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).filter((s) => st.all || serviceable(s, carrierShip)), [data, carrierShip, st.all]);
@@ -94,8 +97,9 @@ export function App() {
     }),
     note: <span title="game data build">{data?.build ?? chan?.build ?? ""}{loading ? ` · loading ${chan?.label}…` : ""}</span>,
   };
-  const over = !!p && p.free < 0;
-  const summary = p && ships.length ? <span className={over ? "text-critical-ink" : "text-fg/85"}>{scu(p.total)} of {scu(p.capacity)} SCU{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
+  const over = st.own ? !!o && o.free < 0 : !!p && p.free < 0;
+  const shown = st.own ? o : p;
+  const summary = shown && (st.own ? shown.total > 0 : ships.length) ? <span className={over ? "text-critical-ink" : "text-fg/85"}>{scu(shown.total)} of {scu(shown.capacity)} SCU{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
   const appBar = (
     <AppBar page="rrr" title="RRR calculator" version={version} summary={summary}
       actions={<>
@@ -105,7 +109,7 @@ export function App() {
   );
   const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : undefined;
 
-  if (!data || !carrier || !p) {
+  if (!data || !carrier || !p || !o) {
     return (
       <TooltipProvider>
         {appBar}
@@ -115,6 +119,11 @@ export function App() {
   }
 
   const pcts = (v: number) => `${v} %`;
+  const setLoad = (key: LoadKey, v: number | null) => { const load: Load = { ...st.load }; if (v && v > 0) load[key] = Math.min(MAX_LOAD, Math.round(v * 100) / 100); else delete load[key]; set({ load }); };
+  const firstLine = o.lines.find((l) => l.key === o.first);
+  const listText = `Put on your ${carrier.name}:\n${o.lines.filter((l) => l.scu > 0).map((l) => `- ${l.label}: ${l.unit === "missiles" ? `${l.qty} (${scu(l.scu)} SCU)` : `${scu(l.scu)} SCU${l.unit === "rounds" && l.qty > 0 ? ` (${k(l.qty)} rounds)` : ""}`}`).join("\n")}\nTotal ${scu(o.total)} of ${scu(o.capacity)} SCU${ships.length && isFinite(o.covers) ? `, covers ${o.covers} service${o.covers === 1 ? "" : "s"} of ${ships.map(({ s, n }) => `${n} ${s.name}`).join(", ")}` : ""}`;
+  const copyList = () => { navigator.clipboard?.writeText(listText).then(() => { setListCopied(true); window.setTimeout(() => setListCopied(false), 1600); }).catch(() => window.prompt("Copy this list", listText)); };
+  const lasts = (v: number | null) => (v == null ? "—" : `${v >= 100 ? Math.round(v) : v.toFixed(1)} ×`);
   const rail = (
     <div className="flex flex-col gap-4">
       <div>
@@ -134,7 +143,7 @@ export function App() {
         <SliderRow label="Hull damage" help="Share of every ship's hull health that is missing." value={Math.round(st.dmg * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ dmg: v / 100 })} base={50} onReset={() => set({ dmg: DEFAULT.dmg })} />
         <SliderRow label="Fuel burned" help="Share of the hydrogen and quantum tanks that is empty." value={Math.round(st.fuel * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ fuel: v / 100 })} base={100} onReset={() => set({ fuel: DEFAULT.fuel })} />
         <SliderRow label="Ordnance spent" help="Share of decoys, noise and ballistic rounds that is gone." value={Math.round(st.ord * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ ord: v / 100 })} base={100} onReset={() => set({ ord: DEFAULT.ord })} />
-        <div className="mt-2 flex items-center gap-2">
+        <div className={`mt-2 flex items-center gap-2 ${st.own ? "hidden" : ""}`}>
           <label htmlFor="rrr-n" className="text-sm">Services per ship</label>
           <NumberField id="rrr-n" size="sm" steppers min={1} max={MAX_SERVICES} value={st.services} onValueChange={(v) => set({ services: Math.min(MAX_SERVICES, Math.max(1, Math.round(v ?? 1))) })} className="w-24" />
         </div>
@@ -157,8 +166,57 @@ export function App() {
     <TooltipProvider>
       {appBar}
       <PageShell banner={banner} rail={rail} railTitle="Carrier & settings">
-        <Card id="s-load" title="Supply loadout" description={`${carrier.name}, ${scu(p.capacity)} SCU hold · ${ships.reduce((a, x) => a + x.n, 0)} ships × ${st.services} service${st.services === 1 ? "" : "s"} · ${chan?.label ?? st.channel.toUpperCase()} ${data.build}`}>
-          {ships.length === 0 ? (
+        <Card id="s-load" title="Supply loadout" description={`${carrier.name}, ${scu(p.capacity)} SCU hold · ${ships.reduce((a, x) => a + x.n, 0)} ships${st.own ? "" : ` × ${st.services} service${st.services === 1 ? "" : "s"}`} · ${chan?.label ?? st.channel.toUpperCase()} ${data.build}`}>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <SegmentedControl<"need" | "own"> aria-label="How the load is set" size="xs" value={st.own ? "own" : "need"} onValueChange={(v) => set({ own: v === "own" })}
+              options={[{ value: "need", label: "What the fleet needs" }, { value: "own", label: "What I put aboard" }]} />
+            {st.own && <>
+              <Button size="xs" variant="ghost" disabled={!ships.length} onClick={() => set({ load: loadOf(p) })} title={`Fill in what ${st.services} service${st.services === 1 ? "" : "s"} of the fleet take, each line rounded up to a whole SCU`}>Start from the fleet's need</Button>
+              <Button size="xs" variant="ghost" disabled={!o.total} icon={<ClipboardList aria-hidden className="h-3.5 w-3.5" />} onClick={copyList}>{listCopied ? "List copied" : "Copy list"}</Button>
+              {Object.keys(st.load).length > 0 && <Button size="xs" variant="ghost" icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ load: {} })}>Clear amounts</Button>}
+            </>}
+          </div>
+          {st.own ? (
+            <>
+              <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <StatKPITile size="sm" pill={false} title="Aboard" value={`${scu(o.total)} SCU`} subtitle="the amounts below plus the missile stock" />
+                <StatKPITile size="sm" pill={over ? "over" : "fits"} status={over ? "critical" : "nominal"} title={over ? "Short by" : "Hold left"} value={`${scu(Math.abs(o.free))} SCU`} subtitle={`${Math.round((o.total / Math.max(o.capacity, 1e-9)) * 100)} % of the hold used`} />
+                <StatKPITile size="sm" pill={false} title="Covers" value={ships.length && isFinite(o.covers) ? `${o.covers} service${o.covers === 1 ? "" : "s"}` : "—"} subtitle={ships.length ? "whole services of this fleet at the settings on the left" : "add ships in the Fleet card to see"} />
+                <StatKPITile size="sm" pill={false} title="Runs out first" value={ships.length && firstLine ? firstLine.label : "—"} wrapTitle subtitle={ships.length && firstLine ? `after ${lasts(firstLine.lasts).replace(" ×", "")} services` : "no fleet to draw on it"} />
+              </div>
+              <div className="relative max-w-full overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <caption className="sr-only">Supplies you put aboard, per line</caption>
+                  <thead><tr className="border-b border-line">
+                    <th scope="col" className={th}>Supply</th><th scope="col" className={th}>Aboard, SCU</th><th scope="col" className={`${th} text-right`}>Quantity</th><th scope="col" className={`${th} text-right`}>One service takes</th><th scope="col" className={`${th} text-right`}>Lasts</th><th scope="col" className={`${th} w-[18%]`}>Share of the hold</th>
+                  </tr></thead>
+                  <tbody>
+                    {o.lines.map((l) => (
+                      <tr key={l.key} className="border-b border-line-soft">
+                        <th scope="row" className="px-2 py-1.5 text-left font-normal">{l.label}{l.kind === "model" && <Model />}</th>
+                        <td className="px-2 py-1">{l.unit === "missiles"
+                          ? <span className={`${td} px-0 text-muted`}>{scu(l.scu)} <span className="font-sans text-xs">(count set on the left)</span></span>
+                          : <NumberField size="sm" min={0} max={MAX_LOAD} placeholder="0" aria-label={`${l.label} aboard, SCU`} value={st.load[l.key as LoadKey] ?? null} onValueChange={(v) => setLoad(l.key as LoadKey, v)} className="w-24" />}</td>
+                        <td className={`${td} text-right`}>{l.unit === "SCU" || !(l.qty > 0) ? "—" : `${k(l.qty)} ${l.unit}`}</td>
+                        <td className={`${td} text-right`}>{l.need > 0 ? `${scu(l.need)} SCU` : "—"}</td>
+                        <td className={`${td} text-right ${ships.length && l.key === o.first ? "text-warning-ink" : ""}`}>{lasts(l.lasts)}</td>
+                        <td className={td}>
+                          <span className="flex items-center gap-2">
+                            <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-elevated"><span className={`block h-full rounded-full ${over ? "bg-critical" : "bg-accent"}`} style={{ width: `${Math.min(100, l.share * 100)}%` }} /></span>
+                            <span className="w-12 text-right text-muted">{(l.share * 100).toFixed(l.share < 0.1 ? 1 : 0)} %</span>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr>
+                    <th scope="row" className="px-2 py-1.5 text-left">Total</th><td className={`${td} font-semibold ${over ? "text-critical-ink" : ""}`}>{scu(o.total)}</td><td colSpan={3} /><td className={`${td} text-muted`}>of {scu(o.capacity)} SCU</td>
+                  </tr></tfoot>
+                </table>
+              </div>
+              <p className="m-0 mt-2 text-xs text-muted">Type what you load, in SCU. "Lasts" is how many services of the whole fleet a line covers at the damage, fuel and ordnance settings on the left; the missile stock is handed out, not counted per service.</p>
+            </>
+          ) : ships.length === 0 ? (
             <EmptyState title="No ships in the fleet yet">Add the ships this carrier will service in the Fleet card below; the load and how many services the hold covers show up here.</EmptyState>
           ) : (
             <>
