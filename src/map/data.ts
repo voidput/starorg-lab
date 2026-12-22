@@ -50,7 +50,43 @@ export interface Loc {
   /** belts: ring radius about the star, metres, read off a mission marker (ringFrom) */
   ring?: number;
   ringFrom?: string;
+  /** read from the body's own container, not the star map (mergePlaces): what it is, its size class, the region
+   *  and cluster it belongs to, and the width in metres of each landing pad it is built with */
+  gen?: 1;
+  what?: string;
+  sz?: string;
+  sec?: string;
+  cl?: string;
+  pads?: number[];
 }
+
+/** places the star map has no position for but the body's container does (public/terrain/places.json, Nyx I's
+ *  settlements): added to the raw map data as places turning with their body. Returns how many were added. */
+export function mergePlaces(raw: unknown, places: unknown): number {
+  const D = raw as Partial<MapData> | null, P = places as { bodies?: Record<string, unknown> } | null;
+  if (!D || !Array.isArray(D.locations) || !P || !P.bodies || typeof P.bodies !== "object") return 0;
+  const have = new Set(D.locations.map((l) => l?.id));
+  let n = 0;
+  for (const [bodyId, list] of Object.entries(P.bodies)) {
+    const b = D.locations.find((l) => l?.id === bodyId && (l.k === "planet" || l.k === "moon"));
+    if (!b || !Array.isArray(list)) continue;
+    for (const e of list as Partial<Loc>[]) {
+      if (!e || typeof e.id !== "string" || typeof e.n !== "string" || have.has(e.id) || !isVec(e.loc)) continue;
+      have.add(e.id);
+      D.locations.push({
+        id: e.id, n: e.n, k: e.k === "outpost" ? "outpost" : "poi", s: b.s, p: b.id, tw: b.id, loc: e.loc, r: 0, gen: 1,
+        ...(typeof (e as { t?: unknown }).t === "string" ? { what: (e as { t: string }).t } : {}),
+        ...(typeof e.sz === "string" ? { sz: e.sz } : {}), ...(typeof e.sec === "string" ? { sec: e.sec } : {}), ...(typeof e.cl === "string" ? { cl: e.cl } : {}),
+        ...(Array.isArray(e.pads) && e.pads.every((p) => typeof p === "number") && e.pads.length ? { pads: e.pads } : {}),
+      });
+      n++;
+    }
+  }
+  return n;
+}
+
+/** "2 landing pads: 60 m, 80 m" */
+export const padsLabel = (pads: number[]) => `${pads.length} landing pad${pads.length === 1 ? "" : "s"}: ${[...new Set(pads)].map((p) => `${p} m`).join(", ")}`;
 
 export type MineKind = "ship" | "vehicle" | "hand";
 export interface MineRow {
@@ -140,6 +176,8 @@ export function indexMap(raw: unknown): Index {
   D.locations = locs;
   D.descs = Array.isArray(D.descs) ? D.descs : [];
   D.amenities = Array.isArray(D.amenities) ? D.amenities : [];
+  // the star map lists some amenities twice on a place (two Vehicle Services kiosks): one flag each
+  for (const l of locs) if (l.am) l.am = Array.isArray(l.am) ? [...new Set(l.am)] : undefined;
   D.mining = D.mining && typeof D.mining === "object" ? D.mining : { ores: {}, providers: [], spots: {} };
   if (!Array.isArray(D.mining.providers)) D.mining.providers = [];
   D.mining.ores ??= {};
@@ -215,5 +253,6 @@ export function bodyOf(ix: Index, id: string): Loc | undefined {
 /** name for lists where several places share a name ("RSI Event Platform"): "name · parent" */
 export function labelOf(ix: Index, l: Loc): string {
   const p = l.p ? ix.byId.get(l.p) : undefined;
+  if (l.gen && (l.cl || l.sec)) return `${l.n} · ${l.cl ?? l.sec}`;
   return p && p.k !== "star" ? `${l.n} · ${p.n}` : l.n;
 }

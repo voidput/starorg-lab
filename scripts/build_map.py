@@ -162,7 +162,8 @@ def locations(sm: dict, bodies: dict) -> tuple[list[dict], list[str], list[str]]
                 if a not in aix:
                     aix[a] = len(amen)
                     amen.append(a)
-                ids.append(aix[a])
+                if aix[a] not in ids:  # some places list an amenity twice
+                    ids.append(aix[a])
             e["am"] = ids
         d = (x.get("description") or "").replace("\\n", "\n").strip()
         if d:

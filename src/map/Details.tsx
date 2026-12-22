@@ -1,9 +1,11 @@
 // Detail panel for the selected place: what it is, where, its zones, mining, UEX terminals and children.
 import { Globe2, LocateFixed } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { amenityId } from "./amenities.ts";
 import type { Index, Loc } from "./data.ts";
 import { pathOf } from "./data.ts";
-import { fmtDist } from "./geo.ts";
+import { fmtDist, fmtLatLon, latLon } from "./geo.ts";
+import { fmtAlt } from "./terrain.ts";
 import { fmtShare, MINE_KINDS, MINE_LABEL, minesBy } from "./mining.ts";
 import { snapDate, termLabel } from "./trade.ts";
 import { Badge } from "../ui/Badge.tsx";
@@ -31,14 +33,20 @@ function Fact({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
-export function Details({ ix, id, onSelect, onFly, onSurface, inSurface }: {
+export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inSurface, hasRelief }: {
   ix: Index; id: string;
+  /** amenity ids ringed on the map right now */
+  am: string[];
+  /** toggle an amenity in the finder */
+  onAmenity(id: string): void;
   onSelect(id: string): void;
   onFly(id: string): void;
   /** open the surface view of a body (and centre on `site` when given) */
   onSurface(body: string, site?: string): void;
   /** body whose surface is on screen ("" = system view) */
   inSurface: string;
+  /** the body has a height map to show, even with no places on it */
+  hasRelief?(id: string): boolean;
 }) {
   const [allKids, setAllKids] = useState(false);
   const l = ix.byId.get(id);
@@ -79,13 +87,22 @@ export function Details({ ix, id, onSelect, onFly, onSurface, inSurface }: {
         )}
         <div className="mt-2 flex flex-wrap gap-1.5">
           {placed && <Button size="xs" icon={<LocateFixed aria-hidden className="h-3.5 w-3.5" />} onClick={() => onFly(id)}>Show on map</Button>}
-          {isBody && surfaceKids > 0 && inSurface !== id && <Button size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(id)}>Surface ({surfaceKids})</Button>}
+          {isBody && placed && (surfaceKids > 0 || hasRelief?.(id)) && inSurface !== id && <Button size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(id)}>{surfaceKids > 0 ? `Surface (${surfaceKids})` : "Surface relief"}</Button>}
           {l.tw && l.loc && inSurface !== l.tw && <Button size="xs" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(l.tw!, id)}>On the surface</Button>}
         </div>
       </div>
       {desc && <p className="m-0 text-[13px] leading-relaxed whitespace-pre-line text-fg/85">{desc}</p>}
       <dl className="m-0 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-3 gap-y-1">
-        <Fact k="Type">{KIND_LABEL[l.k]}</Fact>
+        <Fact k="Type">{l.what ? `${l.what}${l.sz ? ` (${l.sz.toUpperCase()})` : ""}` : KIND_LABEL[l.k]}</Fact>
+        {(() => {
+          const b = l.loc && l.tw ? ix.byId.get(l.tw) : undefined;
+          const ll = b && l.loc ? latLon(l.loc, b.body?.radius ?? b.r) : undefined;
+          return ll && Math.abs(ll.alt) < 100_000 ? <Fact k="Position">{fmtLatLon(ll.lat, ll.lon)} · {fmtAlt(ll.alt)}</Fact> : null;
+        })()}
+        {l.sec && <Fact k="Region">{l.sec}</Fact>}
+        {l.cl && <Fact k="Cluster">{l.cl}</Fact>}
+        {l.pads && l.pads.length > 0 && <Fact k="Landing pads">{l.pads.length} · {[...new Set(l.pads)].map((p) => `${p} m`).join(", ")}</Fact>}
+        {l.gen && !l.pads && l.what !== "Region" && <Fact k="Landing pads">none: set down beside it</Fact>}
         <Fact k="System">{l.s}</Fact>
         {R !== undefined && <Fact k="Radius">{fmtDist(R)}</Fact>}
         {l.q !== undefined && <Fact k="Quantum arrival">{fmtDist(l.q)}</Fact>}
@@ -105,7 +122,17 @@ export function Details({ ix, id, onSelect, onFly, onSurface, inSurface }: {
         <div>
           <SectionHeading as="h3">Amenities</SectionHeading>
           <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
-            {l.am.map((a) => <li key={a}><Tag>{ix.D.amenities[a]}</Tag></li>)}
+            {l.am.map((a) => {
+              const aid = amenityId(ix.D.amenities[a]), on = am.includes(aid);
+              return (
+                <li key={a}>
+                  <button type="button" aria-pressed={on} onClick={() => onAmenity(aid)} title={on ? "Stop ringing places with this amenity" : "Ring every place with this amenity on the map"}
+                    className="m-0 cursor-pointer rounded-md border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-accent-400 pointer-coarse:py-1.5">
+                    <Tag tone={on ? "info" : "neutral"} className="hover:border-accent/60 hover:text-fg">{ix.D.amenities[a]}</Tag>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

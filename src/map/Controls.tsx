@@ -1,6 +1,6 @@
 // Settings rail: system, search, layers / zones (Places), ore finder (Mining), UEX terminals + item prices (Trade).
-import type { Index, SystemId, UexItems } from "./data.ts";
-import { SYSTEMS } from "./data.ts";
+import { amenityGroups, placesWithAmenities, quickAmenities } from "./amenities.ts";
+import type { Index, UexItems } from "./data.ts";
 import { fmtShare, MINE_KINDS, MINE_LABEL, oreOptions, rankOre } from "./mining.ts";
 import { layerCounts, searchOptions } from "./scene.ts";
 import { LAYERS, ZONES, type LayerId, type MapState, type Tab, type ZoneId } from "./state.ts";
@@ -13,7 +13,8 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { Button } from "../ui/Button.tsx";
-import { useMemo } from "react";
+import { ChevronDown } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
 
 interface Props {
   ix: Index;
@@ -38,49 +39,117 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts }: Props
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <SectionHeading as="h2">System</SectionHeading>
-        <SegmentedControl<SystemId> aria-label="Star system" fullWidth value={st.sys} onValueChange={(sys) => set({ sys, sel: "", surf: "" })}
-          options={SYSTEMS.map((s) => ({ value: s, label: s, disabled: !(ix.bySystem.get(s)?.length) }))} />
-      </div>
-      <div>
-        <label htmlFor="map-search" className="mb-1 block text-xs text-muted">Find a place in {st.sys}</label>
-        <Combobox id="map-search" aria-label={`Find a place in ${st.sys}`} placeholder="Search places…" options={search} value={st.sel && ix.byId.get(st.sel)?.s === st.sys ? st.sel : ""} onValueChange={(id) => id && go(id)} />
+        <label htmlFor="map-search" className="sr-only">Find a place in {st.sys}</label>
+        <Combobox id="map-search" aria-label={`Find a place in ${st.sys}`} placeholder={`Search ${st.sys}: places, moons, stations…`} options={search} value={st.sel && ix.byId.get(st.sel)?.s === st.sys ? st.sel : ""} onValueChange={(id) => id && go(id)} />
       </div>
       <SegmentedControl<Tab> aria-label="Panel" fullWidth value={st.tab} onValueChange={(tab) => set({ tab })}
         options={[{ value: "places", label: "Places" }, { value: "mining", label: "Mining" }, { value: "trade", label: "Trade" }]} />
 
       {st.tab === "places" && (
         <>
-          <fieldset className="m-0 min-w-0 border-0 p-0">
-            <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Layers</SectionHeading></legend>
-            <div className="flex flex-col">
+          <AmenityFinder ix={ix} st={st} set={set} go={go} />
+          <Fold title="Layers" meta={`${LAYERS.filter((l) => layers.has(l.id)).length} of ${LAYERS.length} on${st.hid ? " · hidden shown" : ""}`}>
+            <div role="group" aria-label="Layers" className="flex flex-col">
               {LAYERS.map((l) => (
                 <Checkbox key={l.id} checked={layers.has(l.id)} onCheckedChange={(on) => set({ layers: toggle<LayerId>(st.layers, l.id, on) })} help={l.hint}
-                  label={<span className="inline-flex items-center gap-2"><Swatch v={l.color} />{l.label} <span className="font-mono text-xs text-muted tabular-nums">{counts[l.id]}</span></span>} />
+                  label={<span className={`inline-flex items-center gap-2 ${counts[l.id] ? "" : "opacity-55"}`} title={counts[l.id] ? undefined : `None in ${st.sys}`}><Swatch v={l.color} />{l.label} <span className="font-mono text-xs text-muted tabular-nums">{counts[l.id]}</span></span>} />
               ))}
             </div>
             <div className="mt-1 flex gap-1.5">
               <Button size="xs" variant="ghost" onClick={() => set({ layers: LAYERS.map((l) => l.id) })}>All</Button>
               <Button size="xs" variant="ghost" onClick={() => set({ layers: ["bodies"] })}>Bodies only</Button>
             </div>
-          </fieldset>
-          <Switch label="Show places hidden on the in-game map" checked={st.hid} onCheckedChange={(hid) => set({ hid })} />
-          <fieldset className="m-0 min-w-0 border-0 p-0">
-            <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Zones</SectionHeading></legend>
+            <div className="mt-2"><Switch label="Show places hidden on the in-game map" checked={st.hid} onCheckedChange={(hid) => set({ hid })} /></div>
+          </Fold>
+          <Fold title="Zones & view" meta={st.zones.length || st.tilt ? [st.zones.length ? `${st.zones.length} on` : "", st.tilt ? "tilted" : ""].filter(Boolean).join(" · ") : "off"}>
+            <div role="group" aria-label="Zones" className="flex flex-col">
             {ZONES.map((z) => (
               <Checkbox key={z.id} checked={zones.has(z.id)} onCheckedChange={(on) => set({ zones: toggle<ZoneId>(st.zones, z.id, on) })} help={z.hint}
                 label={<span className="inline-flex items-center gap-2"><Swatch v={z.color} />{z.label} <span className="font-mono text-xs text-muted tabular-nums">{zoneCounts[z.id]}</span></span>} />
             ))}
+            </div>
             <Note>Radii from the star map records. Armistice and jammer zones are kilometres wide: zoom in to a station to see them.</Note>
-          </fieldset>
-          <Switch label="Tilt the view" checked={st.tilt} onCheckedChange={(tilt) => set({ tilt })} />
-          <Note>Drag to pan, wheel or pinch to zoom, right-drag or shift-drag to turn. Double-click a planet or moon for its surface.</Note>
+            <div className="mt-2"><Switch label="Tilt the view" checked={st.tilt} onCheckedChange={(tilt) => set({ tilt })} /></div>
+          </Fold>
+          <Note>Hover a place for what it has. Drag to pan, wheel or pinch to zoom, right-drag or shift-drag to turn. Double-click a planet or moon for its surface.</Note>
         </>
       )}
 
       {st.tab === "mining" && <MiningPanel ix={ix} st={st} set={set} go={go} />}
       {st.tab === "trade" && <TradePanel ix={ix} st={st} set={set} go={go} items={items} itemsErr={itemsErr} />}
     </div>
+  );
+}
+
+/** a section of the rail that stays shut until asked for: its heading says what is on inside */
+function Fold({ title, meta, children }: { title: string; meta: string; children: ReactNode }) {
+  return (
+    <details className="group border-t border-line/60 pt-2">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded focus-visible:outline-2 focus-visible:outline-accent-400 pointer-coarse:py-1.5 [&::-webkit-details-marker]:hidden">
+        <SectionHeading as="h2" className="mb-0">{title}</SectionHeading>
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted">{meta}<ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-200 group-open:rotate-180" /></span>
+      </summary>
+      <div className="mt-2">{children}</div>
+    </details>
+  );
+}
+
+function AmenityFinder({ ix, st, set, go }: Pick<Props, "ix" | "st" | "set" | "go">) {
+  const groups = useMemo(() => amenityGroups(ix), [ix]);
+  const hits = useMemo(() => placesWithAmenities(ix, st.am)
+    .sort((a, b) => Number(a.s !== st.sys) - Number(b.s !== st.sys) || a.s.localeCompare(b.s) || a.n.localeCompare(b.n, "en", { numeric: true })), [ix, st.am, st.sys]);
+  const quick = useMemo(() => quickAmenities(ix), [ix]);
+  const picked = new Set(st.am);
+  const flip = (id: string, on: boolean) => set({ am: on ? [...st.am.filter((x) => x !== id), id] : st.am.filter((x) => x !== id) });
+  if (!groups.length) return null;
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1 p-0"><SectionHeading as="h2" className="mb-0">Find by amenity</SectionHeading></legend>
+      <div role="group" aria-label="Common amenities" className="flex flex-wrap gap-1">
+        {quick.map((o) => (
+          <Button key={o.id} size="xs" active={picked.has(o.id)} onClick={() => flip(o.id, !picked.has(o.id))} title={`Ring the ${o.n} places with: ${o.label}`}>
+            {o.label} <span className="font-mono font-normal text-muted tabular-nums">{o.n}</span>
+          </Button>
+        ))}
+      </div>
+      <details className="group mt-1">
+        <summary className="cursor-pointer select-none rounded px-1 py-1 text-xs text-muted hover:text-fg pointer-coarse:py-2.5">
+          All {groups.reduce((n, g) => n + g.opts.length, 0)} amenities (hangars, pads, shops…)
+        </summary>
+        <div className="mt-1 flex flex-col gap-1.5">
+          {groups.map((g) => (
+            <div key={g.label} role="group" aria-label={g.label} className="flex flex-col">
+              <span className="text-xs text-muted">{g.label}</span>
+              {g.opts.map((o) => (
+                <Checkbox key={o.id} checked={picked.has(o.id)} onCheckedChange={(on) => flip(o.id, on)}
+                  label={<span className="inline-flex items-baseline gap-2">{o.label} <span className="font-mono text-xs text-muted tabular-nums">{o.n}</span></span>} />
+              ))}
+            </div>
+          ))}
+          <Note>From the game's star map records, all systems. It flags freight elevators, loading docks and refineries; it has no flag for auto-loading.</Note>
+        </div>
+      </details>
+      {st.am.length > 0 && (
+        <>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <span className="text-xs text-muted">{st.am.length > 1 ? "Places with all of them" : "Places with it"} · {hits.length}</span>
+            <Button size="xs" variant="ghost" onClick={() => set({ am: [] })}>Clear</Button>
+          </div>
+          {hits.length === 0 && <Note>No place has all of these.</Note>}
+          <ol className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0 text-xs">
+            {hits.map((l) => (
+              <li key={l.id}>
+                <button type="button" onClick={() => go(l.id)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left hover:bg-elevated/60 pointer-coarse:py-2.5">
+                  <span className="min-w-0 truncate text-fg/90">{l.n}</span>
+                  <span className="shrink-0 text-muted">{l.s}{!ix.world.has(l.id) && " · not on map"}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <Switch label="Only show these on the map" checked={st.only} onCheckedChange={(only) => set({ only })} />
+        </>
+      )}
+    </fieldset>
   );
 }
 

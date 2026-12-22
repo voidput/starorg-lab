@@ -41,20 +41,32 @@ export interface MapState {
   /** show places the in-game star map hides */
   hid: boolean;
   tilt: boolean;
+  /** while a finder rings places: draw only those (and the bodies), not the rest dimmed */
+  only: boolean;
   tab: Tab;
   ore: string;
+  /** amenity finder: ids (amenities.ts amenityId) a place must all have */
+  am: string[];
   /** UEX terminal type filter ("" none) */
   tt: string;
   /** UEX item name ("" none) */
   item: string;
+  /** surface view: draw the relief (the game's global elevation map) */
+  relief: boolean;
+  /** surface view: mark the high points of the relief */
+  peaks: boolean;
+  /** surface view: only the places built with a landing pad */
+  pads: boolean;
 }
 
 export const DEFAULT_STATE: MapState = {
-  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, tab: "places", ore: "", tt: "", item: "",
+  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", item: "", relief: true, peaks: false, pads: false,
 };
 
 const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
 const ZONE_IDS = new Set<string>(ZONES.map((z) => z.id));
+const AM_ID = /^[a-z0-9-]{1,60}$/;
+const amList = (v: unknown[]) => [...new Set(v.filter((x): x is string => typeof x === "string" && AM_ID.test(x)))].slice(0, 12);
 const csv = (v: string | null | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -73,8 +85,13 @@ export function parseState(search: string): Partial<MapState> {
   }
   if (q.has("layers")) out.layers = csv(q.get("layers")).filter((x): x is LayerId => LAYER_IDS.has(x));
   if (q.has("zones")) out.zones = csv(q.get("zones")).filter((x): x is ZoneId => ZONE_IDS.has(x));
+  if (q.has("am")) out.am = amList(csv(q.get("am")));
   if (q.has("hid")) out.hid = q.get("hid") === "1";
   if (q.has("tilt")) out.tilt = q.get("tilt") === "1";
+  if (q.has("only")) out.only = q.get("only") === "1";
+  if (q.has("relief")) out.relief = q.get("relief") !== "0";
+  if (q.has("peaks")) out.peaks = q.get("peaks") === "1";
+  if (q.has("pads")) out.pads = q.get("pads") === "1";
   const tab = q.get("tab");
   if (tab === "places" || tab === "mining" || tab === "trade") out.tab = tab;
   return out;
@@ -91,7 +108,12 @@ export function toSearch(st: MapState): string {
   if (st.zones.length) q.set("zones", ZONES.map((z) => z.id).filter((id) => st.zones.includes(id)).join(","));
   if (st.hid) q.set("hid", "1");
   if (st.tilt) q.set("tilt", "1");
+  if (st.only) q.set("only", "1");
+  if (!st.relief) q.set("relief", "0");
+  if (st.peaks) q.set("peaks", "1");
+  if (st.pads) q.set("pads", "1");
   if (st.tab !== "places") q.set("tab", st.tab);
+  if (st.am.length) q.set("am", st.am.join(","));
   if (st.ore) q.set("ore", st.ore);
   if (st.tt) q.set("tt", st.tt);
   if (st.item) q.set("item", st.item);
@@ -107,13 +129,18 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
     for (const key of ["sel", "surf", "ore", "tt", "item"] as const) if (typeof p[key] === "string") o[key] = p[key];
     if (Array.isArray(p.layers)) o.layers = p.layers.filter((x) => LAYER_IDS.has(x));
     if (Array.isArray(p.zones)) o.zones = p.zones.filter((x) => ZONE_IDS.has(x));
+    if (Array.isArray(p.am)) o.am = amList(p.am);
     if (typeof p.hid === "boolean") o.hid = p.hid;
     if (typeof p.tilt === "boolean") o.tilt = p.tilt;
+    if (typeof p.only === "boolean") o.only = p.only;
+    if (typeof p.relief === "boolean") o.relief = p.relief;
+    if (typeof p.peaks === "boolean") o.peaks = p.peaks;
+    if (typeof p.pads === "boolean") o.pads = p.pads;
     if (p.tab === "places" || p.tab === "mining" || p.tab === "trade") o.tab = p.tab;
     return o;
   };
   // a shared link is a whole view: selection / finders from a saved session don't leak into it
   const fromUrl = Object.keys(url).some((k) => k !== "channel");
-  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", ore: "", tt: "", item: "" } : clean(saved);
+  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "", only: false } : clean(saved);
   return { ...DEFAULT_STATE, ...base, ...clean(url) };
 }
