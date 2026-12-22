@@ -31,6 +31,9 @@ const LINKS: [string, string][] = [
 // fallback so the bar looks right on a page without the theme. The mark and notice rules use literal sizes on
 // purpose: no token change may push them under the Fankit floor.
 const CSS = `
+/* a short page: the content takes the spare height so the footer sits at the bottom of the window, not mid-page */
+body:has(> footer.sof) { min-height:100dvh; display:flex; flex-direction:column; }
+body:has(> footer.sof) > #root { flex:1 0 auto; min-width:0; }
 .sof { margin-top:24px; border-top:1px solid var(--color-line, #243045); background:color-mix(in srgb, var(--color-void, #05070b) 94%, transparent); color:var(--color-muted, #94a3b8);
   font:14px/1.45 var(--font-sans, ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif); }
 .sof *, .sof *::before, .sof *::after { box-sizing:border-box; }
