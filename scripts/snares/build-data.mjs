@@ -44,9 +44,12 @@ function kindOf(location) {
   if (type === "Planet") return "planet";
   if (type === "Moon") return "moon";
   if (type === "JumpPoint" || /jump point|gateway/i.test(name)) return "jump";
-  if (/\bL[1-5]\b/.test(name) && type?.startsWith("Asteroid") && !/L[1-5]-/.test(name)) return "lagrange";
+  // Lagrange points were Asteroid until 5.0, LagrangePoint since. "CRU L1" is the point; "CRU L1-A" is a field
+  // beside it, kept with the asteroids as before.
+  const field = type?.startsWith("Asteroid") || type === "LagrangePoint";
+  if (/\bL[1-5]\b/.test(name) && field && !/L[1-5]-/.test(name)) return "lagrange";
   if (type?.startsWith("Manmade")) return "station";
-  if (type?.startsWith("Asteroid")) return "asteroid";
+  if (field) return "asteroid";
   return "other";
 }
 

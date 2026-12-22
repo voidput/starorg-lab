@@ -3,12 +3,12 @@
   "id": "live",
   "label": "LIVE",
   "file": "ttk.json",
-  "build": "4.10.201.48085"
+  "build": "5.0.205.33738"
  },
  {
   "id": "ptu",
   "label": "PTU",
   "file": "ttk-ptu.json",
-  "build": "5.0.204.35660"
+  "build": "5.0.205.26720"
  }
 ]
