@@ -6,7 +6,8 @@ Sources, all sc-gamedata datasets of one build (no raw records):
 - data/game-ships.json: services (ShipServicesProviderParams, the carriers), totals.cargoScu / fuel / quantumFuel,
   repair.hullHealth, loadout.missiles / countermeasures / weapons.
 - data/game-salvage.json repairServices: commodityToHitPoints of the carriers' repair service (RMC).
-- data/game-ammo.json: resource + conversionMicroScu of every round (decoys, noise, ballistic ammo).
+- data/game-ammo.json: resource + conversionMicroScu of every round (decoys, noise, ballistic ammo). Ballistic
+  rounds are kept per resource (ShipAmmoSize1..N, the "Ship Ammunition - Size N" commodities).
 - data/game-ordnance.json missiles / bombs: volumeMicroScu, the item's storage volume (missiles have no
   conversion rate).
 - data/game-weapons.json shipWeapons: ammoCapacity and the round each gun fires.
@@ -71,9 +72,14 @@ def supplies(v: dict, ammo: dict, ordnance: dict, guns: dict) -> dict:
         row[1] += n * ((o or {}).get("volumeMicroScu") or 0)
     rounds = 0
     gun_micro = 0.0
+    # ballistic rounds by the commodity that restocks them ("Ship Ammunition - Size N", the round's resource;
+    # not always the gun's size): size -> [rounds, micro-SCU]
+    by_ammo: dict[int, list[float]] = {}
     for w in lo.get("weapons") or []:
         g = guns.get((w.get("item") or "").lower())
-        if not g or not g.get("ammoCapacity"):
+        # ballistic only: energy and distortion guns carry the same resource in the files, but fire from a
+        # capacitor that recharges, so a rearm has nothing to restock
+        if not g or not g.get("ammoCapacity") or g.get("capacitor") or g.get("damageType") != "physical":
             continue
         a = ammo.get(short((g.get("ammo") or {}).get("recordName") or "").lower())
         if not a or not (a.get("resource") or "").startswith("ShipAmmoSize"):
@@ -81,11 +87,15 @@ def supplies(v: dict, ammo: dict, ordnance: dict, guns: dict) -> dict:
         n = g["ammoCapacity"] * (w.get("count") or 1)
         rounds += n
         gun_micro += n * (a.get("conversionMicroScu") or 0)
+        row = by_ammo.setdefault(int(a["resource"][len("ShipAmmoSize"):] or 0), [0, 0.0])
+        row[0] += n
+        row[1] += n * (a.get("conversionMicroScu") or 0)
     return {
         "decoys": decoys, "noise": noise,
         "decoyScu": round(cm_micro["decoy"] / MICRO, 4), "noiseScu": round(cm_micro["noise"] / MICRO, 4),
         "missiles": [[z, int(c), round(mic / MICRO, 4)] for z, (c, mic) in sorted(by_size.items())],
         "rounds": int(rounds), "roundsScu": round(gun_micro / MICRO, 4),
+        "ammo": [[z, int(c), round(mic / MICRO, 4)] for z, (c, mic) in sorted(by_ammo.items())],
     }
 
 

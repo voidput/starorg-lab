@@ -12,7 +12,7 @@ const d: RrrData = {
   rules: { service: "S", commodity: "RMC", hpPerUnit: 2000, decoysPerScu: 2000, noisePerScu: 2000, missileScu: { "2": 0.25, "3": 1 } },
   carriers: [{ id: "C", name: "Carrier", cargo: 100 }],
   ships: [
-    { id: "A", name: "A", hp: 4000, fuel: 2, qt: 1, decoys: 40, noise: 10, decoyScu: 0.02, noiseScu: 0.005, missiles: [[2, 4, 1], [3, 2, 2]], rounds: 1000, roundsScu: 0.5 },
+    { id: "A", name: "A", hp: 4000, fuel: 2, qt: 1, decoys: 40, noise: 10, decoyScu: 0.02, noiseScu: 0.005, missiles: [[2, 4, 1], [3, 2, 2]], rounds: 1000, roundsScu: 0.5, ammo: [[1, 600, 0.1], [3, 400, 0.4]] },
     { id: "B", name: "B", hp: 10000, fuel: 5, qt: 2, decoys: 0, noise: 0, decoyScu: 0, noiseScu: 0, missiles: [], rounds: 0, roundsScu: 0 },
   ],
 };
@@ -25,10 +25,14 @@ ok(near(linesFor(d, [["A", 1]], { ...full, unit: "cscu" }).find((l) => l.key ===
 ok(near(by("fuel").scu, 2) && near(by("qt").scu, 1), "fuel: tank SCU");
 ok(near(by("decoys").qty, 40) && near(by("decoys").scu, 0.02) && near(by("noise").scu, 0.005), "countermeasures: rounds and their SCU");
 ok(near(by("m2").qty, 4) && near(by("m2").scu, 1) && near(by("m3").qty, 2) && near(by("m3").scu, 2), "missiles: one line per size");
-ok(near(by("rounds").qty, 1000) && near(by("rounds").scu, 0.5), "ballistic rounds");
+ok(near(by("a1").qty, 600) && near(by("a1").scu, 0.1) && near(by("a3").qty, 400) && near(by("a3").scu, 0.4) && !one.some((l) => l.key === "rounds"), "ship ammunition: one line per size, no lump line");
+const two = linesFor({ ...d, ships: [d.ships[0], { ...d.ships[0], id: "A2", ammo: [[3, 100, 0.1], [5, 10, 1]] }] }, [["A", 1], ["A2", 2]], full);
+ok(near(two.find((l) => l.key === "a3")!.qty, 600) && near(two.find((l) => l.key === "a3")!.scu, 0.6) && near(two.find((l) => l.key === "a5")!.scu, 2) && two.map((l) => l.key).filter((x) => /^a\d/.test(x)).join() === "a1,a3,a5", "ship ammunition: sizes add up across ships, in size order");
+const old = linesFor({ ...d, ships: [{ ...d.ships[0], ammo: undefined }] }, [["A", 1]], full);
+ok(near(old.find((l) => l.key === "rounds")!.qty, 1000) && near(old.find((l) => l.key === "rounds")!.scu, 0.5) && !old.some((l) => /^a\d/.test(l.key)), "a bake without the split keeps one ballistic line");
 const half = linesFor(d, [["A", 2]], { ...full, dmg: 0.5, fuel: 0.25, ord: 0.5 }), h = (k: string) => half.find((l) => l.key === k)!;
-ok(near(h("rmc").scu, 2) && near(h("fuel").scu, 1) && near(h("m2").qty, 4) && near(h("rounds").scu, 0.5), "count and the three shares scale their own lines");
-ok(!linesFor(d, [["B", 1]], full).some((l) => l.key.startsWith("m") || l.key === "decoys" || l.key === "rounds"), "a ship with no ordnance gets no ordnance lines");
+ok(near(h("rmc").scu, 2) && near(h("fuel").scu, 1) && near(h("m2").qty, 4) && near(h("a1").scu, 0.1) && near(h("a3").qty, 400), "count and the three shares scale their own lines");
+ok(!linesFor(d, [["B", 1]], full).some((l) => /^[am]\d/.test(l.key) || l.key === "decoys" || l.key === "rounds"), "a ship with no ordnance gets no ordnance lines");
 ok(linesFor(d, [["nope", 3]], full).every((l) => l.scu === 0), "unknown ship ids add nothing");
 const noVol = linesFor({ ...d, ships: [{ ...d.ships[0], missiles: [[2, 4, 0]] }] }, [["A", 1]], full).find((l) => l.key === "m2")!;
 ok(near(noVol.scu, 1), "missiles without a baked volume fall back to the per-size rule");
@@ -72,6 +76,8 @@ for (const ch of idx) {
   ok(b.ships.length > 100 && new Set(b.ships.map((s) => s.id)).size === b.ships.length, `${ch.file}: ship ids unique`);
   ok(b.rules.hpPerUnit > 0 && b.rules.decoysPerScu > 0 && Object.keys(b.rules.missileScu).length > 3, `${ch.file}: rules present`);
   ok(b.ships.every((s) => Array.isArray(s.missiles) && s.missiles.every((m) => m.length === 3 && m[1] > 0)), `${ch.file}: missile rows are [size, count, SCU]`);
+  ok(b.ships.every((s) => Array.isArray(s.ammo) && s.ammo.every((a) => a.length === 3 && a[0] > 0 && a[1] > 0) && s.ammo.reduce((n, a) => n + a[1], 0) === s.rounds
+    && Math.abs(s.ammo.reduce((n, a) => n + a[2], 0) - s.roundsScu) < 1e-3), `${ch.file}: ammunition rows are [size, rounds, SCU] and add up to the ship's rounds`);
   const gl = b.ships.find((s) => s.id === "AEGS_Gladius");
   if (gl) {
     const pl = plan(b, [["AEGS_Gladius", 4]], { dmg: 1, fuel: 1, ord: 1, services: 1, unit: "scu" }, 96);

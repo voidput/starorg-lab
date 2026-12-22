@@ -21,8 +21,10 @@ export interface RrrShip {
   decoys: number; noise: number; decoyScu: number; noiseScu: number;
   /** [size, count, SCU of all of them] */
   missiles: [number, number, number][];
-  /** ballistic gun rounds and the SCU they convert to */
+  /** ballistic gun rounds and the SCU they convert to, all ammunition sizes together */
   rounds: number; roundsScu: number;
+  /** the same per "Ship Ammunition - Size N" commodity: [size, rounds, SCU of all of them]. Absent in old bakes. */
+  ammo?: [number, number, number][];
 }
 export interface RrrData { channel: string; build: string; rules: RrrRules; carriers: Carrier[]; ships: RrrShip[] }
 
@@ -36,7 +38,7 @@ export interface Knobs {
   unit: RmcUnit;
 }
 
-export type LineKey = "rmc" | "fuel" | "qt" | "decoys" | "noise" | "rounds" | `m${number}`;
+export type LineKey = "rmc" | "fuel" | "qt" | "decoys" | "noise" | "rounds" | `m${number}` | `a${number}`;
 export interface Line {
   key: LineKey;
   label: string;
@@ -75,7 +77,20 @@ export function linesFor(d: RrrData, fleet: [string, number][], k: Pick<Knobs, "
     sizes.set(size, cur);
   }
   for (const [size, v] of [...sizes].sort((a, b) => a[0] - b[0])) out.push({ key: `m${size}`, label: `Missiles S${size}`, qty: v.n, unit: "missiles", scu: v.scu, kind: "model" });
-  out.push({ key: "rounds", label: "Ballistic rounds", qty: sum((s) => num(s.rounds)) * k.ord, unit: "rounds", scu: sum((s) => num(s.roundsScu)) * k.ord, kind: "data" });
+  // ballistic rounds: one line per ammunition commodity; ships of a bake without the split go on one "rounds" line
+  const ammo = new Map<number, { n: number; scu: number }>();
+  let restN = 0, restScu = 0;
+  for (const { s, n } of ships) {
+    if (!Array.isArray(s.ammo)) { restN += n * num(s.rounds) * k.ord; restScu += n * num(s.roundsScu) * k.ord; continue; }
+    for (const [size, count, scu] of s.ammo) {
+      const cur = ammo.get(size) ?? { n: 0, scu: 0 };
+      cur.n += n * num(count) * k.ord;
+      cur.scu += n * num(scu) * k.ord;
+      ammo.set(size, cur);
+    }
+  }
+  for (const [size, v] of [...ammo].sort((a, b) => a[0] - b[0])) out.push({ key: `a${size}`, label: `Ballistic ammo S${size}`, qty: v.n, unit: "rounds", scu: v.scu, kind: "data" });
+  out.push({ key: "rounds", label: "Ballistic rounds", qty: restN, unit: "rounds", scu: restScu, kind: "data" });
   return out.filter((l) => l.qty > 0 || l.key === "rmc" || l.key === "fuel" || l.key === "qt");
 }
 
