@@ -1,7 +1,7 @@
 // RRR calculator (src/rrr/model.ts): supply lines, the plan against a hold, the URL, and the baked files.
 // Run: node --no-warnings tests/rrr.test.ts
 import { readFileSync } from "node:fs";
-import { cleanFleet, DEFAULT, linesFor, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
+import { cleanFleet, DEFAULT, fitsIn, isFighter, linesFor, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
@@ -61,6 +61,18 @@ ok(junk.dmg === 1 && junk.fuel === DEFAULT.fuel && junk.services === 1 && junk.c
 ok(JSON.stringify(parseState("", { carrier: "X", fleet: [["A", 2]] }).fleet) === '[["A",2]]' && parseState("", { carrier: "X" }).carrier === "X", "saved carrier and fleet are used when the URL has none");
 ok(scu(0.248) === "0.25" && scu(12.44) === "12.4" && scu(1374) === "1,374", "scu(): precision by size");
 
+// ---- which ships a carrier is offered ----
+{
+  const big = { ...d.ships[0], id: "BIG", role: "Carrier", dim: [80, 200, 40] as [number, number, number] };
+  const snub = { ...d.ships[0], id: "SNUB", role: "Snub", dim: [10, 15, 4] as [number, number, number] };
+  const hauler = { ...d.ships[0], id: "HAUL", role: "Freight", dim: [30, 60, 12] as [number, number, number] };
+  const heavy = { ...d.ships[0], id: "HVY", role: "Heavy Fighter", dim: [40, 40, 12] as [number, number, number] };
+  ok(isFighter("Light Fighter") && isFighter("Interceptor") && !isFighter("Freight") && !isFighter(undefined), "isFighter: by role");
+  ok(fitsIn(snub, big) && !fitsIn(hauler, big) && !fitsIn(snub, undefined) && !fitsIn({ ...snub, dim: [0, 0, 0] }, big) && !fitsIn({ ...snub, dim: undefined }, big), "fitsIn: a quarter of the carrier per axis, false without a box");
+  ok(serviceable(snub, big) && serviceable(heavy, big) && !serviceable(hauler, big) && !serviceable(big, big), "serviceable: fits or is a fighter, never the carrier itself");
+  ok(parseState("?all=1").all && !parseState("").all && toQuery({ ...DEFAULT, all: true }) === "all=1", "all ships: in the URL");
+}
+
 // ---- baked files ----
 const read = (f: string) => JSON.parse(readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"));
 const idx = read("rrr-channels.json") as { id: string; file: string; build: string }[];
@@ -72,6 +84,9 @@ for (const ch of idx) {
   ok(b.ships.length > 100 && new Set(b.ships.map((s) => s.id)).size === b.ships.length, `${ch.file}: ship ids unique`);
   ok(b.rules.hpPerUnit > 0 && b.rules.decoysPerScu > 0 && Object.keys(b.rules.missileScu).length > 3, `${ch.file}: rules present`);
   ok(b.ships.every((s) => Array.isArray(s.missiles) && s.missiles.every((m) => m.length === 3 && m[1] > 0)), `${ch.file}: missile rows are [size, count, SCU]`);
+  ok(b.ships.filter((s) => Array.isArray(s.dim) && s.dim.every((x) => x > 0)).length >= b.ships.length - 3, `${ch.file}: ships carry a bounding box`);
+  const pol = b.ships.find((s) => s.id === "RSI_Polaris"), offered = b.ships.filter((s) => serviceable(s, pol));
+  if (pol) ok(offered.length > 60 && offered.length < b.ships.length - 60 && offered.some((s) => s.id === "AEGS_Gladius") && !offered.some((s) => s.id === "AEGS_Idris_M" || s.id === "RSI_Polaris"), `${ch.file}: a Polaris is offered fighters and small craft, not capital ships (${offered.length} of ${b.ships.length})`);
   const gl = b.ships.find((s) => s.id === "AEGS_Gladius");
   if (gl) {
     const pl = plan(b, [["AEGS_Gladius", 4]], { dmg: 1, fuel: 1, ord: 1, services: 1, unit: "scu" }, 96);

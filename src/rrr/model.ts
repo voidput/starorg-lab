@@ -16,6 +16,8 @@ export interface RrrShip {
   id: string; name: string; size?: number | null; role?: string;
   /** health of all hull parts */
   hp: number;
+  /** bounding box in metres: width, length, height (0 = the files give none) */
+  dim?: [number, number, number];
   /** hydrogen and quantum fuel tanks, SCU */
   fuel: number; qt: number;
   decoys: number; noise: number; decoyScu: number; noiseScu: number;
@@ -47,6 +49,19 @@ export interface Line {
   /** how the SCU figure is reached: game data, or a model choice */
   kind: "data" | "model";
 }
+
+export const isFighter = (role: string | undefined) => /fighter|interceptor/i.test(role ?? "");
+/** share of the carrier's own bounding box, per axis, a ship may take up and still count as fitting inside.
+ * A model: the game files give no hangar size. A quarter keeps snubs and light craft in and other big ships out. */
+export const FIT_SHARE = 0.25;
+/** the ship's box fits in FIT_SHARE of the carrier's on every axis (false when either box is missing) */
+export function fitsIn(s: RrrShip, carrier: RrrShip | undefined): boolean {
+  const a = s.dim, b = carrier?.dim;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.some((x) => !(x > 0)) || b.some((x) => !(x > 0))) return false;
+  return a.every((x, i) => x <= b[i] * FIT_SHARE);
+}
+/** ships offered for a carrier's fleet: fighters, and whatever fits inside it; never the carrier itself */
+export const serviceable = (s: RrrShip, carrier: RrrShip | undefined) => s.id !== carrier?.id && (isFighter(s.role) || fitsIn(s, carrier));
 
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) && v > 0 ? v : 0);
 export const fleetOf = (d: RrrData, fleet: [string, number][]) => {
@@ -112,8 +127,8 @@ export function yields(r: RrrRules, unit: RmcUnit): { label: string; per: number
 
 // ---- view state (URL) ----
 export const LS_KEY = "lab:rrr:v1";
-export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][] }
-export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu" };
+export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][]; /** offer every ship for the fleet, not only fighters and ships that fit in the carrier */ all: boolean }
+export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", all: false };
 export const MAX_FLEET = 24, MAX_COUNT = 99, MAX_SERVICES = 50;
 export interface Saved { carrier?: string; fleet?: [string, number][] }
 
@@ -140,6 +155,7 @@ export function parseState(search: string, saved: Saved = {}): RrrState {
     dmg: pct(q, "dmg", DEFAULT.dmg), fuel: pct(q, "fuel", DEFAULT.fuel), ord: pct(q, "ord", DEFAULT.ord),
     services: q.has("n") && Number.isFinite(n) ? Math.min(MAX_SERVICES, Math.max(1, Math.round(n))) : DEFAULT.services,
     unit: q.get("unit") === "cscu" ? "cscu" : DEFAULT.unit,
+    all: q.get("all") === "1",
   };
 }
 export function toQuery(st: RrrState): string {
@@ -153,6 +169,7 @@ export function toQuery(st: RrrState): string {
   if (p(st.ord) !== p(DEFAULT.ord)) q.set("ord", p(st.ord));
   if (st.services !== DEFAULT.services) q.set("n", String(st.services));
   if (st.unit !== DEFAULT.unit) q.set("unit", st.unit);
+  if (st.all) q.set("all", "1");
   return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
 }
 

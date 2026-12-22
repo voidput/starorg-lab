@@ -10,6 +10,7 @@ import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, Note } from "../ui/Card.tsx";
+import { Checkbox } from "../ui/Checkbox.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
@@ -21,7 +22,7 @@ import { StatKPITile } from "../ui/StatKPITile.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  DEFAULT, fleetOf, linesFor, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_SERVICES, parseState, plan, scu, toQuery, yields,
+  DEFAULT, FIT_SHARE, fitsIn, fleetOf, isFighter, linesFor, serviceable, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_SERVICES, parseState, plan, scu, toQuery, yields,
   type RmcUnit, type RrrData, type RrrState, type Saved,
 } from "./model.ts";
 
@@ -71,8 +72,10 @@ export function App() {
   const ships = data ? fleetOf(data, st.fleet) : [];
   const p = useMemo(() => (data ? plan(data, st.fleet, st, capacity) : null), [data, fleetKey, st.dmg, st.fuel, st.ord, st.services, st.unit, capacity]);
   const perShip = useMemo(() => new Map(data ? ships.map(({ s }) => [s.id, linesFor(data, [[s.id, 1]], st).reduce((a, l) => a + l.scu, 0)]) : []), [data, fleetKey, st.dmg, st.fuel, st.ord, st.unit]);
-  const shipOpts = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).filter((s) => !st.fleet.some(([id]) => id === s.id))
-    .map((s) => ({ value: s.id, label: s.name, group: s.role || "Other" })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), [data, fleetKey]);
+  const carrierShip = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).find((s) => s.id === carrier?.id), [data, carrier?.id]);
+  const offered = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).filter((s) => st.all || serviceable(s, carrierShip)), [data, carrierShip, st.all]);
+  const shipOpts = useMemo(() => offered.filter((s) => !st.fleet.some(([id]) => id === s.id))
+    .map((s) => ({ value: s.id, label: s.name, group: s.role || "Other" })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), [offered, fleetKey]);
   const carrierOpts = useMemo(() => [...carriers].sort((a, b) => b.cargo - a.cargo).map((c) => ({ value: c.id, label: `${c.name} · ${scu(c.cargo)} SCU` })), [data]);
 
   const setCount = (id: string, n: number | null) => set({ fleet: st.fleet.map(([x, c]) => [x, x === id ? Math.min(MAX_COUNT, Math.max(1, Math.round(n ?? 1))) : c] as [string, number]) });
@@ -196,6 +199,8 @@ export function App() {
             <Combobox aria-label="Add a ship to the fleet" placeholder={st.fleet.length >= MAX_FLEET ? `Fleet is full (${MAX_FLEET} ship types)` : "Add a ship…"} options={st.fleet.length >= MAX_FLEET ? [] : shipOpts} value="" className="w-72 max-w-full"
               onValueChange={(id) => id && set({ fleet: [...st.fleet, [id, 1]] })} />
             {st.fleet.length > 0 && <Button size="xs" variant="ghost" icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ fleet: [] })}>Clear fleet</Button>}
+            <Checkbox label="every ship" help={`Off: only fighters and interceptors, plus ships whose bounding box is within ${Math.round(FIT_SHARE * 100)} % of the ${carrier.name}'s on every axis. That share is a model choice: the game files give no hangar size.`} checked={st.all} onCheckedChange={(all) => set({ all })} />
+            <span className="text-xs text-muted">{offered.length} of {data.ships.length} ships offered{st.all ? "" : `: fighters and what fits in the ${carrier.name}`}{!st.all && <Model />}</span>
           </div>
           {ships.length > 0 && (
             <div className="relative max-w-full overflow-x-auto">
@@ -208,7 +213,7 @@ export function App() {
                 <tbody>
                   {ships.map(({ s, n }) => (
                     <tr key={s.id} className="border-b border-line-soft">
-                      <th scope="row" className="px-2 py-1.5 text-left font-normal">{s.name}<span className="ml-2 text-xs text-muted">{s.role}</span></th>
+                      <th scope="row" className="px-2 py-1.5 text-left font-normal">{s.name}<span className="ml-2 text-xs text-muted">{s.role}</span>{!fitsIn(s, carrierShip) && <Tag tone={isFighter(s.role) ? "neutral" : "warning"} className="ml-2 px-1" title={isFighter(s.role) ? `Larger than ${Math.round(FIT_SHARE * 100)} % of the carrier on some axis: it would have to land on the deck or be serviced alongside` : "Neither a fighter nor small enough for this carrier by the page's rule"}>{isFighter(s.role) ? "may not fit inside" : "does not fit"}</Tag>}</th>
                       <td className="px-2 py-1"><NumberField size="sm" steppers min={1} max={MAX_COUNT} aria-label={`How many ${s.name}`} value={n} onValueChange={(v) => setCount(s.id, v)} className="w-24" /></td>
                       <td className={`${td} text-right`}>{k(s.hp)}</td>
                       <td className={`${td} text-right`}>{scu(s.fuel)} / {scu(s.qt)}</td>
@@ -239,6 +244,7 @@ export function App() {
             <b>Game data:</b> which ships offer the service ({data.rules.service}) and their cargo grids, every ship's hull health, tanks, countermeasure and missile counts, {k(data.rules.hpPerUnit)} hull health per unit of {data.rules.commodity},
             and how many decoy, noise and ballistic rounds convert to one SCU.{" "}
             <b>Marked <Tag tone="warning" dashed className="px-1">model</Tag>:</b> that supplies come out of the carrier's cargo grid; whether a unit of {data.rules.commodity} is an SCU or a cSCU (switch on the left);
+            which ships are offered for the fleet (fighters, and ships within {Math.round(FIT_SHARE * 100)} % of the carrier's bounding box on every axis: the files give no hangar size);
             missiles counted by their item storage volume (the files give missiles no conversion rate); a tank's SCU refilled by the same SCU of fuel. Nobody has measured these in game yet, so read the totals as estimates. No aUEC: the game files hold no price for the service.
           </Note>
         </Card>

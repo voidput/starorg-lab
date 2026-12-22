@@ -121,6 +121,8 @@ def bake(channel: str) -> dict:
         row = {
             "id": s["id"], "name": s["name"], "size": s.get("size"), "role": s.get("role") or "",
             "hp": (v.get("repair") or {}).get("hullHealth") or 0,
+            # bounding box in metres (width, length, height): what the page checks against the carrier's own box
+            "dim": [(v.get("boundingBox") or {}).get(k) or 0 for k in ("x", "y", "z")],
             "fuel": t.get("fuel") or 0, "qt": t.get("quantumFuel") or 0,
             **supplies(v, ammo, ordnance, guns),
         }
