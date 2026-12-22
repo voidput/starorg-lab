@@ -16,6 +16,7 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Blueprints (`blueprints.html`) | Every crafting blueprint: recipe (materials, amounts, minimum quality), craft time, the contracts that award it with their odds, other ways to get the item, and an owned list kept in this browser (export / import as JSON). Table, Collection and Plan views with one filter row (mode, search over blueprints and the contracts that award them, category, where from, sort, grouping with folds, more filters); the Plan lists contracts by what you still miss. `?m=<id>` lists what one contract awards. |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
 | Map (`map.html`) | Stanton, Pyro and Nyx: places by type on a full-window map with a surface view per planet / moon (relief from the game's own height maps: altitude tint, hill shading, contours, high points), an amenity finder (quick picks for refinery, freight elevator, loading dock, clinic; "only matches" hides the rest), a hover card per place (amenities, ores, terminals), mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
+| Hauling route (`hauling.html`) | Hauling contracts read off your screenshots in the browser (tesseract.js; the pictures are never uploaded) or typed in, checked and fixed before they are added, and the order to fly their pickups and drop-offs in for your ship's hold: stops, straight-line distance from the game map, peak load, reward per Gm, a tickable checklist kept in this browser, and the deliveries left out with the reason. Export / import as JSON (the StarOrg portal's cargo optimizer export imports). Details in [docs/hauling-route.md](docs/hauling-route.md). |
 | Quick wheel (`wheel.html`) | A prize wheel for org events: a list of names and a prize, spin to win, elimination or round robin, a winners log. The pick is made with the browser's secure random numbers before the wheel turns. Names stay in the browser: the address keeps them after a `#`, which is never sent to the web host; they leave only in a link you copy and share. Details in [docs/quick-wheel.md](docs/quick-wheel.md). |
 
 The multicrew turret sim lives on its own site: https://mcsim.starorg.tools/
@@ -66,6 +67,7 @@ npm run bake:map && npm run bake:map:ptu         # public/map*.json (+ map-uex.j
 npm run bake:kit && npm run bake:kit:ptu         # public/kit*.json (game-armor.json + game-weapons.json)
 npm run bake:contracts && npm run bake:contracts:ptu   # public/{missions,blueprints}*.json (contracts, broker entries, blueprints, reward pools)
 npm run bake:kit-rules && npm run bake:kit-rules:ptu   # public/kit-rules*.json (speed steps, crafting modifiers; raw records, local bake like ordnance)
+npm run bake:hauling                             # public/hauling.json (ships' cargo grids, commodity names; bake ttk first)
 npm run test:bake                                # baker checks: fixture always; determinism + committed files only with $SC_GAMEDATA
                                                  # (says "real datasets NOT checked" without it; KIT_TEST_REQUIRE_DATA=1 makes that fail)
 ```
@@ -90,6 +92,7 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, loadout, sna
 - `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker; `scripts/build_terrain.py` (`npm run bake:terrain`): the relief height maps in `public/terrain/`, read from the game install.
 - `src/kitmodel.ts`: FPS kit model (protection by zone, environment, mass); page in `src/kit/` (kit object and `?k=` codec in `schema.ts`); `scripts/build_kit.py`: its baker.
 - `src/contracts/data.ts`: missions and blueprints schema, filters, award odds and the cross-links; pages in `src/missions/` and `src/blueprints/`; `scripts/build_contracts.py`: their baker. Pipeline and files: [docs/missions-and-blueprints.md](docs/missions-and-blueprints.md).
+- `src/hauling/`: hauling route page; contract parser and saved state in `model.ts`, the route in `route.ts` ([docs/hauling-route.md](docs/hauling-route.md)); `scripts/build_hauling.py`: its baker.
 - `src/wheel/`: quick wheel page; pick, stop rotation, mode rules and link state in `wheel.ts` ([docs/quick-wheel.md](docs/quick-wheel.md)).
 - `src/shared/`: channels index, localStorage, number formats, share-link codec (`share.ts`).
 - `src/ui/`: shared React shell and primitives (React 19, Tailwind v4, Radix, cmdk); `src/footer.ts`: site footer.

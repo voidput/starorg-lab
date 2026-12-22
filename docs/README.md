@@ -1,5 +1,6 @@
 # StarOrg Lab docs
 
+- [Hauling route](hauling-route.md)
 - [Quick wheel](quick-wheel.md)
 - [Mining and resources](mining-and-resources.md)
 - [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)

@@ -35,6 +35,19 @@ const SHOTS = {
   blueprints: { url: "/blueprints.html?kind=ship-weapon", act: async (p) => { await tap(p, p.locator("table tbody tr").nth(1), 1200); } },
   resources: { url: "/resources.html?m=Raw_Quantainium" },
   snares: { url: "/snares.html#s=Stanton&o=Stanton1%2CRR_HUR_L1%2CRR_HUR_L2&d=RR_ARC_L1" },
+  hauling: { url: "/hauling.html", act: async (p) => {
+    // a few contracts in this browser's storage (the page keeps none in the URL), then the route card in view
+    const c = (id, reward, ds) => ({ id, reward, deliveries: ds.map(([pickup, dropoff, resource, scu], i) => ({ id: `${id}d${i}`, pickup, dropoff, resource, scu })) });
+    const st = { ship: "DRAK_Caterpillar", capacity: 576, start: "Everus Harbor", dock: false, done: ["c1/c1d0/pickup"], contracts: [
+      c("c1", 48500, [["Everus Harbor", "Seraphim Station", "Agricium", 24], ["Everus Harbor", "Port Tressler", "Agricium", 16]]),
+      c("c2", 52000, [["HDMS-Edmond", "Lorville", "Hephaestanite", 30], ["HDMS-Oparei", "Lorville", "Hephaestanite", 12]]),
+      c("c3", 64250, [["Baijini Point", "Everus Harbor", "Scrap", 32], ["Baijini Point", "Port Tressler", "Scrap", 18]])] };
+    await p.evaluate((v) => localStorage.setItem("lab:hauling:v1", v), JSON.stringify(st));
+    await p.reload({ waitUntil: "networkidle" });
+    await p.waitForTimeout(1000);
+    await p.evaluate(() => { const h = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0; const r = document.getElementById("s-route"); if (r) window.scrollTo(0, r.getBoundingClientRect().top + scrollY - h - 12); });
+    await p.waitForTimeout(500);
+  } },
   map: { url: "/map.html?channel=live&sys=Stanton", act: async (p) => { await tap(p, p.getByRole("button", { name: /^refinery/i }), 1500); } },
   wheel: { url: "/wheel.html#p=Cutlass+Black&n=Aria&n=Bishop&n=Corsair&n=Dax&n=Ember&n=Flint&n=Gale&n=Halo&n=Ion&n=Juno",
     act: async (p) => { await p.emulateMedia({ reducedMotion: "reduce" }); await tap(p, p.getByRole("button", { name: /^spin$/i }), 800); } },

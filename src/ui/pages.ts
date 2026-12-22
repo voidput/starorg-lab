@@ -43,6 +43,8 @@ export const PAGES = [
     blurb: "Every mineral and resource: where it is mined, the quality it rolls there, how hard the rock is, what it refines into and which blueprints use it." },
   { id: "snares", label: "Snares", href: "./snares.html", group: "Navigation", icon: "Radar", tint: 5, preview: "./previews/snares.webp",
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
+  { id: "hauling", label: "Hauling", href: "./hauling.html", group: "Navigation", icon: "Map", tint: 7, preview: "./previews/hauling.webp", title: "Hauling route",
+    blurb: "Read hauling contracts off your screenshots in the browser and get the pickup and drop-off order that fits your hold." },
   { id: "map", label: "Map", href: "./map.html", group: "Navigation", icon: "Map", tint: 4, preview: "./previews/map.webp",
     blurb: "Interactive map of Stanton, Pyro and Nyx: locations by type, mining resources, armistice and monitored zones, trade terminals." },
   { id: "wheel", label: "Wheel", href: "./wheel.html", group: "Org events", icon: "LoaderPinwheel", tint: 2, preview: "./previews/wheel.webp", title: "Quick wheel",

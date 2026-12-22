@@ -1,11 +1,12 @@
 ---
 title: Home
 tags: [index]
-updated: 2026-12-20
+updated: 2026-12-22
 ---
 
 # StarOrg Lab docs
 
+- [[hauling-route]] — [Hauling route](hauling-route.md)
 - [[quick-wheel]] — [Quick wheel](quick-wheel.md)
 - [[mining-and-resources]] — [Mining and resources](mining-and-resources.md)
 - [[missions-and-blueprints]] — [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)
