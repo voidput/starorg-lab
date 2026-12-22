@@ -36,6 +36,8 @@ export interface Knobs {
   /** how many times each ship of the fleet is serviced */
   services: number;
   unit: RmcUnit;
+  /** missiles of each of MISSILE_SIZES in the hold: a flat stock, the same count of every size */
+  mis: number;
 }
 
 export type LineKey = "rmc" | "fuel" | "qt" | "decoys" | "noise" | "rounds" | `m${number}`;
@@ -49,6 +51,11 @@ export interface Line {
   /** how the SCU figure is reached: game data, or a model choice */
   kind: "data" | "model";
 }
+
+/** the missile sizes the hold stocks. A model: what a ship flies with is the pilot's choice, not its stock racks,
+ * so the page carries an even stock of the sizes fighters and small craft use instead of reading stock loadouts. */
+export const MISSILE_SIZES = [1, 2, 3, 4];
+export const DEFAULT_MIS = 8, MAX_MIS = 999;
 
 export const isFighter = (role: string | undefined) => /fighter|interceptor/i.test(role ?? "");
 /** share of the carrier's own bounding box, per axis, a ship may take up and still count as fitting inside.
@@ -81,37 +88,37 @@ export function linesFor(d: RrrData, fleet: [string, number][], k: Pick<Knobs, "
     { key: "decoys", label: "Decoys (flares)", qty: sum((s) => num(s.decoys)) * k.ord, unit: "rounds", scu: sum((s) => num(s.decoyScu)) * k.ord, kind: "data" },
     { key: "noise", label: "Noise", qty: sum((s) => num(s.noise)) * k.ord, unit: "rounds", scu: sum((s) => num(s.noiseScu)) * k.ord, kind: "data" },
   ];
-  const sizes = new Map<number, { n: number; scu: number }>();
-  for (const { s, n } of ships) for (const m of Array.isArray(s.missiles) ? s.missiles : []) {
-    const [size, count, scu] = m;
-    const cur = sizes.get(size) ?? { n: 0, scu: 0 };
-    cur.n += n * num(count) * k.ord;
-    cur.scu += n * (num(scu) || num(count) * num(r.missileScu?.[String(size)])) * k.ord;
-    sizes.set(size, cur);
-  }
-  for (const [size, v] of [...sizes].sort((a, b) => a[0] - b[0])) out.push({ key: `m${size}`, label: `Missiles S${size}`, qty: v.n, unit: "missiles", scu: v.scu, kind: "model" });
   out.push({ key: "rounds", label: "Ballistic rounds", qty: sum((s) => num(s.rounds)) * k.ord, unit: "rounds", scu: sum((s) => num(s.roundsScu)) * k.ord, kind: "data" });
   return out.filter((l) => l.qty > 0 || l.key === "rmc" || l.key === "fuel" || l.key === "qt");
+}
+
+/** the missile stock: `each` of every size in MISSILE_SIZES the files give a volume for. Not per service. */
+export function missileLines(r: RrrRules, each: number): Line[] {
+  const n = Math.min(MAX_MIS, Math.max(0, Math.round(num(each))));
+  if (!n) return [];
+  return MISSILE_SIZES.flatMap((z) => { const v = num(r.missileScu?.[String(z)]); return v ? [{ key: `m${z}` as LineKey, label: `Missiles S${z}`, qty: n, unit: "missiles", scu: n * v, kind: "model" as const }] : []; });
 }
 
 export interface Plan {
   /** lines for all the services asked for */
   lines: (Line & { share: number })[];
-  /** SCU of one service of the fleet, and of all of them */
-  once: number; total: number;
+  /** SCU of one service of the fleet, of the missile stock, and of everything */
+  once: number; stock: number; total: number;
   capacity: number;
   /** capacity - total: negative = does not fit */
   free: number;
-  /** whole services of the fleet the hold covers (Infinity for an empty fleet) */
+  /** whole services of the fleet the hold covers beside the missile stock (Infinity for an empty fleet) */
   covers: number;
 }
 export function plan(d: RrrData, fleet: [string, number][], k: Knobs, capacity: number): Plan {
   const n = Math.max(1, Math.round(k.services));
-  const one = linesFor(d, fleet, k), once = one.reduce((a, l) => a + l.scu, 0), total = once * n;
-  return {
-    lines: one.map((l) => ({ ...l, qty: l.qty * n, scu: l.scu * n, share: capacity > 0 ? (l.scu * n) / capacity : 0 })),
-    once, total, capacity, free: capacity - total, covers: once > 0 ? Math.floor(capacity / once + 1e-9) : Infinity,
-  };
+  const one = linesFor(d, fleet, k), once = one.reduce((a, l) => a + l.scu, 0);
+  const mis = fleetOf(d, fleet).length ? missileLines(d.rules, k.mis) : [], stock = mis.reduce((a, l) => a + l.scu, 0), total = once * n + stock;
+  const share = (x: number) => (capacity > 0 ? x / capacity : 0);
+  const rounds = one.findIndex((l) => l.key === "rounds"), at = rounds < 0 ? one.length : rounds;
+  const lines = one.map((l) => ({ ...l, qty: l.qty * n, scu: l.scu * n, share: share(l.scu * n) }));
+  lines.splice(at, 0, ...mis.map((l) => ({ ...l, share: share(l.scu) })));
+  return { lines, once, stock, total, capacity, free: capacity - total, covers: once > 0 ? Math.max(0, Math.floor((capacity - stock) / once + 1e-9)) : Infinity };
 }
 
 /** what one SCU of hold holds, per supply line */
@@ -120,7 +127,7 @@ export function yields(r: RrrRules, unit: RmcUnit): { label: string; per: number
     { label: `${r.commodity} (hull repair)`, per: r.hpPerUnit * (unit === "scu" ? 1 : 100), unit: "hull health", kind: "model" as const },
     { label: "Decoys (flares)", per: r.decoysPerScu, unit: "rounds", kind: "data" as const },
     { label: "Noise", per: r.noisePerScu, unit: "rounds", kind: "data" as const },
-    ...Object.entries(r.missileScu ?? {}).map(([s, v]) => [Number(s), v] as const).filter(([s, v]) => s > 0 && v > 0).sort((a, b) => a[0] - b[0])
+    ...Object.entries(r.missileScu ?? {}).map(([s, v]) => [Number(s), v] as const).filter(([s, v]) => MISSILE_SIZES.includes(s) && v > 0).sort((a, b) => a[0] - b[0])
       .map(([s, v]) => ({ label: `Missiles S${s}`, per: 1 / v, unit: "missiles", kind: "model" as const })),
   ];
 }
@@ -128,7 +135,7 @@ export function yields(r: RrrRules, unit: RmcUnit): { label: string; per: number
 // ---- view state (URL) ----
 export const LS_KEY = "lab:rrr:v1";
 export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][]; /** offer every ship for the fleet, not only fighters and ships that fit in the carrier */ all: boolean }
-export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", all: false };
+export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", mis: DEFAULT_MIS, all: false };
 export const MAX_FLEET = 24, MAX_COUNT = 99, MAX_SERVICES = 50;
 export interface Saved { carrier?: string; fleet?: [string, number][] }
 
@@ -145,7 +152,7 @@ export function cleanFleet(v: unknown): [string, number][] {
 }
 export function parseState(search: string, saved: Saved = {}): RrrState {
   const q = new URLSearchParams(search);
-  const cap = Number(q.get("cap")), n = Number(q.get("n"));
+  const cap = Number(q.get("cap")), n = Number(q.get("n")), mis = Number(q.get("mis"));
   const fleet = q.has("fleet") ? cleanFleet((q.get("fleet") ?? "").split(",").filter(Boolean).map((p) => { const i = p.lastIndexOf(":"); return i < 0 ? [p, 1] : [p.slice(0, i), Number(p.slice(i + 1))]; })) : cleanFleet(saved.fleet);
   return {
     channel: q.get("channel") || DEFAULT.channel,
@@ -155,6 +162,7 @@ export function parseState(search: string, saved: Saved = {}): RrrState {
     dmg: pct(q, "dmg", DEFAULT.dmg), fuel: pct(q, "fuel", DEFAULT.fuel), ord: pct(q, "ord", DEFAULT.ord),
     services: q.has("n") && Number.isFinite(n) ? Math.min(MAX_SERVICES, Math.max(1, Math.round(n))) : DEFAULT.services,
     unit: q.get("unit") === "cscu" ? "cscu" : DEFAULT.unit,
+    mis: q.has("mis") && Number.isFinite(mis) ? Math.min(MAX_MIS, Math.max(0, Math.round(mis))) : DEFAULT.mis,
     all: q.get("all") === "1",
   };
 }
@@ -169,6 +177,7 @@ export function toQuery(st: RrrState): string {
   if (p(st.ord) !== p(DEFAULT.ord)) q.set("ord", p(st.ord));
   if (st.services !== DEFAULT.services) q.set("n", String(st.services));
   if (st.unit !== DEFAULT.unit) q.set("unit", st.unit);
+  if (st.mis !== DEFAULT.mis) q.set("mis", String(st.mis));
   if (st.all) q.set("all", "1");
   return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
 }
