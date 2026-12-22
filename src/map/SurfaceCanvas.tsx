@@ -37,6 +37,10 @@ interface Props {
   relief?: boolean;
   /** mark the relief's high points */
   peaks?: boolean;
+  /** the view is close enough for the small relief copy to look soft: asked once per body, then the full map is fetched */
+  onDetail?(): void;
+  /** the full relief map is on its way */
+  loadingFull?: boolean;
   /** CSS pixels a floating panel covers on the left: the scale bar starts after it */
   padLeft?: number;
   className?: string;
@@ -44,6 +48,8 @@ interface Props {
 
 /** how far around a selected place the "highest ground nearby" looks, metres */
 const REACH = 25_000;
+/** zoom from which the full relief map is asked for (0.42 = whole globe in view) */
+const DETAIL_ZOOM = 0.75;
 /** while the globe is being turned the relief is drawn at this share of the screen's pixels */
 const FAST = 0.4;
 
@@ -79,6 +85,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   const raster = useRef<HTMLCanvasElement | null>(null);
   /** a turn / zoom is under way: draw the relief coarse, then once more sharp when it stops */
   const moving = useRef(false);
+  /** the body whose full map has been asked for */
+  const asked = useRef("");
   const settle = useRef(0);
   const terrain = props.relief === false ? undefined : props.terrain ?? undefined;
   const tops = useMemo(() => (terrain && props.peaks ? findPeaks(terrain) : []), [terrain, props.peaks]);
@@ -199,6 +207,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     ctx.restore();
     // relief: only the part of the globe that is on screen, at screen resolution (coarser while it turns)
     const t = T.current;
+    if (t?.m.hi && v.zoom >= DETAIL_ZOOM && asked.current !== P.current.body.id) { asked.current = P.current.body.id; P.current.onDetail?.(); }
     if (t) {
       const x0 = Math.max(0, Math.floor(cx - rad)), y0 = Math.max(0, Math.floor(cy - rad));
       const x1 = Math.min(w, Math.ceil(cx + rad)), y1 = Math.min(h, Math.ceil(cy + rad));
@@ -606,6 +615,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           </div>
           <div className="mt-1 flex justify-between gap-3 tabular-nums"><span>{props.terrain.m.sea ? "sea · " : ""}{fmtAlt(Math.max(props.terrain.lo, props.terrain.m.sea ? 0 : -Infinity))}</span><span>{fmtAlt(props.terrain.hi)}</span></div>
           {lines > 0 && <div className="mt-1 text-muted">line every {fmtAlt(lines)}</div>}
+          {props.loadingFull && <div className="mt-1 text-muted">loading detail…</div>}
         </div>
       )}
       {nearby && selSite && (

@@ -1,7 +1,7 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
 import { Crosshair, Filter, Info, Link2, Maximize2, Minus, Mountain, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, SlidersHorizontal, Triangle, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
 import { indexMap, SYSTEMS, type Index, type Loc, type SystemId, type UexItems } from "./data.ts";
@@ -16,7 +16,8 @@ import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
 import { isSiteId, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
-import { SurfaceCanvas } from "./SurfaceCanvas.tsx";
+// the globe, its relief drawing and the site tiles load when a surface is first opened
+const SurfaceCanvas = lazy(() => import("./SurfaceCanvas.tsx").then((m) => ({ default: m.SurfaceCanvas })));
 import { fmtAlt, fmtTexel } from "./terrain.ts";
 import { useTerrain, useTerrainIndex } from "./terrainLoad.ts";
 import { loadGrid, oreGeology, parseZones, wetHarvest, type ZoneGrid, type ZonesMeta } from "./zones.ts";
@@ -233,7 +234,11 @@ export function App() {
   const surfBody = ix && st.surf ? ix.byId.get(st.surf) : undefined;
   // relief from the game's own height maps (public/terrain): a small copy first, the full map after it
   const reliefIx = useTerrainIndex();
-  const { terrain, err: reliefErr } = useTerrain(reliefIx, surfBody?.id ?? "", surfBody?.body?.radius ?? surfBody?.r ?? 0);
+  // the full height map (up to 8 MB) only once the view has closed in on this body, and never with data saver on
+  const [detailFor, setDetailFor] = useState("");
+  const surfId = surfBody?.id ?? "";
+  const wantDetail = useCallback(() => { if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) setDetailFor(surfId); }, [surfId]);
+  const { terrain, err: reliefErr, loadingFull } = useTerrain(reliefIx, surfId, surfBody?.body?.radius ?? surfBody?.r ?? 0, detailFor === surfId);
   const hasRelief = useCallback((id: string) => !!reliefIx?.bodies[id], [reliefIx]);
   const reliefOn = st.zn.includes("relief");
   const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid, cats))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only, cats]);
@@ -450,10 +455,12 @@ export function App() {
         <section id="map" tabIndex={-1} aria-label="Map" className="absolute inset-0">
           <h2 className="sr-only">{surfBody ? `${surfBody.n} surface` : `${st.sys} system`}</h2>
           {surfBody ? (
+            <Suspense fallback={<p className="absolute inset-0 m-0 grid place-items-center font-mono text-sm text-muted">Loading the surface view…</p>}>
             <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="h-full w-full"
               regions={regions} tilesOf={bodySites.length ? tilesFor : undefined} ground={ground}
-              terrain={reliefErr ? undefined : terrain} relief={reliefOn} peaks={st.peaks} padLeft={dock ? 344 : 0}
+              terrain={reliefErr ? undefined : terrain} relief={reliefOn} peaks={st.peaks} padLeft={dock ? 344 : 0} onDetail={wantDetail} loadingFull={loadingFull}
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
+            </Suspense>
           ) : (
             <SystemCanvas ref={canvas} ix={ix} sys={st.sys} scene={scene} zones={zones} tilt={st.tilt} om={layers.has("om")} sel={st.sel} heat={heat} heatColor={heatColor}
               me={meHere ? { p: meHere.at, label: meLabel, half: Math.max(2e4, Math.min(5e10, (meHere.nearest[0]?.d ?? 1e6) * 1.5)) } : undefined}
