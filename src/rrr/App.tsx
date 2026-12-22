@@ -22,7 +22,7 @@ import { StatKPITile } from "../ui/StatKPITile.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  DEFAULT, FIT_SHARE, fitsIn, fleetOf, isFighter, linesFor, loadOf, MAX_LOAD, ownPlan, serviceable, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_MIS, MAX_SERVICES, MISSILE_SIZES, parseState, plan, scu, toQuery, yields,
+  BOX_CAPS, boxText, CRATE_MISSILES, DEFAULT, FIT_SHARE, fitsIn, fleetOf, isFighter, linesFor, lineBoxes, loadOf, MAX_LOAD, ownPlan, serviceable, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_MIS, MAX_SERVICES, MISSILE_SIZES, parseState, plan, scu, toQuery, yields,
   type Load, type LoadKey, type RmcUnit, type RrrData, type RrrState, type Saved,
 } from "./model.ts";
 
@@ -121,7 +121,7 @@ export function App() {
   const pcts = (v: number) => `${v} %`;
   const setLoad = (key: LoadKey, v: number | null) => { const load: Load = { ...st.load }; if (v && v > 0) load[key] = Math.min(MAX_LOAD, Math.round(v * 100) / 100); else delete load[key]; set({ load }); };
   const firstLine = o.lines.find((l) => l.key === o.first);
-  const listText = `Put on your ${carrier.name}:\n${o.lines.filter((l) => l.scu > 0).map((l) => `- ${l.label}: ${l.unit === "missiles" ? `${l.qty} (${scu(l.scu)} SCU)` : `${scu(l.scu)} SCU${l.unit === "rounds" && l.qty > 0 ? ` (${k(l.qty)} rounds)` : ""}`}`).join("\n")}\nTotal ${scu(o.total)} of ${scu(o.capacity)} SCU${ships.length && isFinite(o.covers) ? `, covers ${o.covers} service${o.covers === 1 ? "" : "s"} of ${ships.map(({ s, n }) => `${n} ${s.name}`).join(", ")}` : ""}`;
+  const listText = `Put on your ${carrier.name}:\n${o.lines.filter((l) => l.scu > 0).map((l) => `- ${l.label}: ${l.unit === "missiles" ? `${l.qty} (${scu(l.scu)} SCU)` : `${scu(l.scu)} SCU${l.unit === "rounds" && l.qty > 0 ? ` (${k(l.qty)} rounds)` : ""}`}${lineBoxes(l, st.box).length ? `, boxes ${boxText(lineBoxes(l, st.box))}` : l.unit === "missiles" ? ", loose" : ""}`).join("\n")}\nTotal ${scu(o.total)} of ${scu(o.capacity)} SCU${ships.length && isFinite(o.covers) ? `, covers ${o.covers} service${o.covers === 1 ? "" : "s"} of ${ships.map(({ s, n }) => `${n} ${s.name}`).join(", ")}` : ""}`;
   const copyList = () => { navigator.clipboard?.writeText(listText).then(() => { setListCopied(true); window.setTimeout(() => setListCopied(false), 1600); }).catch(() => window.prompt("Copy this list", listText)); };
   const lasts = (v: number | null) => (v == null ? "—" : `${v >= 100 ? Math.round(v) : v.toFixed(1)} ×`);
   const rail = (
@@ -173,6 +173,9 @@ export function App() {
             {st.own && <>
               <Button size="xs" variant="ghost" disabled={!ships.length} onClick={() => set({ load: loadOf(p) })} title={`Fill in what ${st.services} service${st.services === 1 ? "" : "s"} of the fleet take, each line rounded up to a whole SCU`}>Start from the fleet's need</Button>
               <Button size="xs" variant="ghost" disabled={!o.total} icon={<ClipboardList aria-hidden className="h-3.5 w-3.5" />} onClick={copyList}>{listCopied ? "List copied" : "Copy list"}</Button>
+              <span className="ml-1 flex items-center gap-1.5 text-xs text-muted">Largest box
+                <SegmentedControl<string> aria-label="Largest cargo box, SCU" size="xs" value={String(st.box)} onValueChange={(v) => set({ box: Number(v) })} options={BOX_CAPS.map((z) => ({ value: String(z), label: String(z) }))} />
+              </span>
               {Object.keys(st.load).length > 0 && <Button size="xs" variant="ghost" icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ load: {} })}>Clear amounts</Button>}
             </>}
           </div>
@@ -188,7 +191,7 @@ export function App() {
                 <table className="w-full border-collapse text-sm">
                   <caption className="sr-only">Supplies you put aboard, per line</caption>
                   <thead><tr className="border-b border-line">
-                    <th scope="col" className={th}>Supply</th><th scope="col" className={th}>Aboard, SCU</th><th scope="col" className={`${th} text-right`}>Quantity</th><th scope="col" className={`${th} text-right`}>One service takes</th><th scope="col" className={`${th} text-right`}>Lasts</th><th scope="col" className={`${th} w-[18%]`}>Share of the hold</th>
+                    <th scope="col" className={th}>Supply</th><th scope="col" className={th}>Aboard, SCU</th><th scope="col" className={th}>Boxes<Model /></th><th scope="col" className={`${th} text-right`}>Quantity</th><th scope="col" className={`${th} text-right`}>One service takes</th><th scope="col" className={`${th} text-right`}>Lasts</th><th scope="col" className={`${th} w-[18%]`}>Share of the hold</th>
                   </tr></thead>
                   <tbody>
                     {o.lines.map((l) => (
@@ -197,6 +200,7 @@ export function App() {
                         <td className="px-2 py-1">{l.unit === "missiles"
                           ? <span className={`${td} px-0 text-muted`}>{scu(l.scu)} <span className="font-sans text-xs">(count set on the left)</span></span>
                           : <NumberField size="sm" min={0} max={MAX_LOAD} placeholder="0" aria-label={`${l.label} aboard, SCU`} value={st.load[l.key as LoadKey] ?? null} onValueChange={(v) => setLoad(l.key as LoadKey, v)} className="w-24" />}</td>
+                        <td className={td}>{lineBoxes(l, st.box).length ? boxText(lineBoxes(l, st.box)) : l.unit === "missiles" && l.scu > 0 ? <span className="font-sans text-xs text-muted">loose</span> : "—"}</td>
                         <td className={`${td} text-right`}>{l.unit === "SCU" || !(l.qty > 0) ? "—" : `${k(l.qty)} ${l.unit}`}</td>
                         <td className={`${td} text-right`}>{l.need > 0 ? `${scu(l.need)} SCU` : "—"}</td>
                         <td className={`${td} text-right ${ships.length && l.key === o.first ? "text-warning-ink" : ""}`}>{lasts(l.lasts)}</td>
@@ -210,11 +214,11 @@ export function App() {
                     ))}
                   </tbody>
                   <tfoot><tr>
-                    <th scope="row" className="px-2 py-1.5 text-left">Total</th><td className={`${td} font-semibold ${over ? "text-critical-ink" : ""}`}>{scu(o.total)}</td><td colSpan={3} /><td className={`${td} text-muted`}>of {scu(o.capacity)} SCU</td>
+                    <th scope="row" className="px-2 py-1.5 text-left">Total</th><td className={`${td} font-semibold ${over ? "text-critical-ink" : ""}`}>{scu(o.total)}</td><td colSpan={4} /><td className={`${td} text-muted`}>of {scu(o.capacity)} SCU</td>
                   </tr></tfoot>
                 </table>
               </div>
-              <p className="m-0 mt-2 text-xs text-muted">Type what you load, in SCU. "Lasts" is how many services of the whole fleet a line covers at the damage, fuel and ordnance settings on the left; the missile stock is handed out, not counted per service.</p>
+              <p className="m-0 mt-2 text-xs text-muted">Type what you load, in SCU. "Lasts" is how many services of the whole fleet a line covers at the damage, fuel and ordnance settings on the left; the missile stock is handed out, not counted per service. Boxes: the fewest standard cargo boxes (1 to 32 SCU) for each line, none larger than the size you pick; check what your grid and the shop take. 8 SCU is the default because a part-used box can vanish with what is left in it, so smaller boxes lose less. {CRATE_MISSILES.map((z) => `S${z}`).join(" and ")} missiles are assumed small enough to go in boxes; larger ones ride loose.</p>
             </>
           ) : ships.length === 0 ? (
             <EmptyState title="No ships in the fleet yet">Add the ships this carrier will service in the Fleet card below; the load and how many services the hold covers show up here.</EmptyState>

@@ -1,7 +1,7 @@
 // RRR calculator (src/rrr/model.ts): supply lines, the plan against a hold, the URL, and the baked files.
 // Run: node --no-warnings tests/rrr.test.ts
 import { readFileSync } from "node:fs";
-import { cleanFleet, cleanLoad, DEFAULT, loadOf, ownPlan, fitsIn, isFighter, linesFor, MAX_MIS, missileLines, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
+import { boxesFor, boxText, lineBoxes, cleanFleet, cleanLoad, DEFAULT, loadOf, ownPlan, fitsIn, isFighter, linesFor, MAX_MIS, missileLines, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
@@ -76,6 +76,12 @@ ok(near(y.find((x) => x.label === "Missiles S2")!.per, 4) && near(y.find((x) => 
   ok(lo.rmc === 2 && lo.fuel === 2 && lo.qt === 1 && lo.decoys === 1 && lo.rounds === 1 && !("m2" in lo), "load of a plan: whole SCU, rounded up, no missile lines");
   ok(ownPlan(d, [["A", 1]], full, lo, 100).covers === 1, "load of a plan covers that plan");
   ok(JSON.stringify(cleanLoad({ rmc: "7", fuel: -1, qt: NaN, junk: 3, noise: 1e9 })) === JSON.stringify({ rmc: 7, noise: 1e6 }) && JSON.stringify(cleanLoad(null)) === "{}", "clean load: known lines, positive, capped");
+  ok(boxText(boxesFor(40)) === "1 × 32 + 1 × 8" && boxText(boxesFor(6)) === "1 × 4 + 1 × 2" && boxText(boxesFor(5.2)) === "1 × 4 + 1 × 2", "boxes: fewest boxes, a part SCU rounds up");
+  ok(boxText(boxesFor(48)) === "1 × 32 + 1 × 16" && boxText(boxesFor(48, 24)) === "2 × 24" && boxText(boxesFor(40, 24)) === "1 × 24 + 1 × 16" && boxText(boxesFor(40, 8)) === "5 × 8", "boxes: none larger than the cap");
+  ok(boxText(lineBoxes({ key: "m2", scu: 2.21 }, 8)) === "1 × 2 + 1 × 1" && lineBoxes({ key: "m3", scu: 9 }, 8).length === 0 && boxText(lineBoxes({ key: "fuel", scu: 40 }, 8)) === "5 × 8", "boxes: S1 and S2 missiles go in boxes, larger ride loose");
+  ok(boxesFor(0).length === 0 && boxesFor(NaN).length === 0 && boxesFor(-3).length === 0, "boxes: nothing to pack");
+  for (const cap of [8, 16, 24, 32]) for (const v of [1, 7, 23, 47, 95, 200, 577, 100000]) ok(boxesFor(v, cap).reduce((a, [z, c]) => a + z * c, 0) === v && boxesFor(v, cap).every(([z]) => z <= cap), `boxes: ${v} SCU in boxes up to ${cap} adds up`);
+  ok(parseState("?box=16").box === 16 && parseState("?box=5").box === 8 && parseState("").box === 8 && toQuery({ ...DEFAULT, box: 32 }) === "box=32", "largest box: in the URL");
   const q = toQuery({ ...DEFAULT, own: true, load: { rmc: 50, qt: 2.5 } });
   ok(q === "own=1&load=rmc:50,qt:2.5", "own load: in the URL");
   const back = parseState("?" + q);

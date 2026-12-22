@@ -163,6 +163,29 @@ export function ownPlan(d: RrrData, fleet: [string, number][], k: Knobs, load: L
   for (const l of lines) if (l.lasts != null && l.lasts < covers) { covers = l.lasts; first = l.key; }
   return { lines, total, capacity, free: capacity - total, covers: isFinite(covers) ? Math.floor(covers + 1e-9) : Infinity, first };
 }
+/** cargo box sizes the game sells commodities in, SCU */
+export const BOX_SIZES = [32, 24, 16, 8, 4, 2, 1];
+/** 8 by default: a box that is partly used up can vanish with what is left in it, so small boxes lose less */
+export const BOX_CAPS = [8, 16, 24, 32], DEFAULT_BOX = 8;
+/** the fewest boxes for `v` SCU (rounded up to a whole SCU) with none larger than `cap`: [size, count], largest first.
+ * A model: which sizes a grid takes and a shop sells differs by ship and terminal. */
+export function boxesFor(v: number, cap = BOX_SIZES[0]): [number, number][] {
+  const sizes = BOX_SIZES.filter((z) => z <= cap), n = Math.min(MAX_LOAD, Math.ceil(num(v) - 1e-9));
+  if (!n || !sizes.length) return [];
+  // the largest box as often as it goes while leaving a tail small enough to search, then the fewest boxes for the tail
+  const big = sizes[0], lead = Math.max(0, Math.floor((n - 4 * big) / big)), tail = n - lead * big;
+  const best: number[] = [0], pick: number[] = [0];
+  for (let i = 1; i <= tail; i++) { best[i] = Infinity; for (const z of sizes) if (z <= i && best[i - z] + 1 < best[i]) { best[i] = best[i - z] + 1; pick[i] = z; } }
+  const count = new Map<number, number>(lead ? [[big, lead]] : []);
+  for (let i = tail; i > 0; i -= pick[i]) count.set(pick[i], (count.get(pick[i]) ?? 0) + 1);
+  return [...count].sort((a, b) => b[0] - a[0]);
+}
+/** missile sizes small enough to go in a cargo box (a model: not measured in game); larger ones ride loose */
+export const CRATE_MISSILES = [1, 2];
+/** boxes for one line of a load: [] for a line that is not boxed (missiles above CRATE_MISSILES, nothing aboard) */
+export const lineBoxes = (l: Pick<Line, "key" | "scu">, cap?: number): [number, number][] => (/^m\d+$/.test(l.key) && !CRATE_MISSILES.includes(Number(l.key.slice(1))) ? [] : boxesFor(l.scu, cap));
+export const boxText = (b: [number, number][]) => b.map(([z, c]) => `${c} × ${z}`).join(" + ");
+
 /** the load one plan asks for, as a hand-set load: every line rounded up to a whole SCU */
 export const loadOf = (p: Plan): Load => cleanLoad(Object.fromEntries(p.lines.filter((l) => (LOAD_KEYS as readonly string[]).includes(l.key)).map((l) => [l.key, Math.ceil(l.scu - 1e-9)])));
 
@@ -179,8 +202,8 @@ export function yields(r: RrrRules, unit: RmcUnit): { label: string; per: number
 
 // ---- view state (URL) ----
 export const LS_KEY = "lab:rrr:v1";
-export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][]; /** offer every ship for the fleet, not only fighters and ships that fit in the carrier */ all: boolean; /** the load is set by hand (`load`), not worked out from the fleet */ own: boolean; load: Load }
-export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", mis: DEFAULT_MIS, all: false, own: false, load: {} };
+export interface RrrState extends Knobs { channel: string; carrier: string; /** hold override, SCU; null = the carrier's own */ cap: number | null; fleet: [string, number][]; /** offer every ship for the fleet, not only fighters and ships that fit in the carrier */ all: boolean; /** the load is set by hand (`load`), not worked out from the fleet */ own: boolean; load: Load; /** the largest cargo box to pack the load in, SCU */ box: number }
+export const DEFAULT: RrrState = { channel: "live", carrier: "", cap: null, fleet: [], dmg: 0.5, fuel: 1, ord: 1, services: 1, unit: "scu", mis: DEFAULT_MIS, all: false, own: false, load: {}, box: DEFAULT_BOX };
 export const MAX_FLEET = 24, MAX_COUNT = 99, MAX_SERVICES = 50;
 export interface Saved { carrier?: string; fleet?: [string, number][]; load?: Load }
 
@@ -211,6 +234,7 @@ export function parseState(search: string, saved: Saved = {}): RrrState {
     all: q.get("all") === "1",
     own: q.get("own") === "1",
     load: q.has("load") ? cleanLoad(Object.fromEntries((q.get("load") ?? "").split(",").map((p) => p.split(":")))) : cleanLoad(saved.load),
+    box: BOX_CAPS.includes(Number(q.get("box"))) ? Number(q.get("box")) : DEFAULT.box,
   };
 }
 export function toQuery(st: RrrState): string {
@@ -227,6 +251,7 @@ export function toQuery(st: RrrState): string {
   if (st.mis !== DEFAULT.mis) q.set("mis", String(st.mis));
   if (st.all) q.set("all", "1");
   if (st.own) q.set("own", "1");
+  if (st.box !== DEFAULT.box) q.set("box", String(st.box));
   const load = LOAD_KEYS.flatMap((key) => (st.load[key] ? [`${key}:${st.load[key]}`] : []));
   if (load.length) q.set("load", load.join(","));
   return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
