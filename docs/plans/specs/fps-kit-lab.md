@@ -2,7 +2,7 @@
 title: FPS kit lab
 tags: [docs, plans, specs]
 updated: 2026-12-20
-status: draft
+status: active
 ---
 
 # FPS kit lab
@@ -333,8 +333,9 @@ target heavy torso over an undersuit, 0.6 × 0.95):
 
 - Stock: 15 shots, 1.04 s; 162 damage per second; magazine 480 damage in 2.96 s, 2 kills; floor reached at 80 m;
   0.109 s to 60 m.
-- `arma_barrel_stab_s2_02` (damage ×0.95, rate ×1.1): 11.4 per shot at 891 rpm = 169.3 per second; 11.4 × 0.57 =
-  6.498 → 16 shots, 1.01 s; magazine 456 damage in 2.69 s; sound radius 180.
+- `arma_barrel_comp_s2_02` (rate ×1.06): 12 per shot at 858.6 rpm = 171.7 per second; still 15 shots, 0.98 s;
+  magazine 480 damage in 2.80 s; sound radius 150. (`arma_barrel_stab_s2_02`, damage ×0.95 and rate ×1.1, is
+  `energy_attach` only: M26 refuses it on this rifle.)
 - `arma_barrel_supp_s2` (damage ×0.92, sound ×0.4): 11.04 × 0.57 = 6.293 → 16 shots, 1.11 s; sound radius 60.
 - `arma_barrel_comp_s2_03` (damage ×1.05, speed ×1.35, spread ×1.225): 12.6 × 0.57 = 7.182 → 14 shots, 0.96 s;
   742.5 m/s, 0.081 s to 60 m, reach 1,485 m; spread minimum 0.18 → 0.2205, group at 60 m 0.38 → 0.46 m.
@@ -484,7 +485,7 @@ export interface KitGun { id: string; att?: Partial<Record<"optics" | "barrel" |
 - `kitmodel`: the three worked checks above; layer combine M2 both ways; `damageCap` 45 on SuperHeavy; falloff
   at, before and far past `minDistance` (never under `floor`); pellets; charged and burst timing; beam weapons.
 - Mass and speed: sum equals the breakdown; step lookup at 14.9 / 15 / 80+ on LIVE thresholds and on PTU's 39.
-- Attachments: the four attachment checks above to the printed digits; fit rule (size below, inside and above the
+- Attachments: the attachment checks above to the printed digits; fit rule (size below, inside and above the
   port range; an energy barrel on a ballistic port refused; any barrel on an `FPS_Barrel` 1-3 port accepted);
   every default attachment in the bake fits its port; left-out key = default, `""` = empty; pellets never below
   1; `ammoCostMultiplier` 2.0 halves shots per magazine; neutral attachment leaves every sheet figure unchanged;
