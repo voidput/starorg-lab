@@ -1,7 +1,7 @@
 // RRR calculator (src/rrr/model.ts): supply lines, the plan against a hold, the URL, and the baked files.
 // Run: node --no-warnings tests/rrr.test.ts
 import { readFileSync } from "node:fs";
-import { boxesFor, boxText, lineBoxes, cleanFleet, cleanLoad, DEFAULT, loadOf, ownPlan, fitsIn, isFighter, linesFor, MAX_MIS, missileLines, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
+import { AMMO_SIZES, boxesFor, boxText, lineBoxes, cleanFleet, cleanLoad, DEFAULT, loadOf, ownPlan, fitsIn, isFighter, linesFor, MAX_MIS, missileLines, serviceable, parseState, plan, scu, toQuery, yields, type RrrData } from "../src/rrr/model.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
@@ -12,8 +12,8 @@ const d: RrrData = {
   rules: { service: "S", commodity: "RMC", hpPerUnit: 2000, decoysPerScu: 2000, noisePerScu: 2000, missileScu: { "2": 0.25, "3": 1, "9": 10 } },
   carriers: [{ id: "C", name: "Carrier", cargo: 100 }],
   ships: [
-    { id: "A", name: "A", hp: 4000, fuel: 2, qt: 1, decoys: 40, noise: 10, decoyScu: 0.02, noiseScu: 0.005, missiles: [[2, 4, 1], [3, 2, 2]], rounds: 1000, roundsScu: 0.5 },
-    { id: "B", name: "B", hp: 10000, fuel: 5, qt: 2, decoys: 0, noise: 0, decoyScu: 0, noiseScu: 0, missiles: [], rounds: 0, roundsScu: 0 },
+    { id: "A", name: "A", hp: 4000, fuel: 2, qt: 1, decoys: 40, noise: 10, decoyScu: 0.02, noiseScu: 0.005, missiles: [[2, 4, 1], [3, 2, 2]], rounds: 1000, roundsScu: 0.5, ammo: [[1, 600, 0.1], [3, 400, 0.4]] },
+    { id: "B", name: "B", hp: 10000, fuel: 5, qt: 2, decoys: 0, noise: 0, decoyScu: 0, noiseScu: 0, missiles: [], rounds: 0, roundsScu: 0, ammo: [] },
   ],
 };
 const full = { dmg: 1, fuel: 1, ord: 1, services: 1, unit: "scu" as const, mis: 0 };
@@ -25,10 +25,14 @@ ok(near(linesFor(d, [["A", 1]], { ...full, unit: "cscu" }).find((l) => l.key ===
 ok(near(by("fuel").scu, 2) && near(by("qt").scu, 1), "fuel: tank SCU");
 ok(near(by("decoys").qty, 40) && near(by("decoys").scu, 0.02) && near(by("noise").scu, 0.005), "countermeasures: rounds and their SCU");
 ok(!one.some((l) => l.key.startsWith("m")), "a ship's stock missiles are not read");
-ok(near(by("rounds").qty, 1000) && near(by("rounds").scu, 0.5), "ballistic rounds");
+ok(near(by("a1").qty, 600) && near(by("a1").scu, 0.1) && near(by("a3").qty, 400) && near(by("a3").scu, 0.4) && !one.some((l) => l.key === "rounds"), "ballistic ammo: one line per size, no lump line");
+const two = linesFor({ ...d, ships: [d.ships[0], { ...d.ships[0], id: "A2", ammo: [[3, 100, 0.1], [5, 10, 1]] }] }, [["A", 1], ["A2", 2]], full);
+ok(near(two.find((l) => l.key === "a3")!.qty, 600) && near(two.find((l) => l.key === "a3")!.scu, 0.6) && near(two.find((l) => l.key === "a5")!.scu, 2) && two.map((l) => l.key).filter((x) => /^a\d/.test(x)).join() === "a1,a3,a5", "ballistic ammo: sizes add up across ships, in size order");
+const old = { ...d, ships: [{ ...d.ships[0], ammo: undefined }] };
+ok(near(linesFor(old, [["A", 1]], full).find((l) => l.key === "rounds")!.qty, 1000) && !linesFor(old, [["A", 1]], full).some((l) => /^a\d/.test(l.key)), "a bake without the split keeps one ballistic line");
 const half = linesFor(d, [["A", 2]], { ...full, dmg: 0.5, fuel: 0.25, ord: 0.5 }), h = (k: string) => half.find((l) => l.key === k)!;
-ok(near(h("rmc").scu, 2) && near(h("fuel").scu, 1) && near(h("rounds").scu, 0.5), "count and the three shares scale their own lines");
-ok(!linesFor(d, [["B", 1]], full).some((l) => l.key.startsWith("m") || l.key === "decoys" || l.key === "rounds"), "a ship with no ordnance gets no ordnance lines");
+ok(near(h("rmc").scu, 2) && near(h("fuel").scu, 1) && near(h("a1").scu, 0.1) && near(h("a3").qty, 400), "count and the three shares scale their own lines");
+ok(!linesFor(d, [["B", 1]], full).some((l) => /^[am]\d/.test(l.key) || l.key === "decoys" || l.key === "rounds"), "a ship with no ordnance gets no ordnance lines");
 ok(linesFor(d, [["nope", 3]], full).every((l) => l.scu === 0), "unknown ship ids add nothing");
 // ---- missile stock ----
 const ms = missileLines(d.rules, 4);
@@ -47,7 +51,7 @@ ok(plan(d, [], full, 100).covers === Infinity && plan(d, [], full, 100).total ==
 ok(plan(d, [["A", 1]], { ...full, services: 0 }, 100).total === once, "services below 1 count as 1");
 const pm = plan(d, [["A", 1]], { ...full, services: 3, mis: 4 }, 100);
 ok(near(pm.stock, 5) && near(pm.total, once * 3 + 5) && pm.covers === Math.floor(95 / once) && near(pm.lines.find((l) => l.key === "m3")!.qty, 4), "plan: the missile stock is loaded once, not per service, and comes off the hold first");
-ok(pm.lines.findIndex((l) => l.key === "m2") < pm.lines.findIndex((l) => l.key === "rounds"), "plan: missile lines sit before the rounds");
+ok(pm.lines.findIndex((l) => l.key === "m2") < pm.lines.findIndex((l) => l.key === "a1"), "plan: missile lines sit before the rounds");
 ok(plan(d, [], { ...full, mis: 4 }, 100).total === 0, "empty fleet: no missile stock either");
 
 // ---- yields ----
@@ -61,10 +65,15 @@ ok(near(y.find((x) => x.label === "Missiles S2")!.per, 4) && near(y.find((x) => 
   const o = ownPlan(d, [["A", 1]], { ...full, mis: 2 }, { rmc: 5, fuel: 3, qt: 4 }, 100), l = (k: string) => o.lines.find((x) => x.key === k)!;
   ok(near(l("rmc").lasts!, 2.5) && near(l("fuel").lasts!, 1.5) && near(l("qt").lasts!, 4), "own load: each line lasts its SCU over one service's need");
   ok(l("decoys").lasts === 0 && o.covers === 0 && o.first === "decoys", "own load: a line the fleet draws on but none aboard covers nothing");
-  const o2 = ownPlan(d, [["A", 1]], { ...full, mis: 2 }, { rmc: 5, fuel: 3, qt: 4, decoys: 1, noise: 1, rounds: 1 }, 100);
+  const o2 = ownPlan(d, [["A", 1]], { ...full, mis: 2 }, { rmc: 5, fuel: 3, qt: 4, decoys: 1, noise: 1, a1: 1, a3: 1 }, 100);
   ok(o2.covers === 1 && o2.first === "fuel", "own load: whole services, and the line that runs out first");
-  ok(near(o2.total, 15 + 2 * 0.25 + 2 * 1) && near(o2.free, 100 - 17.5), "own load: total is what is aboard plus the missile stock");
-  ok(near(o2.lines.find((x) => x.key === "decoys")!.qty, 2000) && near(o2.lines.find((x) => x.key === "rounds")!.qty, 2000), "own load: SCU aboard as rounds");
+  ok(near(o2.total, 16 + 2 * 0.25 + 2 * 1) && near(o2.free, 100 - 18.5), "own load: total is what is aboard plus the missile stock");
+  ok(near(o2.lines.find((x) => x.key === "decoys")!.qty, 2000) && near(o2.lines.find((x) => x.key === "a1")!.qty, 6000) && near(o2.lines.find((x) => x.key === "a3")!.qty, 1000), "own load: SCU aboard as rounds, at each size's own rate");
+  ok(o.lines.map((x) => x.key).join() === "rmc,fuel,qt,decoys,noise,a1,a3,m2,m3" && l("a1").lasts === 0, "own load: a ballistic line for each size the fleet draws on, none for the rest");
+  const stray = ownPlan(d, [["B", 1]], full, { a5: 2, rounds: 3 }, 100);
+  ok(stray.lines.map((x) => x.key).join() === "rmc,fuel,qt,decoys,noise,a5,rounds" && stray.lines.find((x) => x.key === "a5")!.lasts === null && near(stray.total, 5), "own load: a size or an old lump amount aboard that the fleet does not use still shows and counts");
+  ok(ownPlan(old, [["A", 1]], full, { rounds: 1 }, 100).lines.some((x) => x.key === "rounds" && near(x.lasts!, 2)), "own load: an old bake keeps the one ballistic line");
+  ok(toQuery({ ...DEFAULT, own: true, load: { a3: 2, a1: 1 } }) === "own=1&load=a1:1,a3:2" && parseState("?load=a3:2,a99:4,rounds:1").load.a3 === 2 && !("a99" in parseState("?load=a99:4").load), "own load: ballistic sizes in the URL");
   const b = ownPlan(d, [["B", 1]], full, { rmc: 10, decoys: 3 }, 100);
   ok(b.lines.find((x) => x.key === "decoys")!.lasts === null && b.first === "fuel" && b.covers === 0, "own load: a line the fleet takes none of does not limit");
   const none = ownPlan(d, [], full, { rmc: 10 }, 100);
@@ -73,7 +82,7 @@ ok(near(y.find((x) => x.label === "Missiles S2")!.per, 4) && near(y.find((x) => 
   ok(near(half.lines[0].lasts!, 5), "own load: lighter damage, the same load lasts longer");
   ok(near(ownPlan(d, [["A", 1]], { ...full, unit: "cscu" }, { rmc: 1 }, 100).lines[0].lasts!, 50) , "own load: RMC in cSCU");
   const lo = loadOf(plan(d, [["A", 1]], { ...full, mis: 2 }, 100));
-  ok(lo.rmc === 2 && lo.fuel === 2 && lo.qt === 1 && lo.decoys === 1 && lo.rounds === 1 && !("m2" in lo), "load of a plan: whole SCU, rounded up, no missile lines");
+  ok(lo.rmc === 2 && lo.fuel === 2 && lo.qt === 1 && lo.decoys === 1 && lo.a1 === 1 && lo.a3 === 1 && !("rounds" in lo) && !("m2" in lo), "load of a plan: whole SCU, rounded up, no missile lines");
   ok(ownPlan(d, [["A", 1]], full, lo, 100).covers === 1, "load of a plan covers that plan");
   ok(JSON.stringify(cleanLoad({ rmc: "7", fuel: -1, qt: NaN, junk: 3, noise: 1e9 })) === JSON.stringify({ rmc: 7, noise: 1e6 }) && JSON.stringify(cleanLoad(null)) === "{}", "clean load: known lines, positive, capped");
   ok(boxText(boxesFor(40)) === "1 × 32 + 1 × 8" && boxText(boxesFor(6)) === "1 × 4 + 1 × 2" && boxText(boxesFor(5.2)) === "1 × 4 + 1 × 2", "boxes: fewest boxes, a part SCU rounds up");
@@ -124,6 +133,9 @@ for (const ch of idx) {
   ok(b.ships.length > 100 && new Set(b.ships.map((s) => s.id)).size === b.ships.length, `${ch.file}: ship ids unique`);
   ok(b.rules.hpPerUnit > 0 && b.rules.decoysPerScu > 0 && Object.keys(b.rules.missileScu).length > 3, `${ch.file}: rules present`);
   ok(b.ships.every((s) => Array.isArray(s.missiles) && s.missiles.every((m) => m.length === 3 && m[1] > 0)), `${ch.file}: missile rows are [size, count, SCU]`);
+  ok(b.ships.every((s) => Array.isArray(s.ammo) && s.ammo.every((a) => a.length === 3 && AMMO_SIZES.includes(a[0]) && a[1] > 0) && s.ammo.reduce((n, a) => n + a[1], 0) === s.rounds
+    && Math.abs(s.ammo.reduce((n, a) => n + a[2], 0) - s.roundsScu) < 1e-3), `${ch.file}: ammunition rows are [size, rounds, SCU] and add up to the ship's rounds`);
+  ok(b.ships.filter((s) => s.rounds > 0).length < b.ships.length / 2, `${ch.file}: energy guns are not counted as ballistic rounds`);
   ok(b.ships.filter((s) => Array.isArray(s.dim) && s.dim.every((x) => x > 0)).length >= b.ships.length - 3, `${ch.file}: ships carry a bounding box`);
   const pol = b.ships.find((s) => s.id === "RSI_Polaris"), offered = b.ships.filter((s) => serviceable(s, pol));
   if (pol) ok(offered.length > 60 && offered.length < b.ships.length - 60 && offered.some((s) => s.id === "AEGS_Gladius") && !offered.some((s) => s.id === "AEGS_Idris_M" || s.id === "RSI_Polaris"), `${ch.file}: a Polaris is offered fighters and small craft, not capital ships (${offered.length} of ${b.ships.length})`);

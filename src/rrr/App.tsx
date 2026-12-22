@@ -142,7 +142,7 @@ export function App() {
         <SectionHeading>Ships come in with</SectionHeading>
         <SliderRow label="Hull damage" help="Share of every ship's hull health that is missing." value={Math.round(st.dmg * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ dmg: v / 100 })} base={50} onReset={() => set({ dmg: DEFAULT.dmg })} />
         <SliderRow label="Fuel burned" help="Share of the hydrogen and quantum tanks that is empty." value={Math.round(st.fuel * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ fuel: v / 100 })} base={100} onReset={() => set({ fuel: DEFAULT.fuel })} />
-        <SliderRow label="Ordnance spent" help="Share of decoys, noise and ballistic rounds that is gone." value={Math.round(st.ord * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ ord: v / 100 })} base={100} onReset={() => set({ ord: DEFAULT.ord })} />
+        <SliderRow label="Ordnance spent" help="Share of decoys, noise and ballistic ammo that is gone." value={Math.round(st.ord * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ ord: v / 100 })} base={100} onReset={() => set({ ord: DEFAULT.ord })} />
         <div className={`mt-2 flex items-center gap-2 ${st.own ? "hidden" : ""}`}>
           <label htmlFor="rrr-n" className="text-sm">Services per ship</label>
           <NumberField id="rrr-n" size="sm" steppers min={1} max={MAX_SERVICES} value={st.services} onValueChange={(v) => set({ services: Math.min(MAX_SERVICES, Math.max(1, Math.round(v ?? 1))) })} className="w-24" />
@@ -275,7 +275,7 @@ export function App() {
                 <caption className="sr-only">Fleet ships and what one service of each takes</caption>
                 <thead><tr className="border-b border-line">
                   <th scope="col" className={th}>Ship</th><th scope="col" className={th}>Count</th><th scope="col" className={`${th} text-right`}>Hull</th><th scope="col" className={`${th} text-right`}>H₂ / QT fuel</th>
-                  <th scope="col" className={`${th} text-right`}>Decoy / noise</th><th scope="col" className={`${th} text-right`}>SCU each</th><th scope="col" className={th}><span className="sr-only">Remove</span></th>
+                  <th scope="col" className={`${th} text-right`} title="Ballistic rounds by Ship Ammunition size (energy guns recharge, so they need none)">Ballistic</th><th scope="col" className={`${th} text-right`}>Decoy / noise</th><th scope="col" className={`${th} text-right`}>SCU each</th><th scope="col" className={th}><span className="sr-only">Remove</span></th>
                 </tr></thead>
                 <tbody>
                   {ships.map(({ s, n }) => (
@@ -284,6 +284,7 @@ export function App() {
                       <td className="px-2 py-1"><NumberField size="sm" steppers min={1} max={MAX_COUNT} aria-label={`How many ${s.name}`} value={n} onValueChange={(v) => setCount(s.id, v)} className="w-24" /></td>
                       <td className={`${td} text-right`}>{k(s.hp)}</td>
                       <td className={`${td} text-right`}>{scu(s.fuel)} / {scu(s.qt)}</td>
+                      <td className={`${td} text-right`}>{Array.isArray(s.ammo) && s.ammo.length ? s.ammo.map(([z, c]) => `${k(c)} S${z}`).join(" + ") : !Array.isArray(s.ammo) && s.rounds ? k(s.rounds) : "—"}</td>
                       <td className={`${td} text-right`}>{s.decoys} / {s.noise}</td>
                       <td className={`${td} text-right`}>{scu(perShip.get(s.id) ?? 0)}</td>
                       <td className="px-1 py-1 text-right"><Button size="icon" variant="ghost" aria-label={`Remove ${s.name}`} onClick={() => set({ fleet: st.fleet.filter(([id]) => id !== s.id) })}><Trash2 aria-hidden className="h-3.5 w-3.5" /></Button></td>
@@ -308,7 +309,7 @@ export function App() {
           </ul>
           <Note>
             <b>Game data:</b> which ships offer the service ({data.rules.service}) and their cargo grids, every ship's hull health, tanks, countermeasure counts, {k(data.rules.hpPerUnit)} hull health per unit of {data.rules.commodity},
-            and how many decoy, noise and ballistic rounds convert to one SCU.{" "}
+            and how many decoy, noise and ballistic rounds convert to one SCU. Ballistic rounds are listed per Ship Ammunition size, the commodity that restocks them (S3 ammo for S3 guns; a few capital guns draw on another size), from the ship's stock guns. Energy and distortion guns recharge and take none.{" "}
             <b>Marked <Tag tone="warning" dashed className="px-1">model</Tag>:</b> that supplies come out of the carrier's cargo grid; whether a unit of {data.rules.commodity} is an SCU or a cSCU (switch on the left);
             which ships are offered for the fleet (fighters, and ships within {Math.round(FIT_SHARE * 100)} % of the carrier's bounding box on every axis: the files give no hangar size);
             missiles as an even stock of {MISSILE_SIZES.map((z) => `S${z}`).join(", ")} that you set, not the fleet's stock racks, counted by their item storage volume (the files give missiles no conversion rate); a tank's SCU refilled by the same SCU of fuel. Nobody has measured these in game yet, so read the totals as estimates. No aUEC: the game files hold no price for the service.
