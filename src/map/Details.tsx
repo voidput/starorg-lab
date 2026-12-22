@@ -34,7 +34,7 @@ function Fact({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
-export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inSurface }: {
+export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inSurface, hasRelief }: {
   ix: Index; id: string;
   /** amenity ids ringed on the map right now */
   am: string[];
@@ -46,6 +46,8 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   onSurface(body: string, site?: string): void;
   /** body whose surface is on screen ("" = system view) */
   inSurface: string;
+  /** the body has a height map to show, even with no places on it */
+  hasRelief?(id: string): boolean;
 }) {
   const [allKids, setAllKids] = useState(false);
   const l = ix.byId.get(id);
@@ -102,7 +104,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         )}
         <div className="mt-2 flex flex-wrap gap-1.5">
           {placed && <Button size="xs" icon={<LocateFixed aria-hidden className="h-3.5 w-3.5" />} onClick={() => onFly(id)}>Show on map</Button>}
-          {isBody && surfaceKids > 0 && inSurface !== id && <Button size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(id)}>Surface ({surfaceKids})</Button>}
+          {isBody && placed && (surfaceKids > 0 || hasRelief?.(id)) && inSurface !== id && <Button size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(id)}>{surfaceKids > 0 ? `Surface (${surfaceKids})` : "Surface relief"}</Button>}
           {l.tw && l.loc && inSurface !== l.tw && <Button size="xs" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(l.tw!, id)}>On the surface</Button>}
         </div>
       </div>

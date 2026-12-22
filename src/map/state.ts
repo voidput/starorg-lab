@@ -72,10 +72,12 @@ export interface MapState {
   sf: string[];
   /** ground layers of the surface view (bodies with a zone map): terrain relief, geology zones */
   zn: GroundId[];
+  /** surface view: mark the high points of the relief with their altitude */
+  peaks: boolean;
 }
 
 export const DEFAULT_STATE: MapState = {
-  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", item: "", sc: DEFAULT_SITE_CATS, gh: false, az: false, sf: [], zn: DEFAULT_GROUND,
+  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", peaks: false, item: "", sc: DEFAULT_SITE_CATS, gh: false, az: false, sf: [], zn: DEFAULT_GROUND,
 };
 
 const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
@@ -107,6 +109,7 @@ export function parseState(search: string): Partial<MapState> {
   if (q.has("gh")) out.gh = q.get("gh") === "1";
   if (q.has("az")) out.az = q.get("az") === "1";
   if (q.has("sf")) out.sf = csv(q.get("sf")).filter((x) => FIND_IDS.has(x));
+  if (q.has("peaks")) out.peaks = q.get("peaks") === "1";
   if (q.has("zn")) out.zn = csv(q.get("zn")).filter((x): x is GroundId => GROUND_IDS.has(x));
   if (q.has("hid")) out.hid = q.get("hid") === "1";
   if (q.has("tilt")) out.tilt = q.get("tilt") === "1";
@@ -137,6 +140,7 @@ export function toSearch(st: MapState): string {
   if (st.gh) q.set("gh", "1");
   if (st.az) q.set("az", "1");
   if (st.sf.length) q.set("sf", SITE_FINDS.map((f) => f.id).filter((id) => st.sf.includes(id)).join(","));
+  if (st.peaks) q.set("peaks", "1");
   if (!sameSet(st.zn, DEFAULT_GROUND)) q.set("zn", GROUND.map((g) => g.id).filter((id) => st.zn.includes(id)).join(",") || "none");
   return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
 }
@@ -155,6 +159,7 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
     if (typeof p.gh === "boolean") o.gh = p.gh;
     if (typeof p.az === "boolean") o.az = p.az;
     if (Array.isArray(p.sf)) o.sf = p.sf.filter((x) => FIND_IDS.has(x));
+    if (typeof p.peaks === "boolean") o.peaks = p.peaks;
     if (Array.isArray(p.zn)) o.zn = p.zn.filter((x) => GROUND_IDS.has(x));
     if (typeof p.hid === "boolean") o.hid = p.hid;
     if (typeof p.tilt === "boolean") o.tilt = p.tilt;

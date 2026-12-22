@@ -1,6 +1,7 @@
 // Surface view of a planet or moon: orthographic globe (drag turns it, wheel / pinch zoom), the places that turn
-// with the body at their latitude / longitude in the body's frame (z = spin axis), labels decluttered.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+// with the body at their latitude / longitude in the body's frame (z = spin axis), labels decluttered. Under them,
+// when the body has one, the relief (terrain.ts): altitude tint, hill shading, contour lines, high points.
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Loc } from "./data.ts";
 import { declutter, fmtDist, fmtLatLon, ortho, orthoInverse, type LabelBox } from "./geo.ts";
 import { globeStart, prioOf, type Site } from "./scene.ts";
@@ -8,6 +9,7 @@ import { catOf, MINOR_TILES, siteExtent, tileColor, tileLabel, type Tile } from 
 import { LAYER_OF, LAYERS } from "./state.ts";
 import { cssColor, cssRgb } from "./colors.ts";
 import { GEO_COLORS, geoName, WET_COLOR, zoneAt, type ZoneGrid } from "./zones.ts";
+import { altAt, compass, contourStep, fmtAlt, highNear, LAND_CSS, peaks as findPeaks, renderGlobe, SEA_CSS, type Terrain } from "./terrain.ts";
 import { tipStyle } from "./HoverCard.tsx";
 import type { CanvasHandle } from "./SystemCanvas.tsx";
 
@@ -29,8 +31,21 @@ interface Props {
   tilesOf?(l: Loc): Tile[];
   /** ground map of the body: terrain relief and / or geology zones under the sites; `hot` = the geology ids to pick out */
   ground?: { grid: ZoneGrid; relief: boolean; geo: boolean; hot?: Set<number>; wet: boolean; moist: boolean };
+  /** the body's relief from the game's height map: undefined = it has none, null = still loading */
+  terrain?: Terrain | null;
+  /** draw the relief */
+  relief?: boolean;
+  /** mark the relief's high points */
+  peaks?: boolean;
+  /** CSS pixels a floating panel covers on the left: the scale bar starts after it */
+  padLeft?: number;
   className?: string;
 }
+
+/** how far around a selected place the "highest ground nearby" looks, metres */
+const REACH = 25_000;
+/** while the globe is being turned the relief is drawn at this share of the screen's pixels */
+const FAST = 0.4;
 
 /** CSS pixels a ground map cell covers on screen (drawn coarse, then smoothed up) */
 const GROUND_STEP = 3;
@@ -59,12 +74,36 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   P.current = props;
   const textW = useRef(new Map<string, number>());
   const groundCanvas = useRef<HTMLCanvasElement | null>(null);
+  /** contour interval of the frame on screen, metres (the legend) */
+  const [lines, setLines] = useState(0);
+  const raster = useRef<HTMLCanvasElement | null>(null);
+  /** a turn / zoom is under way: draw the relief coarse, then once more sharp when it stops */
+  const moving = useRef(false);
+  const settle = useRef(0);
+  const terrain = props.relief === false ? undefined : props.terrain ?? undefined;
+  const tops = useMemo(() => (terrain && props.peaks ? findPeaks(terrain) : []), [terrain, props.peaks]);
+  const topsRef = useRef(tops);
+  topsRef.current = tops;
+  const selSite = props.sites.find((x) => x.l.id === props.sel && !x.orbit);
+  const selLat = selSite?.ll.lat, selLon = selSite?.ll.lon;
+  /** the selected place: the ground under it and the highest ground within REACH */
+  const nearby = useMemo(() => {
+    if (!terrain || selLat === undefined || selLon === undefined) return null;
+    return { here: altAt(terrain, selLat, selLon), high: highNear(terrain, selLat, selLon, REACH) };
+  }, [terrain, selLat, selLon]);
+  const nearbyRef = useRef(nearby);
+  nearbyRef.current = nearby;
+  const T = useRef(terrain);
+  T.current = terrain;
 
   /** the ground map on the visible half of the globe: one colour per GROUND_STEP cell, inverse orthographic per cell */
   const drawGround = (ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, rad: number) => {
     const gr = P.current.ground;
-    if (!gr || (!gr.relief && !gr.geo && !gr.wet && !gr.moist)) return;
-    const { grid, relief, geo, hot, wet, moist } = gr, wetCol = cssRgb(WET_COLOR), dry = cssRgb("--color-chart-6"), damp = cssRgb("--color-chart-1"), { w: gw, h: gh } = grid.body;
+    if (!gr) return;
+    // the height-map relief is already under it: the zone map's own coarse relief is left out
+    const relief = gr.relief && !T.current;
+    if (!relief && !gr.geo && !gr.wet && !gr.moist) return;
+    const { grid, geo, hot, wet, moist } = gr, wetCol = cssRgb(WET_COLOR), dry = cssRgb("--color-chart-6"), damp = cssRgb("--color-chart-1"), { w: gw, h: gh } = grid.body;
     const cw = Math.ceil(w / GROUND_STEP), ch = Math.ceil(h / GROUND_STEP);
     const off = (groundCanvas.current ??= document.createElement("canvas"));
     if (off.width !== cw || off.height !== ch) { off.width = cw; off.height = ch; }
@@ -126,6 +165,12 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     frame.current = requestAnimationFrame(() => draw());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const moved = () => {
+    if (!T.current) return;
+    moving.current = true;
+    clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => { moving.current = false; invalidate(); }, 160);
+  };
   const R = () => Math.min(size.current.w, size.current.h) * view.current.zoom;
   const bodyR = () => P.current.body.body?.radius ?? P.current.body.r;
 
@@ -152,6 +197,32 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = fg; ctx.globalAlpha = 0.35; ctx.stroke();
     ctx.restore();
+    // relief: only the part of the globe that is on screen, at screen resolution (coarser while it turns)
+    const t = T.current;
+    if (t) {
+      const x0 = Math.max(0, Math.floor(cx - rad)), y0 = Math.max(0, Math.floor(cy - rad));
+      const x1 = Math.min(w, Math.ceil(cx + rad)), y1 = Math.min(h, Math.ceil(cy + rad));
+      const scale = moving.current ? FAST : Math.min(dpr, 2);
+      const pw = Math.round((x1 - x0) * scale), ph = Math.round((y1 - y0) * scale);
+      if (pw > 1 && ph > 1) {
+        const off = (raster.current ??= document.createElement("canvas"));
+        if (off.width !== pw || off.height !== ph) { off.width = pw; off.height = ph; }
+        const octx = off.getContext("2d");
+        if (octx) {
+          const img = octx.createImageData(pw, ph);
+          // more lines as the view closes in: the interval halves about every 4× of zoom
+          const step = contourStep(t.hi - t.lo, 8 * Math.max(1, Math.sqrt(v.zoom / 0.42)));
+          if (!moving.current) setLines((was) => (was === step ? was : step));
+          renderGlobe(t, img.data, pw, ph, { x0, y0, scale: pw / (x1 - x0), cx, cy, rad, lat0: v.lat0, lon0: v.lon0, step });
+          octx.putImageData(img, 0, 0);
+          ctx.save();
+          ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(off, x0, y0, x1 - x0, y1 - y0);
+          ctx.restore();
+        }
+      }
+    }
     drawGround(ctx, w, h, cx, cy, rad);
 
     // graticule every 30°, equator and prime meridian stronger
@@ -168,8 +239,35 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       ctx.stroke(); ctx.restore();
     };
     // far in, 3° steps are chords tens of kilometres long: the lines would no longer sit where they belong
-    if (v.zoom <= 40) for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 121 }, (_, i) => ortho(lat, -180 + i * 3, v.lat0, v.lon0)), lat === 0 ? 0.3 : 0.12);
-    if (v.zoom <= 40) for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 61 }, (_, i) => ortho(-90 + i * 3, lon, v.lat0, v.lon0)), lon === 0 ? 0.3 : 0.12);
+    if (v.zoom <= 40) for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 121 }, (_, i) => ortho(lat, -180 + i * 3, v.lat0, v.lon0)), (lat === 0 ? 0.3 : 0.12) * (t ? 0.6 : 1));
+    if (v.zoom <= 40) for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 61 }, (_, i) => ortho(-90 + i * 3, lon, v.lat0, v.lon0)), (lon === 0 ? 0.3 : 0.12) * (t ? 0.6 : 1));
+
+    // high points: the ones on screen, the most prominent first, as open triangles with their altitude
+    const tri = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y + r * 0.8); ctx.lineTo(x - r, y + r * 0.8); ctx.closePath(); };
+    const peakAt: { id: string; x: number; y: number; text: string }[] = [];
+    for (const pk of topsRef.current) {
+      if (peakAt.length >= 18) break;
+      const p = ortho(pk.lat, pk.lon, v.lat0, v.lon0);
+      if (!p.front) continue;
+      const x = cx + p.x * rad, y = cy - p.y * rad;
+      if (x < 8 || y < 8 || x > w - 8 || y > h - 8 || (rad < Math.max(w, h) && p.x * p.x + p.y * p.y > 0.9)) continue;
+      peakAt.push({ id: `\u0000pk${peakAt.length}`, x, y, text: fmtAlt(pk.alt) });
+    }
+    ctx.save(); ctx.strokeStyle = fg; ctx.lineWidth = 1.25; ctx.globalAlpha = 0.85;
+    for (const p of peakAt) { tri(p.x, p.y, 4); ctx.stroke(); }
+    ctx.restore();
+    // the highest ground near the selected place
+    const hg = nearbyRef.current?.high;
+    if (hg) {
+      const p = ortho(hg.lat, hg.lon, v.lat0, v.lon0);
+      if (p.front) {
+        const x = cx + p.x * rad, y = cy - p.y * rad;
+        ctx.save(); ctx.fillStyle = accent; ctx.strokeStyle = cssColor("--color-void"); ctx.lineWidth = 1;
+        tri(x, y, 5.5); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        peakAt.unshift({ id: "\u0000high", x, y, text: fmtAlt(hg.alt) });
+      }
+    }
 
     // named regions: a faint name over each while the whole body is in view
     if (regions?.length && v.zoom < 3) {
@@ -248,18 +346,37 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       const bw = tw(byId.get(o.id)!.n) + 2;
       return { id: o.id, x: o.x + 7, alt: [o.x - 7 - bw], y: o.y - 8, w: bw, h: 16, prio: o.id === sel ? -2 : heat?.has(o.id) ? o.prio - 0.5 : o.prio };
     });
+    // altitude labels go last: a place name always wins the spot
+    const peakText = new Map(peakAt.map((p) => [p.id, p.text]));
+    for (const [i, p] of peakAt.entries()) {
+      const bw = tw(p.text) + 2;
+      boxes.push({ id: p.id, x: p.x + 8, alt: [p.x - 8 - bw], y: p.y - 8, w: bw, h: 16, prio: p.id === "\u0000high" ? -1 : 20 + i * 0.01 });
+    }
     const keep = declutter(boxes, w, h);
     ctx.textBaseline = "middle";
     for (const b0 of boxes) {
       const kx = keep.get(b0.id);
       if (kx === undefined) continue;
       const b = { ...b0, x: kx };
+      const pt = peakText.get(b.id);
+      if (pt !== undefined) {
+        ctx.save();
+        ctx.font = "11px JetBrains Mono, ui-monospace, monospace";
+        ctx.lineWidth = 3; ctx.strokeStyle = cssColor("--color-void"); ctx.lineJoin = "round";
+        ctx.strokeText(pt, b.x, b.y + 8);
+        ctx.fillStyle = b.id === "\u0000high" ? accent : fg; ctx.globalAlpha = b.id === "\u0000high" ? 1 : 0.85;
+        ctx.fillText(pt, b.x, b.y + 8);
+        ctx.restore();
+        continue;
+      }
       const l = byId.get(b.id)!;
       ctx.save();
       ctx.globalAlpha = dimmed && !heat!.has(l.id) && l.id !== sel ? 0.4 : 1;
       ctx.lineWidth = 3; ctx.strokeStyle = cssColor("--color-void"); ctx.lineJoin = "round";
       ctx.strokeText(l.n, b.x, b.y + 8);
-      ctx.fillStyle = l.id === sel ? accent : colorOf(l);
+      // names in the light ink (the dot carries the category colour): they stay readable over the relief
+      ctx.fillStyle = l.id === sel ? accent : fg;
+      if (l.id !== sel) ctx.globalAlpha *= l.site?.g ? 0.72 : 0.94;
       ctx.fillText(l.n, b.x, b.y + 8);
       ctx.restore();
     }
@@ -268,7 +385,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     // scale bar (true at the centre of the view), once the view is closer than the whole globe
     if (v.zoom > 1.2) {
       const want = 110 / ppm, pow = 10 ** Math.floor(Math.log10(want)), nice = [5, 2, 1].map((k) => k * pow).find((m) => m <= want) ?? pow;
-      const bx = 12, by = h - 14, bw = nice * ppm;
+      const bx = 12 + (P.current.padLeft ?? 0), by = h - 14, bw = nice * ppm;
       ctx.save();
       ctx.strokeStyle = fg; ctx.fillStyle = fg; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by - 4); ctx.stroke();
@@ -347,7 +464,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       invalidate();
     });
     ro.observe(canvas);
-    return () => { ro.disconnect(); cancelAnimationFrame(frame.current); };
+    return () => { ro.disconnect(); cancelAnimationFrame(frame.current); clearTimeout(settle.current); };
   }, [invalidate]);
 
   // a new body: open over the selected site, else its landing zone, else where its sites are
@@ -377,6 +494,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       dropHover();
       awaited.current = "";
       view.current = { ...view.current, zoom: clampZoom(view.current.zoom * Math.exp(-e.deltaY * 0.0015)) };
+      moved();
       invalidate();
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -395,11 +513,12 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     const k = 180 / (Math.PI * R());
     const v = view.current;
     view.current = { ...v, lon0: ((v.lon0 - dx * k + 540) % 360) - 180, lat0: Math.max(-89, Math.min(89, v.lat0 + dy * k)) };
+    moved();
     invalidate();
   };
 
   return (
-    <div className={`relative min-h-0 overflow-hidden rounded-lg border border-line bg-void ${props.className ?? ""}`}>
+    <div className={`relative min-h-0 overflow-hidden bg-void ${props.className ?? ""}`}>
       <canvas
         ref={canvasRef}
         tabIndex={0}
@@ -439,6 +558,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
               const dist = Math.hypot(a.x - b.x, a.y - b.y);
               view.current = { ...view.current, zoom: clampZoom(view.current.zoom * (dist / Math.max(1, d.pinch))) };
               d.pinch = dist;
+              moved();
               invalidate();
               return;
             }
@@ -458,8 +578,9 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           const ll = orthoInverse((x - size.current.w / 2) / rad, -(y - size.current.h / 2) / rad, view.current.lat0, view.current.lon0);
           const name = id ? P.current.sites.find((s) => s.l.id === id)?.l.n : "";
           const gr = P.current.ground, z = ll && gr ? zoneAt(gr.grid, ll.lat, ll.lon) : undefined;
-          const under = z ? `${z.geo >= 0 ? ` · ${geoName(gr!.grid.body.geo[z.geo].k)}` : ""}${z.wet ? " · wetland" : ""}${gr!.moist ? ` · wetness ${z.moist}` : ""}${z.alt !== undefined ? ` · ${z.alt >= 0 ? "+" : "−"}${fmtDist(Math.abs(Math.round(z.alt / 100) * 100))}` : ""}` : "";
-          setReadout(ll ? `${name ? `${name} · ` : ""}${fmtLatLon(ll.lat, ll.lon, view.current.zoom > 40 ? 3 : 1)}${under}` : "");
+          const under = z ? `${z.geo >= 0 ? ` · ${geoName(gr!.grid.body.geo[z.geo].k)}` : ""}${z.wet ? " · wetland" : ""}${gr!.moist ? ` · wetness ${z.moist}` : ""}${z.alt !== undefined && !T.current ? ` · ${z.alt >= 0 ? "+" : "−"}${fmtDist(Math.abs(Math.round(z.alt / 100) * 100))}` : ""}` : "";
+          const altNow = ll && T.current ? ` · ${fmtAlt(altAt(T.current, ll.lat, ll.lon))}` : "";
+          setReadout(ll ? `${name ? `${name} · ` : ""}${fmtLatLon(ll.lat, ll.lon, view.current.zoom > 40 ? 3 : 1)}${altNow}${under}` : "");
         }}
         onPointerUp={(e) => {
           const d = drag.current;
@@ -475,7 +596,27 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
         onPointerLeave={(e) => { if (e.pointerType === "mouse") { dropHover(); setReadout(""); } }}
       />
       {tipAt && props.tip && <div aria-hidden className="pointer-events-none absolute z-10" style={tipStyle(tipAt.x, tipAt.y, size.current.w, size.current.h)}>{props.tip(tipAt.id)}</div>}
-      {readout && <div aria-hidden className="pointer-events-none absolute top-2 left-2 max-w-[70%] truncate rounded bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85">{readout}</div>}
+      {props.terrain === null && props.relief !== false && <div className="pointer-events-none absolute right-[calc(var(--map-r,0px)+0.75rem)] bottom-3 rounded bg-void/80 px-2 py-0.5 font-mono text-[11px] text-muted">loading relief…</div>}
+      {props.terrain && props.relief !== false && (
+        <div className="pointer-events-none absolute right-[calc(var(--map-r,0px)+0.75rem)] bottom-3 rounded-lg border border-line/80 bg-void/80 px-2 py-1.5 font-mono text-[11px] leading-none text-fg/90 backdrop-blur-md max-sm:right-3 max-sm:bottom-[4.5rem]" role="img"
+          aria-label={`Altitude colours from ${fmtAlt(props.terrain.lo)} to ${fmtAlt(props.terrain.hi)}${lines ? `, a contour line every ${fmtAlt(lines)}` : ""}`}>
+          <div className="flex items-center gap-1.5">
+            {props.terrain.m.sea && <i aria-hidden className="h-2 w-3 rounded-[2px]" style={{ background: SEA_CSS }} />}
+            <i aria-hidden className="h-2 w-24 rounded-[2px] max-sm:w-16" style={{ background: LAND_CSS }} />
+          </div>
+          <div className="mt-1 flex justify-between gap-3 tabular-nums"><span>{props.terrain.m.sea ? "sea · " : ""}{fmtAlt(Math.max(props.terrain.lo, props.terrain.m.sea ? 0 : -Infinity))}</span><span>{fmtAlt(props.terrain.hi)}</span></div>
+          {lines > 0 && <div className="mt-1 text-muted">line every {fmtAlt(lines)}</div>}
+        </div>
+      )}
+      {nearby && selSite && (
+        <div className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] bottom-9 max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-line/80 bg-void/80 px-2.5 py-1.5 font-mono text-[11px] leading-snug text-fg/90 backdrop-blur-md sm:max-w-[calc(100%-var(--map-l,0px)-var(--map-r,0px)-13rem)]">
+          <span className="text-muted">{selSite.l.n}: ground </span>{fmtAlt(nearby.here)}
+          {nearby.high
+            ? <><span className="text-muted"> · highest within {fmtDist(REACH)}: </span><span className="text-accent-300">{fmtAlt(nearby.high.alt)}</span>, {fmtDist(nearby.high.dist)} {compass(nearby.high.brg)}</>
+            : <span className="text-muted"> · nothing higher within {fmtDist(REACH)}</span>}
+        </div>
+      )}
+      {readout && <div aria-hidden className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] top-16 max-w-[60%] truncate rounded-md bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85 max-sm:top-14">{readout}</div>}
     </div>
   );
 });

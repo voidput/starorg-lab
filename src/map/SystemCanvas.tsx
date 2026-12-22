@@ -277,7 +277,9 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
       ctx.globalAlpha = dimmed && l && !heat!.has(l.id) && l.id !== sel ? 0.4 : 1;
       ctx.lineWidth = 3; ctx.strokeStyle = cssColor("--color-void"); ctx.lineJoin = "round";
       ctx.strokeText(text, b.x, b.y + 8);
-      ctx.fillStyle = om ? muted : l!.id === sel ? accent : l!.k === "star" || l!.k === "planet" || l!.k === "moon" ? fg : colorOf(l!);
+      ctx.fillStyle = om ? muted : l!.id === sel ? accent : fg;
+      // the marker carries the layer colour; names stay light, bodies brightest
+      if (!om && l!.id !== sel && !(l!.k === "star" || l!.k === "planet" || l!.k === "moon")) ctx.globalAlpha *= 0.78;
       ctx.fillText(text, b.x, b.y + 8);
       ctx.restore();
     }
@@ -467,7 +469,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
   };
 
   return (
-    <div className={`relative min-h-0 overflow-hidden rounded-lg border border-line bg-void ${props.className ?? ""}`}>
+    <div className={`relative min-h-0 overflow-hidden bg-void ${props.className ?? ""}`}>
       <canvas
         ref={canvasRef}
         tabIndex={0}
@@ -552,7 +554,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
         onPointerCancel={(e) => { ptrs.current.delete(e.pointerId); if (!ptrs.current.size) drag.current = null; }}
         onPointerLeave={(e) => { if (e.pointerType === "mouse" && hover.current) { dropHover(); setReadout(""); } }}
       />
-      <div aria-hidden className="pointer-events-none absolute bottom-2 left-2 flex flex-col gap-1 font-mono text-[11px] text-muted">
+      <div aria-hidden className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] bottom-3 flex flex-col gap-1 font-mono text-[11px] text-muted">
         {scaleBar.px > 0 && (
           <div className="flex items-center gap-1.5">
             <span className="inline-block h-1.5 border-x border-b border-muted" style={{ width: scaleBar.px }} />
@@ -561,7 +563,7 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
         )}
       </div>
       {tipAt && props.tip && <div aria-hidden className="pointer-events-none absolute z-10" style={tipStyle(tipAt.x, tipAt.y, size.current.w, size.current.h)}>{props.tip(tipAt.id)}</div>}
-      {readout && <div aria-hidden className="pointer-events-none absolute top-2 left-2 max-w-[70%] truncate rounded bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85">{readout}</div>}
+      {readout && <div aria-hidden className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] top-16 max-w-[60%] truncate rounded-md bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85 max-sm:top-14">{readout}</div>}
     </div>
   );
 });

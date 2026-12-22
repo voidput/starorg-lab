@@ -1,7 +1,7 @@
 ---
 title: Map surface sites (Nyx I)
 tags: [map, data, nyx]
-updated: 2026-12-19
+updated: 2026-12-21
 ---
 
 # Map surface sites (Nyx I)
@@ -137,6 +137,27 @@ How sure each part is:
 
 A mining row lists what the rock holds, so an ore is shown on the geology of every rock that carries it (titanium
 sits in the aslarite rock on limestone 02 as well as in its own rock on semi-arid soil).
+
+## Height-map relief (every body)
+
+`scripts/build_terrain.py` (`npm run bake:terrain`, needs the game install: pass `SC_ROOT`) reads each planet's and moon's
+global elevation texture from `Data.p4k` and writes `public/terrain/<Record>.png` (16-bit height in two channels, at most
+512 px wide), `<Record>-hi.png` (the full map, where the game has one) and `index.json` (scale, offset, yaw, sea flag).
+26 bodies on LIVE 5.0.205.33738. CI cannot bake it: the files are committed.
+
+- The surface view opens from the small copy and swaps the full map in once it has loaded (`src/map/terrainLoad.ts`).
+- `src/map/terrain.ts` draws it: altitude tint, hill shading, contour lines whose interval follows the zoom, the high
+  points on screen (`peaks=1` in the URL), the altitude under the cursor, and for a selected site the ground under it
+  and the highest ground within 25 km.
+- On Nyx I it replaces the zone map's own coarse relief; "Terrain relief" (`zn`) switches both. Geology, wetland and
+  wetness draw over it.
+- It shows ranges, basins and plains. The game adds finer ground on top, so the slope of one landing spot is not in it.
+
+## Layout
+
+The map fills the window under the header. Search, layers and finders float in a panel on the left (it can be hidden),
+the system switch and a surface picker (every planet and moon with relief or sites) in a bar at the top, relief and zoom
+tools on the right, and the selected place in a panel beside them (a sheet under 1280 px).
 
 ## Tests
 
