@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 export interface Channel { id: string; label: string; file: string; build?: string }
-export type ChannelBase = "ttk" | "fire" | "ordnance" | "map" | "loadout" | "kit" | "missions" | "blueprints" | "resources";
+export type ChannelBase = "ttk" | "fire" | "ordnance" | "map" | "loadout" | "kit" | "missions" | "blueprints" | "resources" | "repair" | "rrr";
 /** channels every page offers in its switch (an unbaked one shows disabled) */
 export const KNOWN_CHANNELS: { id: string; label: string }[] = [{ id: "live", label: "LIVE" }, { id: "ptu", label: "PTU" }];
 

@@ -1,0 +1,248 @@
+// RRR calculator (rrr.html): pick a carrier and a fleet, set how beaten up, dry and empty the ships come in, and
+// read what the hold has to carry per supply line and how many full services it covers.
+// Data: public/rrr(-ptu).json (scripts/build_rrr.py). Supply lines, the plan and the URL: ./model.ts.
+import { Link2, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { k } from "../shared/format.ts";
+import { useChannels } from "../shared/channels.ts";
+import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { Alert } from "../ui/Alert.tsx";
+import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Card, Note } from "../ui/Card.tsx";
+import { Combobox } from "../ui/Combobox.tsx";
+import { EmptyState } from "../ui/EmptyState.tsx";
+import { NumberField } from "../ui/NumberField.tsx";
+import { PageShell } from "../ui/PageShell.tsx";
+import { SectionHeading } from "../ui/SectionHeading.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { SliderRow } from "../ui/Slider.tsx";
+import { StatKPITile } from "../ui/StatKPITile.tsx";
+import { Tag } from "../ui/Tag.tsx";
+import { TooltipProvider } from "../ui/Tooltip.tsx";
+import {
+  DEFAULT, fleetOf, linesFor, LS_KEY, MAX_COUNT, MAX_FLEET, MAX_SERVICES, parseState, plan, scu, toQuery, yields,
+  type RmcUnit, type RrrData, type RrrState, type Saved,
+} from "./model.ts";
+
+const Model = () => <Tag tone="warning" dashed className="ml-1 px-1" title="model choice, not measured in game">model</Tag>;
+const th = "px-2 py-1.5 text-left text-xs font-medium text-muted";
+const td = "px-2 py-1.5 font-mono text-[13px] tabular-nums whitespace-nowrap";
+
+export function App() {
+  const { list: chans, ready, known } = useChannels("rrr");
+  const [st, setSt] = useState<RrrState>(() => parseState(location.search, loadJson<Saved>(LS_KEY)));
+  const set = useCallback((p: Partial<RrrState>) => setSt((s) => ({ ...s, ...p })), []);
+  const [data, setData] = useState<RrrData | null>(null);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState(false);
+  const cache = useRef(new Map<string, RrrData>());
+
+  const chan = ready ? chans.find((c) => c.id === st.channel) : undefined;
+  const hasChan = !!chan;
+  useEffect(() => { if (ready && !hasChan) set({ channel: chans.find((c) => c.id === "live")?.id ?? chans[0]?.id ?? "live" }); }, [ready, hasChan]);
+
+  const file = chan?.file ?? "";
+  useEffect(() => {
+    if (!file) return;
+    const have = cache.current.get(file);
+    if (have) { setData(have); return; }
+    const ctl = new AbortController();
+    setErr("");
+    fetch(`${import.meta.env.BASE_URL}${file}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${file}: HTTP ${r.status}`))))
+      .then((j: RrrData) => {
+        if (!j || !Array.isArray(j.ships) || !Array.isArray(j.carriers) || !j.carriers.length || !j.rules) throw new Error(`${file}: not RRR data`);
+        cache.current.set(file, j);
+        setData(j);
+      })
+      .catch((e: Error) => { if (e.name !== "AbortError") setErr(String(e.message ?? e)); });
+    return () => ctl.abort();
+  }, [file]);
+
+  const qs = toQuery(st);
+  useEffect(() => { history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`); }, [qs]);
+  const fleetKey = st.fleet.map((f) => f.join(":")).join(",");
+  useEffect(() => { saveJsonDebounced(LS_KEY, { carrier: st.carrier, fleet: st.fleet } satisfies Saved, 150); }, [st.carrier, fleetKey]);
+
+  const carriers = Array.isArray(data?.carriers) ? data.carriers : [];
+  const carrier = carriers.find((c) => c.id === st.carrier) ?? [...carriers].sort((a, b) => b.cargo - a.cargo)[0];
+  const capacity = st.cap ?? carrier?.cargo ?? 0;
+  const ships = data ? fleetOf(data, st.fleet) : [];
+  const p = useMemo(() => (data ? plan(data, st.fleet, st, capacity) : null), [data, fleetKey, st.dmg, st.fuel, st.ord, st.services, st.unit, capacity]);
+  const perShip = useMemo(() => new Map(data ? ships.map(({ s }) => [s.id, linesFor(data, [[s.id, 1]], st).reduce((a, l) => a + l.scu, 0)]) : []), [data, fleetKey, st.dmg, st.fuel, st.ord, st.unit]);
+  const shipOpts = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).filter((s) => !st.fleet.some(([id]) => id === s.id))
+    .map((s) => ({ value: s.id, label: s.name, group: s.role || "Other" })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), [data, fleetKey]);
+  const carrierOpts = useMemo(() => [...carriers].sort((a, b) => b.cargo - a.cargo).map((c) => ({ value: c.id, label: `${c.name} · ${scu(c.cargo)} SCU` })), [data]);
+
+  const setCount = (id: string, n: number | null) => set({ fleet: st.fleet.map(([x, c]) => [x, x === id ? Math.min(MAX_COUNT, Math.max(1, Math.round(n ?? 1))) : c] as [string, number]) });
+  const copyLink = () => {
+    navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", location.href));
+  };
+
+  const loading = !!chan && !!data && data.channel !== chan.id;
+  const version: AppBarProps["version"] = {
+    value: chan?.id ?? st.channel,
+    onChange: (id) => { if (id !== st.channel) set({ channel: id }); },
+    hint: "Game data for carriers, ships and conversion rates.",
+    options: [...known, ...chans.filter((c) => !known.some((x) => x.id === c.id))].map((c) => {
+      const have = chans.find((x) => x.id === c.id);
+      return { id: c.id, label: have?.label ?? c.label, disabled: !have, title: have ? `${have.label} game data ${have.build ?? ""}` : `${c.label}: not baked yet` };
+    }),
+    note: <span title="game data build">{data?.build ?? chan?.build ?? ""}{loading ? ` · loading ${chan?.label}…` : ""}</span>,
+  };
+  const over = !!p && p.free < 0;
+  const summary = p && ships.length ? <span className={over ? "text-critical-ink" : "text-fg/85"}>{scu(p.total)} of {scu(p.capacity)} SCU{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
+  const appBar = (
+    <AppBar page="rrr" title="RRR calculator" version={version} summary={summary}
+      actions={<>
+        <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this carrier, fleet and settings" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
+        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Empty fleet, default carrier and settings (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
+      </>} />
+  );
+  const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : undefined;
+
+  if (!data || !carrier || !p) {
+    return (
+      <TooltipProvider>
+        {appBar}
+        <PageShell banner={banner}>{!err && <Card><p className="m-0 text-sm text-muted">Loading game data…</p></Card>}</PageShell>
+      </TooltipProvider>
+    );
+  }
+
+  const pcts = (v: number) => `${v} %`;
+  const rail = (
+    <div className="flex flex-col gap-4">
+      <div>
+        <SectionHeading>Carrier</SectionHeading>
+        <Combobox aria-label="Carrier" options={carrierOpts} value={carrier.id} onValueChange={(id) => id && set({ carrier: id, cap: null })} />
+        <p className="m-0 mt-1.5 text-xs text-muted">
+          Ships with a repair, rearm and refuel service in the game files. {carrier.landed ? "Customers must be landed on it" : "Customers need not land"}{carrier.hostile ? "" : ", and no hostiles nearby"}.
+        </p>
+        <div className="mt-2 flex items-center gap-2">
+          <label htmlFor="rrr-cap" className="text-sm">Hold</label>
+          <NumberField id="rrr-cap" size="sm" min={1} max={1e6} placeholder={String(carrier.cargo)} value={st.cap} onValueChange={(v) => set({ cap: v && v > 0 ? v : null })} className="w-28" />
+          <span className="text-xs text-muted">SCU{st.cap == null ? " (cargo grid, game data)" : ` · game data ${scu(carrier.cargo)}`}</span>
+        </div>
+      </div>
+      <div>
+        <SectionHeading>Ships come in with</SectionHeading>
+        <SliderRow label="Hull damage" help="Share of every ship's hull health that is missing." value={Math.round(st.dmg * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ dmg: v / 100 })} base={50} onReset={() => set({ dmg: DEFAULT.dmg })} />
+        <SliderRow label="Fuel burned" help="Share of the hydrogen and quantum tanks that is empty." value={Math.round(st.fuel * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ fuel: v / 100 })} base={100} onReset={() => set({ fuel: DEFAULT.fuel })} />
+        <SliderRow label="Ordnance spent" help="Share of missiles, decoys, noise and ballistic rounds that is gone." value={Math.round(st.ord * 100)} min={0} max={100} step={5} fmt={pcts} onChange={(v) => set({ ord: v / 100 })} base={100} onReset={() => set({ ord: DEFAULT.ord })} />
+        <div className="mt-2 flex items-center gap-2">
+          <label htmlFor="rrr-n" className="text-sm">Services per ship</label>
+          <NumberField id="rrr-n" size="sm" steppers min={1} max={MAX_SERVICES} value={st.services} onValueChange={(v) => set({ services: Math.min(MAX_SERVICES, Math.max(1, Math.round(v ?? 1))) })} className="w-24" />
+        </div>
+      </div>
+      <div>
+        <SectionHeading action={<Model />}>RMC unit</SectionHeading>
+        <SegmentedControl<RmcUnit> aria-label="RMC unit" fullWidth size="xs" value={st.unit} onValueChange={(unit) => set({ unit })}
+          options={[{ value: "scu", label: "1 unit = 1 SCU" }, { value: "cscu", label: "1 unit = 1 cSCU" }]} />
+        <p className="m-0 mt-1.5 text-xs text-muted">The service restores {k(data.rules.hpPerUnit)} hull health per unit of {data.rules.commodity}; the files do not say whether a unit is an SCU or a hundredth of one.</p>
+      </div>
+    </div>
+  );
+
+  return (
+    <TooltipProvider>
+      {appBar}
+      <PageShell banner={banner} rail={rail} railTitle="Carrier & settings">
+        <Card id="s-load" title="Supply loadout" description={`${carrier.name}, ${scu(p.capacity)} SCU hold · ${ships.reduce((a, x) => a + x.n, 0)} ships × ${st.services} service${st.services === 1 ? "" : "s"} · ${chan?.label ?? st.channel.toUpperCase()} ${data.build}`}>
+          {ships.length === 0 ? (
+            <EmptyState title="No ships in the fleet yet">Add the ships this carrier will service in the Fleet card below; the load and how many services the hold covers show up here.</EmptyState>
+          ) : (
+            <>
+              <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <StatKPITile size="sm" pill={false} title="Load" value={`${scu(p.total)} SCU`} subtitle={`${scu(p.once)} SCU per service of the fleet`} />
+                <StatKPITile size="sm" pill={over ? "over" : "fits"} status={over ? "critical" : "nominal"} title={over ? "Short by" : "Hold left"} value={`${scu(Math.abs(p.free))} SCU`} subtitle={`${Math.round((p.total / Math.max(p.capacity, 1e-9)) * 100)} % of the hold used`} />
+                <StatKPITile size="sm" pill={false} title="Hold covers" value={isFinite(p.covers) ? `${p.covers} service${p.covers === 1 ? "" : "s"}` : "—"} subtitle="whole services of this fleet" />
+                <StatKPITile size="sm" pill={false} title="Biggest line" value={[...p.lines].sort((a, b) => b.scu - a.scu)[0]?.label ?? "—"} wrapTitle subtitle={`${Math.round(([...p.lines].sort((a, b) => b.scu - a.scu)[0]?.scu ?? 0) / Math.max(p.total, 1e-9) * 100)} % of the load`} />
+              </div>
+              <div className="relative max-w-full overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <caption className="sr-only">Supplies to load, per line</caption>
+                  <thead><tr className="border-b border-line">
+                    <th scope="col" className={th}>Supply</th><th scope="col" className={`${th} text-right`}>Quantity</th><th scope="col" className={`${th} text-right`}>SCU</th><th scope="col" className={`${th} w-[34%]`}>Share of the hold</th>
+                  </tr></thead>
+                  <tbody>
+                    {p.lines.map((l) => (
+                      <tr key={l.key} className="border-b border-line-soft">
+                        <th scope="row" className="px-2 py-1.5 text-left font-normal">{l.label}{l.kind === "model" && <Model />}</th>
+                        <td className={`${td} text-right`}>{l.unit === "SCU" ? "—" : `${k(l.qty)} ${l.unit}`}</td>
+                        <td className={`${td} text-right`}>{scu(l.scu)}</td>
+                        <td className={td}>
+                          <span className="flex items-center gap-2">
+                            <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-elevated"><span className={`block h-full rounded-full ${over ? "bg-critical" : "bg-accent"}`} style={{ width: `${Math.min(100, l.share * 100)}%` }} /></span>
+                            <span className="w-12 text-right text-muted">{(l.share * 100).toFixed(l.share < 0.1 ? 1 : 0)} %</span>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr>
+                    <th scope="row" className="px-2 py-1.5 text-left">Total</th><td /><td className={`${td} text-right font-semibold ${over ? "text-critical-ink" : ""}`}>{scu(p.total)}</td>
+                    <td className={`${td} text-muted`}>of {scu(p.capacity)} SCU</td>
+                  </tr></tfoot>
+                </table>
+              </div>
+            </>
+          )}
+        </Card>
+
+        <Card id="s-fleet" title="Fleet" description="The ships the carrier services. SCU is one service of one ship at the settings on the left.">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <Combobox aria-label="Add a ship to the fleet" placeholder={st.fleet.length >= MAX_FLEET ? `Fleet is full (${MAX_FLEET} ship types)` : "Add a ship…"} options={st.fleet.length >= MAX_FLEET ? [] : shipOpts} value="" className="w-72 max-w-full"
+              onValueChange={(id) => id && set({ fleet: [...st.fleet, [id, 1]] })} />
+            {st.fleet.length > 0 && <Button size="xs" variant="ghost" icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ fleet: [] })}>Clear fleet</Button>}
+          </div>
+          {ships.length > 0 && (
+            <div className="relative max-w-full overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <caption className="sr-only">Fleet ships and what one service of each takes</caption>
+                <thead><tr className="border-b border-line">
+                  <th scope="col" className={th}>Ship</th><th scope="col" className={th}>Count</th><th scope="col" className={`${th} text-right`}>Hull</th><th scope="col" className={`${th} text-right`}>H₂ / QT fuel</th>
+                  <th scope="col" className={`${th} text-right`}>Missiles</th><th scope="col" className={`${th} text-right`}>Decoy / noise</th><th scope="col" className={`${th} text-right`}>SCU each</th><th scope="col" className={th}><span className="sr-only">Remove</span></th>
+                </tr></thead>
+                <tbody>
+                  {ships.map(({ s, n }) => (
+                    <tr key={s.id} className="border-b border-line-soft">
+                      <th scope="row" className="px-2 py-1.5 text-left font-normal">{s.name}<span className="ml-2 text-xs text-muted">{s.role}</span></th>
+                      <td className="px-2 py-1"><NumberField size="sm" steppers min={1} max={MAX_COUNT} aria-label={`How many ${s.name}`} value={n} onValueChange={(v) => setCount(s.id, v)} className="w-24" /></td>
+                      <td className={`${td} text-right`}>{k(s.hp)}</td>
+                      <td className={`${td} text-right`}>{scu(s.fuel)} / {scu(s.qt)}</td>
+                      <td className={`${td} text-right`}>{Array.isArray(s.missiles) && s.missiles.length ? s.missiles.map(([z, c]) => `${c}× S${z}`).join(" + ") : "—"}</td>
+                      <td className={`${td} text-right`}>{s.decoys} / {s.noise}</td>
+                      <td className={`${td} text-right`}>{scu(perShip.get(s.id) ?? 0)}</td>
+                      <td className="px-1 py-1 text-right"><Button size="icon" variant="ghost" aria-label={`Remove ${s.name}`} onClick={() => set({ fleet: st.fleet.filter(([id]) => id !== s.id) })}><Trash2 aria-hidden className="h-3.5 w-3.5" /></Button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {ships.length === 0 && <p className="m-0 text-sm text-muted"><Plus aria-hidden className="mr-1 inline h-3.5 w-3.5" />Pick a ship above. A flight of four Gladius is a good first try.</p>}
+        </Card>
+
+        <Card id="s-yield" title="What one SCU of hold holds" description="Per supply line, so a load can be planned by hand.">
+          <ul className="m-0 grid list-none gap-x-6 gap-y-1 p-0 sm:grid-cols-2 xl:grid-cols-3">
+            {yields(data.rules, st.unit).map((y) => (
+              <li key={y.label} className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1 text-sm">
+                <span>{y.label}{y.kind === "model" && <Model />}</span>
+                <span className="font-mono text-[13px] tabular-nums whitespace-nowrap">{y.per >= 100 ? k(y.per) : y.per.toFixed(y.per < 10 ? 2 : 1)} <span className="text-muted">{y.unit}</span></span>
+              </li>
+            ))}
+            <li className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1 text-sm"><span>Hydrogen or quantum fuel<Model /></span><span className="font-mono text-[13px] whitespace-nowrap">1 <span className="text-muted">SCU of tank</span></span></li>
+          </ul>
+          <Note>
+            <b>Game data:</b> which ships offer the service ({data.rules.service}) and their cargo grids, every ship's hull health, tanks, countermeasure and missile counts, {k(data.rules.hpPerUnit)} hull health per unit of {data.rules.commodity},
+            and how many decoy, noise and ballistic rounds convert to one SCU.{" "}
+            <b>Marked <Tag tone="warning" dashed className="px-1">model</Tag>:</b> that supplies come out of the carrier's cargo grid; whether a unit of {data.rules.commodity} is an SCU or a cSCU (switch on the left);
+            missiles counted by their item storage volume (the files give missiles no conversion rate); a tank's SCU refilled by the same SCU of fuel. Nobody has measured these in game yet, so read the totals as estimates. No aUEC: the game files hold no price for the service.
+          </Note>
+        </Card>
+      </PageShell>
+    </TooltipProvider>
+  );
+}
