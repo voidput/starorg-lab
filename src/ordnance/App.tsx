@@ -14,7 +14,7 @@ import {
   changedFrom, missileFor, modeRebase, nameFor, readUrl, resolveSel, salvoBase, targetBase, useSliders, useUrlSync,
   type Rebase, type Sel, type SliderKey, type SliderState,
 } from "./state.ts";
-import { KNOWN_CHANNELS, useChannels, type Channel } from "../shared/channels.ts";
+import { useChannels, type Channel } from "../shared/channels.ts";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { PageShell } from "../ui/PageShell.tsx";
 import { Badge } from "../ui/Badge.tsx";
@@ -55,7 +55,7 @@ function viewFromSaved(sv: Saved): View {
 }
 
 export function App() {
-  const { list: chans, ready: chansReady } = useChannels("ordnance");
+  const { list: chans, ready: chansReady, known } = useChannels("ordnance");
   const [wantChannel, setWantChannel] = useState(() => readUrl().channel ?? loadSaved().channel ?? "live");
   const chan = chans.find((c) => c.id === wantChannel) ?? chans.find((c) => c.id === "live") ?? chans[0];
   /** channel whose data is on screen (differs from `chan` while a switch loads, or after one fails) */
@@ -257,7 +257,7 @@ export function App() {
   const version: AppBarProps["version"] = {
     value: shown.id,
     onChange: (id) => { setSwitchErr(null); setWantChannel(id); },
-    options: [...KNOWN_CHANNELS, ...chans.filter((c) => !KNOWN_CHANNELS.some((x) => x.id === c.id))].map((c) => {
+    options: [...known, ...chans.filter((c) => !known.some((x) => x.id === c.id))].map((c) => {
       const have = chans.find((x) => x.id === c.id);
       return { id: c.id, label: have?.label ?? c.label, disabled: !have, title: have ? `${have.label} game data ${have.build ?? ""}` : `${c.label}: not baked yet` };
     }),

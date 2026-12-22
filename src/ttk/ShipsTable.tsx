@@ -1,7 +1,7 @@
 // Ships table: each ship's stock guns against the target, and Build A against each ship. Click a row = target.
 import { Search } from "lucide-react";
 import { memo, useMemo } from "react";
-import { dmgTotal, gunTtk, onShip, type GunOpts, type GunResult, type Stage, type TtkShip, type Volley } from "../ttkmodel.ts";
+import { burstDps, gunTtk, sustainedDps, type GunOpts, type GunResult, type Stage, type TtkShip, type Volley } from "../ttkmodel.ts";
 import { k, secs } from "../shared/format.ts";
 import type { Channel } from "../shared/channels.ts";
 import { Card, Note } from "../ui/Card.tsx";
@@ -11,7 +11,7 @@ import { Filter, FilterBar } from "../ui/FilterBar.tsx";
 import { Select } from "../ui/Select.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { num, tc, timeCell } from "./GunsTable.tsx";
-import { accText, aiMult, chLabel, gunOpts, shipIn, hullHp, hullOf, sizeOrAll, sizesOf, TAB_MAX, target, volleys, type DataSets, type St } from "./state.ts";
+import { accText, aiMult, chLabel, gunOpts, shipIn, hullHp, hullOf, sizeOrAll, sizesOf, stockVolleys, TAB_MAX, target, volleys, type DataSets, type St } from "./state.ts";
 
 const seatCount = (s: TtkShip) => (s.stations ?? []).filter((x) => x.control === "manned" || x.control === "remote").length;
 interface ShipRow { s: TtkShip; vs: Volley[]; dps: number; sus: number; off: GunResult | null; def: GunResult | null; offT: number | null; defT: number | null; race: number | null }
@@ -32,7 +32,8 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
     return d.ships
       .filter((s) => (!sSize || String(s.size ?? "") === sSize) && (!q || `${s.name} ${s.role ?? ""}`.toLowerCase().includes(q)) && (!st.sArmed || s.guns.length > 0))
       .map((s): ShipRow => {
-        const vs: Volley[] = onShip(s, d.guns, s.guns.map((g) => ({ gun: d.guns.find((x) => x.id === g.id)!, count: g.count })).filter((v) => v.gun && v.count > 0));
+        // every stock gun firing; the ranking page counts DPS the same way (stockVolleys / burstDps / sustainedDps)
+        const vs: Volley[] = stockVolleys(d, s, "all");
         const off = vs.length ? gunTtk(tgt, d.shieldRules, vs, o) : null;
         // Build A against this ship: its own hull HP when you entered one, else stop at armour gone
         // Build A fights in its own game version: this ship as it is there, with that version's AI bonus
@@ -42,8 +43,8 @@ export const ShipsTable = memo(function ShipsTable({ DS, chans, st: ui, tst: st,
         const offT = off?.time[goal] ?? null, defT = def?.time[hp > 0 ? "hull" : "armor"] ?? null;
         return {
           s, vs, off, def, offT, defT,
-          dps: vs.reduce((x, v) => x + (dmgTotal(v.gun.dmg) * v.count * v.gun.rate) / 60, 0),
-          sus: vs.reduce((x, v) => x + (v.gun.sustained ?? v.gun.dps ?? 0) * v.count, 0),
+          dps: burstDps(vs),
+          sus: sustainedDps(vs),
           // > 0: this ship finishes first by that many seconds; < 0: Build A does
           race: offT != null && defT != null ? defT - offT : offT != null ? Infinity : defT != null ? -Infinity : null,
         };

@@ -16,7 +16,7 @@ for (const file of ["fire.json", "fire-ptu.json"]) {
 
   const m = ship("Aegis Idris-M"), p = ship("Aegis Idris-P");
   const stalker = m.parts.find((x) => x.slot === "missiles")!;
-  ok(stalker && stalker.count === 10 && igniteChance(stalker) === 1 && stalker.hp === 50, `${file}: Idris-M 10 Stalkers, 100 % ignite, 50 HP`);
+  ok(stalker && stalker.count === 10 && igniteChance(stalker) === 1 && stalker.hp === 100, `${file}: Idris-M 10 Stalkers, 100 % ignite, 100 HP`);
   ok(!p.parts.some((x) => x.slot === "missiles"), `${file}: Idris-P carries no missiles`);
   const pp = m.parts.find((x) => x.slot === "powerPlants")!;
   ok(igniteChance(pp) === 0 && deathThermal(pp) > 0, `${file}: power plant: no ignite roll, thermal death explosion`);
@@ -74,13 +74,15 @@ for (const file of ["fire.json", "fire-ptu.json"]) {
   ok((L.guns?.length ?? 0) > 100 && (P.guns?.length ?? 0) > 100, "guns baked for LIVE and PTU");
   const gun = (d: FireData, id: string) => d.guns!.find((g) => g.id === id)!;
   const m9L = gun(L, "BEHR_LaserCannon_S7"), m9P = gun(P, "BEHR_LaserCannon_S7");
-  ok(mainType(m9L.dmg) === "energy" && m9P.dmg.energy > m9L.dmg.energy * 2, "M9A energy, PTU hits >2x harder");
+  // No LIVE-vs-PTU gap is assumed: both channels can carry the same build.
+  ok(mainType(m9L.dmg) === "energy" && mainType(m9P.dmg) === "energy" && m9L.dmg.energy > 0 && m9P.dmg.energy > 0, "M9A is an energy gun on LIVE and PTU");
   const part = (d: FireData, ship: string, slot: string) => d.ships.find((s) => s.name === ship)!.parts.find((x) => x.slot === slot)!;
   const cool = part(L, "RSI Perseus", "coolers");
   ok(near(hitOn(cool, { energy: 1000 }), 900) && hitsToKill(cool, { energy: 1000 }) === 2, "Perseus cooler: 1300 HP x0.9 -> 2 hits of 1000 energy");
   ok(hitsToKill(cool, { energy: 0 }) === Infinity, "zero damage -> never");
   const idrisCool = part(P, "Aegis Idris-M", "coolers");
-  ok(hitsToKill(idrisCool, m9P.dmg) < hitsToKill(idrisCool, m9L.dmg), "Idris cooler: fewer M9A hits on PTU");
+  const m9Hits = hitsToKill(idrisCool, m9P.dmg);
+  ok(m9Hits === Math.ceil(idrisCool.hp / hitOn(idrisCool, m9P.dmg)) && m9Hits < hitsToKill(idrisCool, { energy: m9P.dmg.energy / 2 }), "Idris cooler: M9A hits = HP / hit, half the damage takes more");
 }
 
 // port-flag targetability + priority modes (synthetic ship, so it does not depend on the overlay bake)

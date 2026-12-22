@@ -67,7 +67,20 @@
 }
 
 @layer base {
-  html, body { background: var(--color-void); color: var(--color-fg); }
+  /* the colour sits on html only, so the glows under body (z-index -1) are not painted over */
+  html { background: var(--color-void); }
+  body { color: var(--color-fg); }
+  /* depth behind the panels: two wide, faint glows fixed to the window (the map page covers them with the map) */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(64rem 40rem at 16% 6%, color-mix(in srgb, var(--color-primary) 34%, transparent), transparent 70%),
+      radial-gradient(56rem 38rem at 92% 92%, color-mix(in srgb, var(--color-chart-1) 14%, transparent), transparent 70%);
+  }
   /* sticky header: anchor jumps and focus scrolling both stop below it (WCAG 2.4.11) */
   html { scroll-padding-top: calc(var(--hdr, 4rem) + 0.75rem); }
   body { font-family: var(--font-sans); font-size: 14px; line-height: 1.5; }
@@ -78,11 +91,13 @@
   ::selection { background: color-mix(in srgb, var(--color-accent) 40%, transparent); }
 }
 
+/* the lab's panel: dark glass over the page (or over the map), hairline edge, one deep soft shadow.
+   Over moving content (the map) add backdrop-blur-md at the call site. */
 @utility card {
-  background: color-mix(in srgb, var(--color-card) 90%, transparent);
+  background: color-mix(in srgb, var(--color-void) 78%, transparent);
   border-radius: 0.75rem;
-  border: 1px solid var(--color-line);
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+  border: 1px solid color-mix(in srgb, var(--color-line) 80%, transparent);
+  box-shadow: 0 10px 32px rgb(0 0 0 / 0.45), inset 0 1px 0 color-mix(in srgb, var(--color-fg) 4%, transparent);
 }
 
 /* inset panel inside a card (build card, group block, chart box): no shadow */
