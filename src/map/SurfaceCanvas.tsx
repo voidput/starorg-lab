@@ -52,6 +52,10 @@ const REACH = 25_000;
 const DETAIL_ZOOM = 0.75;
 /** while the globe is being turned the relief is drawn at this share of the screen's pixels */
 const FAST = 0.4;
+/** most relief pixels in the sharp picture, and in the coarse one drawn while the globe turns */
+const SHARP_PX = 2_400_000, FAST_PX = 260_000;
+/** time a frame gives to the sharp relief, ms */
+const SLICE_MS = 7;
 
 /** CSS pixels a ground map cell covers on screen (drawn coarse, then smoothed up) */
 const GROUND_STEP = 3;
@@ -83,6 +87,10 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   /** contour interval of the frame on screen, metres (the legend) */
   const [lines, setLines] = useState(0);
   const raster = useRef<HTMLCanvasElement | null>(null);
+  /** what the relief buffer holds (map, view, size, contour step): an unchanged frame is blitted, not shaded again */
+  const rasterKey = useRef("");
+  /** the sharp picture of the view on screen, part done */
+  const sharp = useRef<{ key: string; img: ImageData; row: number; band: Int32Array } | null>(null);
   /** a turn / zoom is under way: draw the relief coarse, then once more sharp when it stops */
   const moving = useRef(false);
   /** the body whose full map has been asked for */
@@ -211,25 +219,47 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     if (t) {
       const x0 = Math.max(0, Math.floor(cx - rad)), y0 = Math.max(0, Math.floor(cy - rad));
       const x1 = Math.min(w, Math.ceil(cx + rad)), y1 = Math.min(h, Math.ceil(cy + rad));
-      const scale = moving.current ? FAST : Math.min(dpr, 2);
-      const pw = Math.round((x1 - x0) * scale), ph = Math.round((y1 - y0) * scale);
-      if (pw > 1 && ph > 1) {
+      const area = Math.max(1, (x1 - x0) * (y1 - y0)), bw = x1 - x0, bh = y1 - y0;
+      const sizeAt = (most: number, cap: number) => { const k = Math.min(most, Math.sqrt(cap / area)); return [Math.round(bw * k), Math.round(bh * k)] as const; };
+      const [cw, ch] = sizeAt(FAST, FAST_PX), [sw, sh] = sizeAt(Math.min(dpr, 2), SHARP_PX);
+      if (cw > 1 && ch > 1) {
         const off = (raster.current ??= document.createElement("canvas"));
-        if (off.width !== pw || off.height !== ph) { off.width = pw; off.height = ph; }
-        const octx = off.getContext("2d");
-        if (octx) {
-          const img = octx.createImageData(pw, ph);
-          // more lines as the view closes in: the interval halves about every 4× of zoom
-          const step = contourStep(t.hi - t.lo, 8 * Math.max(1, Math.sqrt(v.zoom / 0.42)));
-          if (!moving.current) setLines((was) => (was === step ? was : step));
-          renderGlobe(t, img.data, pw, ph, { x0, y0, scale: pw / (x1 - x0), cx, cy, rad, lat0: v.lat0, lon0: v.lon0, step });
-          octx.putImageData(img, 0, 0);
-          ctx.save();
-          ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
-          ctx.imageSmoothingEnabled = true;
-          ctx.drawImage(off, x0, y0, x1 - x0, y1 - y0);
-          ctx.restore();
+        // more lines as the view closes in: the interval halves about every 4× of zoom
+        const step = contourStep(t.hi - t.lo, 8 * Math.max(1, Math.sqrt(v.zoom / 0.42)));
+        if (!moving.current) setLines((was) => (was === step ? was : step));
+        // a redraw for a hover, a selection or a layer switch leaves the ground as it is: the buffer is reused
+        const key = [P.current.body.id, t.w, t.h, x0, y0, x1, y1, cx, cy, rad, v.lat0, v.lon0, step].join(",");
+        const gv = (pw: number) => ({ x0, y0, scale: pw / bw, cx, cy, rad, lat0: v.lat0, lon0: v.lon0, step });
+        const put = (img: ImageData, mark: string) => {
+          if (off.width !== img.width || off.height !== img.height) { off.width = img.width; off.height = img.height; }
+          off.getContext("2d")?.putImageData(img, 0, 0);
+          rasterKey.current = key + mark;
+        };
+        // the coarse picture at once (while it turns, and as the first look at a new view) ...
+        if (moving.current ? rasterKey.current !== key + "c" : rasterKey.current !== key + "c" && rasterKey.current !== key + "s") {
+          const img = new ImageData(cw, ch);
+          renderGlobe(t, img.data, cw, ch, gv(cw));
+          put(img, "c");
         }
+        // ... then the sharp one a few rows a frame, so no frame is held up; a new view drops the unfinished one
+        if (moving.current || rasterKey.current === key + "s") sharp.current = null;
+        else {
+          let job = sharp.current;
+          if (!job || job.key !== key || job.img.width !== sw || job.img.height !== sh) job = sharp.current = { key, img: new ImageData(sw, sh), row: 0, band: new Int32Array(sw).fill(-2147483648) };
+          const until = performance.now() + SLICE_MS;
+          do {
+            const to = Math.min(sh, job.row + 24);
+            renderGlobe(t, job.img.data, sw, sh, gv(sw), { from: job.row, to, band: job.band });
+            job.row = to;
+          } while (job.row < sh && performance.now() < until);
+          if (job.row >= sh) { put(job.img, "s"); sharp.current = null; }
+          else invalidate();
+        }
+        ctx.save();
+        ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(off, x0, y0, bw, bh);
+        ctx.restore();
       }
     }
     drawGround(ctx, w, h, cx, cy, rad);

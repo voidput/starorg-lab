@@ -219,17 +219,20 @@ export interface GlobeView {
   step: number;
 }
 
+/** a part of the buffer: rows `from` up to `to`; `band` (pw long, filled with -2147483648 before row 0) carries the contour state from one part to the next */
+export interface GlobeRows { from: number; to: number; band: Int32Array }
+
 /**
  * Paint the globe into an RGBA buffer of pw × ph pixels: each pixel inside the disc is unprojected to a lat / lon
  * (the inverse of geo.ortho), coloured by altitude, hill-shaded, dimmed toward the limb, with contour lines where
  * the altitude crosses a multiple of `step`. Pixels off the disc are left transparent.
  */
-export function renderGlobe(t: Terrain, out: Uint8ClampedArray, pw: number, ph: number, v: GlobeView): void {
+export function renderGlobe(t: Terrain, out: Uint8ClampedArray, pw: number, ph: number, v: GlobeView, rows?: GlobeRows): void {
   const { w, h, alt, shade, lut, lo, hi } = t, sea = !!t.m.sea;
   const s0 = Math.sin(v.lat0 * D), c0 = Math.cos(v.lat0 * D), lonBase = (v.lon0 - t.m.yaw) * D;
   const kLut = 255 / (hi - lo), kSea = 31 / Math.max(1, -lo), TAU = Math.PI * 2, inv = 1 / (v.scale * v.rad);
-  const bandUp = new Int32Array(pw).fill(-2147483648);
-  for (let py = 0; py < ph; py++) {
+  const bandUp = rows?.band ?? new Int32Array(pw).fill(-2147483648);
+  for (let py = rows?.from ?? 0, end = Math.min(ph, rows?.to ?? ph); py < end; py++) {
     const Y = -((py + 0.5) / v.scale + v.y0 - v.cy) / v.rad;
     let bandLeft = -2147483648, o = py * pw * 4;
     for (let px = 0; px < pw; px++, o += 4) {

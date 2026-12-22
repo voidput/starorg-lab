@@ -72,6 +72,10 @@ renderGlobe(t, lined, N, N, { ...view, step: 250 });
 let darker = 0, brighter = 0;
 for (let i = 0; i < buf.length; i += 4) { if (lined[i] < buf[i] - 2) darker++; else if (lined[i] > buf[i] + 2) brighter++; }
 ok(darker > 20 && darker < 4000 && brighter === 0, `renderGlobe: contour lines only darken (${darker} px)`);
+// in parts (a few rows a frame): the same picture as in one go, contour lines across the seams included
+const parts = new Uint8ClampedArray(N * N * 4), band = new Int32Array(N).fill(-2147483648);
+for (let r = 0; r < N; r += 7) renderGlobe(t, parts, N, N, { ...view, step: 250 }, { from: r, to: r + 7, band });
+ok(parts.every((x, i) => x === lined[i]), "renderGlobe: drawn in row parts it equals the whole");
 // sea
 const sea = body(360, 180, { lat: 0, lon: 0 }, 1000, 10, { sea: 1, offset: 0.5 });
 sea.alt.fill(-500, 0, 360 * 60);
