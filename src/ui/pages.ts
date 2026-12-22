@@ -18,6 +18,8 @@ export const PAGES = [
     blurb: "Every ship's stock build in one sortable table: DPS, shield, armour and hull, LIVE and PTU." },
   { id: "repair", label: "Repair", href: "./repair.html", group: "Ships and builds", title: "Repair costs",
     blurb: "What a field repair takes per ship: hull, armour and component health, RMC canisters, aUEC and time. Fighters first." },
+  { id: "rrr", label: "RRR", href: "./rrr.html", group: "Ships and builds", title: "RRR calculator",
+    blurb: "Repair, rearm, refuel: what a carrier's hold has to carry to service a fleet, line by line, and how many services it covers." },
   { id: "kit", label: "FPS kit", href: "./kit.html", group: "On foot",
     blurb: "On-foot loadout: armour protection by body zone, carried weight and speed, attachments, and how fast a weapon kills through it." },
   { id: "snares", label: "Snares", href: "./snares.html", group: "Navigation",

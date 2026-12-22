@@ -8,6 +8,7 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Fire targets (`fire.html`) | Which components start fires when destroyed, and the cheapest kill order to set a ship burning. |
 | Missiles & countermeasures (`ordnance.html`) | Will a missile lock, can a decoy pull it, how many flares / noise per salvo. |
 | Repair costs (`repair.html`) | What a field repair takes per ship, fighters first: hull, armour and component health, and the RMC canisters, aUEC and beam time a Cambio SRT or multitool needs. Health is game data; the RMC figures are a model estimate, marked as such. |
+| RRR calculator (`rrr.html`) | Repair, rearm, refuel: pick a carrier with the vehicle service and a fleet, set hull damage, fuel burned and ordnance spent, and read what the hold has to carry per supply line (RMC, hydrogen and quantum fuel, decoys, noise, missiles by size, ballistic rounds), the share of the hold, and how many whole services it covers. Counts, tanks, health and conversion rates are game data; the RMC unit, cargo-grid supply and missile volume are model choices, tagged on the page. |
 | FPS kit (`kit.html`) | An on-foot loadout slot by slot: damage let through per body zone, carried mass and speed step, attachments and what they change, shots and seconds to kill through light, medium, heavy or the built kit. |
 | Snares (`snares.html`) | Where to park a quantum snare or dampener so every route into a destination passes through it. Was snare.starorg.tools; details in [docs/snares/overview.md](docs/snares/overview.md). |
 | Map (`map.html`) | Stanton, Pyro and Nyx: places by type with a surface view per planet / moon (relief from the game's own global height maps: altitude tint, hill shading, contours, high points, ground altitude under the cursor and the highest ground near a selected place), an amenity finder (freight elevator, loading dock, refinery, hangars, shops), mining resources and an ore finder, armistice / monitored zones, trade terminals and item prices (UEX community snapshot). |
@@ -73,6 +74,7 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, snares and m
 - `src/firemodel.ts`: fire kill-order model; page in `src/fire/`.
 - `src/cm.ts`: missile lock / decoy model; page in `src/ordnance/`.
 - `src/repair/`: repair costs (`model.ts`: cost model, rows, URL state); `scripts/build_repair.py`: its baker.
+- `src/rrr/`: RRR calculator (`model.ts`: supply lines, plan against a hold, URL state); `scripts/build_rrr.py`: its baker (`npm run bake:rrr`, `bake:rrr:ptu`; reads sc-gamedata datasets).
 - `src/snares/`: snare planner (`lib/` solver and planner, `usePlanner.ts` state, `panels/`); `scripts/snares/build-data.mjs`: its baker.
 - `src/map/`: game map (system and surface canvases, mining, trade; `terrain.ts`: surface relief); `scripts/build_map.py`: its baker, `scripts/build_terrain.py`: the relief's.
 - `src/ui/`: shared React shell and primitives (React 19, Tailwind v4, Radix, cmdk); `src/footer.ts`: site footer.

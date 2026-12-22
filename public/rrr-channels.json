@@ -1,0 +1,14 @@
+[
+ {
+  "id": "live",
+  "label": "LIVE",
+  "file": "rrr.json",
+  "build": "5.0.205.33738"
+ },
+ {
+  "id": "ptu",
+  "label": "PTU",
+  "file": "rrr-ptu.json",
+  "build": "5.0.205.26720"
+ }
+]
