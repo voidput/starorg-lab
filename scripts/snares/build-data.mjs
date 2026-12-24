@@ -90,6 +90,8 @@ for (const location of positioned) {
     hidden: location.hiddenInStarmap || undefined,
     services: location.amenities?.length || undefined,
     refinery: location.amenities?.includes("Refinery") || undefined,
+    // Sells or buys commodities: where haulers load and unload.
+    trade: location.amenities?.some((a) => a.startsWith("Commodity Trading")) || undefined,
     // A full-service hub: a hospital, hangars for the largest ships, or a cargo dock.
     hub:
       location.amenities?.some((a) => a === "Hospital" || a === "Hangar XL" || a === "Commodity Trading - Loading Dock") ||
@@ -124,6 +126,9 @@ for (const location of starmap.locations) {
     on: key(body.recordName),
     pos: [body.position.x, body.position.y, body.position.z].map((v) => Math.round(v)),
     arrival: body.quantum?.arrivalRadius,
+    // Its trade is its body's traffic: the body counts as a big place when one of these trades or refines.
+    refinery: location.amenities?.includes("Refinery") || undefined,
+    trade: location.amenities?.some((a) => a.startsWith("Commodity Trading")) || undefined,
     ...turning(location),
   });
 }

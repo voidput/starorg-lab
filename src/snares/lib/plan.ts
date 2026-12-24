@@ -1067,6 +1067,28 @@ export const PLACE_GROUPS: { id: PlaceGroup; label: string }[] = [
   { id: "asteroid", label: "Asteroid bases" },
 ];
 
+const bigIn = new WeakMap<Body[], Set<string>>();
+
+/**
+ * The places worth a snare by themselves: planets, Lagrange points, gateways and jump points, and anything that
+ * trades commodities or refines. A moon counts when a place on its surface does, since that traffic flies the
+ * moon's line. Comm arrays, bare asteroid and mining bases and empty moons do not. Data baked before the trade
+ * flag falls back to "has any service".
+ */
+export function isBig(body: Body, bodies: Body[]): boolean {
+  let big = bigIn.get(bodies);
+  if (!big) {
+    const flagged = bodies.some((b) => b.trade);
+    const shop = (b: Body) => !!b.refinery || (flagged ? !!b.trade : !!b.services);
+    big = new Set<string>();
+    for (const b of bodies) {
+      if (b.kind === "planet" || b.kind === "lagrange" || b.kind === "jump" || shop(b)) big.add(b.on ?? b.id);
+    }
+    bigIn.set(bodies, big);
+  }
+  return big.has(body.on ?? body.id);
+}
+
 /** The group a place falls in. Platforms and other oddments count as stations. */
 export function groupOf(body: Body): PlaceGroup {
   const kind = body.kind;

@@ -69,6 +69,8 @@ export interface Body {
   grid?: number;
   /** Number of services the place offers (refuel, shops, ...), if any. */
   services?: number;
+  /** Trades commodities (a freight elevator or loading dock): haulers load and unload here. */
+  trade?: boolean;
   /** Has a refinery: miners arrive here loaded. */
   refinery?: boolean;
   /** A full-service hub: hospital, XL hangars or a cargo dock. */

@@ -18,6 +18,7 @@ import {
   evaluateLeg,
   describeApproach,
   groupOf,
+  isBig,
   monitoredAt,
   scanTargets,
   servedWeight,
@@ -135,8 +136,7 @@ export function usePlanner() {
   const [allChips, setAllChips] = useState(false);
   /** Kinds of place the searches leave out. A search setting, not part of the plan or its link. */
   const [skipGroups, setSkipGroups] = useState<PlaceGroup[]>([]);
-  // Leave the small fry out of both searches: comm arrays, asteroid bases, platforms and dead-end gateways (baked
-  // weight under 1). A place given its own priority counts again.
+  // Leave the small fry out of both searches (see `isBig`). A place given its own priority counts again.
   const [bigOnly, setBigOnly] = useState(true);
   /** Index into EASE: how much the scout marks a spot down for a long sublight leg. Also a search setting. */
   const [ease, setEase] = useState(0);
@@ -379,7 +379,7 @@ export function usePlanner() {
   );
   const skipKey = `${skipGroups.join()}|${bigOnly}`;
   const easeHalf = EASE[ease]?.half ?? 0;
-  const counted = (b: Body) => !skipGroups.includes(groupOf(b)) && (!bigOnly || weightOf(b, weights) >= 1);
+  const counted = (b: Body) => !skipGroups.includes(groupOf(b)) && (!bigOnly || isBig(b, bodies) || (state.weights[b.id] ?? 0) >= 1);
   const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}|${skipKey}|${easeHalf}|${greenZone}`;
   const catchKey = `${deviceKey}|${state.destIds[0] ?? ""}`;
   const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, greenZone, include: counted };

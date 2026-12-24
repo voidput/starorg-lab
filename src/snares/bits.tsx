@@ -98,14 +98,14 @@ export function Row({ label, htmlFor, children, className }: { label: ReactNode;
 /** "km" after a number field. */
 export const Unit = ({ children = "km" }: { children?: ReactNode }) => <span className="text-xs text-muted">{children}</span>;
 
-/** The switch both searches share: leave comm arrays, asteroid bases, platforms and dead-end gateways out. */
+/** The switch both searches share: only the places `isBig` counts. */
 export function BigOnly({ on, set }: { on: boolean; set: (v: boolean) => void }) {
   return (
     <Checkbox
       label="Big places only"
       checked={on}
       onCheckedChange={set}
-      help="Leaves out comm arrays, mining and asteroid bases, platforms and gateways to systems not in the game, as origins and as destinations to scan. A place you give a priority of 1 or more counts again."
+      help="Counts planets, Lagrange points, gateways, and anywhere that trades commodities or has a refinery (a moon counts when an outpost on it does). Leaves out comm arrays, bare mining and asteroid bases and empty moons, as origins and as destinations to scan. A place you give a priority of 1 or more counts again."
     />
   );
 }

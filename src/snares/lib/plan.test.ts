@@ -7,6 +7,7 @@ import {
   easeFactor,
   flyOut,
   groupOf,
+  isBig,
   anchorWeights,
   approaches,
   bestCatches,
@@ -650,5 +651,20 @@ describe("evaluateFor: a fleet ship's device against a re-solved plan", () => {
     const own = evaluateFor(ship, solved, spot).coverage;
     expect(own).toBe(evaluateLeg({ ...ship, drops: solved.drops.slice(0, 1) }, spot).coverage);
     expect(own).toBeLessThan(lead);
+  });
+});
+
+describe("isBig", () => {
+  const big = (name: string) => isBig(named(name), stanton.bodies);
+  it("counts planets, Lagrange points, gateways and anywhere that trades or refines", () => {
+    for (const name of ["Hurston", "CRU L2", "Pyro Gateway", "Terra Gateway", "Everus Harbor", "HUR-L1 Green Glade Station", "Grim HEX"]) expect(big(name), name).toBe(true);
+  });
+  it("counts a moon for the trading outposts on it, and leaves an empty one out", () => {
+    expect(big("Daymar")).toBe(true);
+    expect(big("Euterpe")).toBe(false);
+  });
+  it("leaves out comm arrays, platforms and bare asteroid bases", () => {
+    for (const name of ["Comm Array ST1-02", "Attritus OLP", "Security Post Kareah"]) expect(big(name), name).toBe(false);
+    expect(stanton.bodies.filter((b) => b.kind === "asteroid").some((b) => isBig(b, stanton.bodies))).toBe(false);
   });
 });
