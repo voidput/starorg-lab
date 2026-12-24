@@ -135,6 +135,9 @@ export function usePlanner() {
   const [allChips, setAllChips] = useState(false);
   /** Kinds of place the searches leave out. A search setting, not part of the plan or its link. */
   const [skipGroups, setSkipGroups] = useState<PlaceGroup[]>([]);
+  // Leave the small fry out of both searches: comm arrays, asteroid bases, platforms and dead-end gateways (baked
+  // weight under 1). A place given its own priority counts again.
+  const [bigOnly, setBigOnly] = useState(true);
   /** Index into EASE: how much the scout marks a spot down for a long sublight leg. Also a search setting. */
   const [ease, setEase] = useState(0);
   const [scan, setScan] = useState<{
@@ -374,9 +377,9 @@ export function usePlanner() {
     () => (player ? disabledBy(player, bodies, ship?.snareGreenZone ?? GREEN_ZONE.snare) : undefined),
     [player, bodies, ship?.snareGreenZone],
   );
-  const skipKey = skipGroups.join();
+  const skipKey = `${skipGroups.join()}|${bigOnly}`;
   const easeHalf = EASE[ease]?.half ?? 0;
-  const counted = (b: Body) => !skipGroups.includes(groupOf(b));
+  const counted = (b: Body) => !skipGroups.includes(groupOf(b)) && (!bigOnly || weightOf(b, weights) >= 1);
   const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}|${skipKey}|${easeHalf}|${greenZone}`;
   const catchKey = `${deviceKey}|${state.destIds[0] ?? ""}`;
   const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, greenZone, include: counted };
@@ -632,7 +635,7 @@ export function usePlanner() {
     fleetPlan, ships, focus, focusShip, setShipIndex, leg, fleetOn, others, mapLegs,
     fix, located, now, start, setStartId, routesIn, approach, approachIndex, setApproachIndex,
     player, playerCheck, origins, dests, carriers, turns, clocked, hold, targetDrive, myDrive, monitorReach, ship, dampening, stock,
-    weights, hits, hitsOff, skipGroups, setSkipGroups, ease, setEase, easeHalf, scanned, runScan, fromHere, hereDrive, suggestions, findCatches, describeCatch,
+    weights, hits, hitsOff, skipGroups, setSkipGroups, bigOnly, setBigOnly, ease, setEase, easeHalf, scanned, runScan, fromHere, hereDrive, suggestions, findCatches, describeCatch,
     allChips, setAllChips, menu, setMenu, copied, copy, armed, resetAll,
     plans, planName, setPlanName, planNote, defaultPlanName, savePlan, openPlan, deletePlan, exportAll, importFile,
     pickSystem, pickChannel, map,

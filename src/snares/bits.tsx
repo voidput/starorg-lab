@@ -1,4 +1,5 @@
 // Small parts the Snares panels share, on the lab kit's tokens.
+import { Checkbox } from "../ui/Checkbox.tsx";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -96,3 +97,15 @@ export function Row({ label, htmlFor, children, className }: { label: ReactNode;
 
 /** "km" after a number field. */
 export const Unit = ({ children = "km" }: { children?: ReactNode }) => <span className="text-xs text-muted">{children}</span>;
+
+/** The switch both searches share: leave comm arrays, asteroid bases, platforms and dead-end gateways out. */
+export function BigOnly({ on, set }: { on: boolean; set: (v: boolean) => void }) {
+  return (
+    <Checkbox
+      label="Big places only"
+      checked={on}
+      onCheckedChange={set}
+      help="Leaves out comm arrays, mining and asteroid bases, platforms and gateways to systems not in the game, as origins and as destinations to scan. A place you give a priority of 1 or more counts again."
+    />
+  );
+}

@@ -42,7 +42,8 @@ describe("snareHits", () => {
     expect(leg.corridor.feasible).toBe(true);
     const started = performance.now();
     const hits = snareHits(leg.snare, all, { radius: 20_000, spread: "auto" });
-    expect(performance.now() - started).toBeLessThan(1500);
+    // A guard against an order-of-magnitude slip, not a benchmark: a shared CI runner took 1.7 s where a desk takes 0.4.
+    expect(performance.now() - started).toBeLessThan(6000);
     const into = hits.find((h) => h.dest.id === "RR_ARC_L1");
     const full = into?.routes.filter((r) => r.coverage >= 1).map((r) => r.origin.id) ?? [];
     for (const id of originIds) expect(full).toContain(id);

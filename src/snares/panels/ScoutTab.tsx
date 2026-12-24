@@ -4,8 +4,7 @@ import { NumberField } from "../../ui/NumberField.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { Tag } from "../../ui/Tag.tsx";
 import {
-  ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, ListChoice, Note, PanelSection, RemoveButton, Warn,
-} from "../bits";
+  ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, ListChoice, Note, PanelSection, RemoveButton, Warn, BigOnly } from "../bits";
 import { LocationPicker } from "../components/LocationPicker";
 import { formatDistance, formatDuration, formatPercent } from "../lib/format";
 import { groupOf, PLACE_GROUPS } from "../lib/plan";
@@ -13,7 +12,7 @@ import { EASE, type Ready } from "../usePlanner";
 import { PositionHere } from "./Position";
 
 export function ScoutTab({ p }: { p: Ready }) {
-  const { system, state, update, bodies, byId, dampening, scanned, skipGroups, setSkipGroups, ease, setEase, easeHalf, describeCatch, hits, hitsOff } = p;
+  const { system, state, update, bodies, byId, dampening, scanned, skipGroups, setSkipGroups, ease, setEase, easeHalf, describeCatch, hits, hitsOff, bigOnly, setBigOnly } = p;
   const scanning = !!scanned && scanned.done < scanned.total;
   return (
     <>
@@ -35,6 +34,9 @@ export function ScoutTab({ p }: { p: Ready }) {
               </Button>
             );
           })}
+        </div>
+        <div className="mt-2">
+          <BigOnly on={bigOnly} set={setBigOnly} />
         </div>
         <div className="mt-1.5 flex flex-wrap gap-1">
           <Button size="xs" variant="ghost" onClick={() => setSkipGroups([])} disabled={skipGroups.length === 0}>all</Button>

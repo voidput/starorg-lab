@@ -10,7 +10,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { SliderRow } from "../../ui/Slider.tsx";
 import { Tag } from "../../ui/Tag.tsx";
 import { TextInput } from "../../ui/TextInput.tsx";
-import { ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, LinkButton, ListChoice, Note, PanelSection, RemoveButton, Row, Unit, Warn } from "../bits";
+import { ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, LinkButton, ListChoice, Note, PanelSection, RemoveButton, Row, Unit, Warn, BigOnly } from "../bits";
 import { LocationPicker } from "../components/LocationPicker";
 import { formatDistance, formatDuration, formatPercent } from "../lib/format";
 import { parseShowLocation } from "../../shared/position/parse.ts";
@@ -248,10 +248,14 @@ export function RouteTab({ p }: { p: Ready }) {
           <Button variant="primary" className="w-full" onClick={p.findCatches}>
             Find the best catch into {dests[0].name}
           </Button>
+          <div className="mt-2">
+            <BigOnly on={p.bigOnly} set={p.setBigOnly} />
+          </div>
           <Note>
             Don't know where targets come from? This picks the origins for you: the largest sets of places a single
             {dampening ? " dampener position holds" : " snare position covers"} in full.
             {skipGroups.length > 0 && " Narrowed in Scout: some kinds of place are left out."}
+            {p.bigOnly && " Small places are left out."}
           </Note>
           {suggestions && suggestions.length === 0 && (
             <Warn>No clear route into {dests[0].name} can be covered with this {dampening ? "dampener" : "snare"}.</Warn>
