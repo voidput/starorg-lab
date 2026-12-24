@@ -34,6 +34,8 @@ interface Props {
   /** Draw monitored zones: where crime is seen. */
   showMonitored: boolean;
   player?: Vec3;
+  /** Where that is, in words ("91 km from Pyro Gateway"): beside YOU, whose label hides the place's own. */
+  playerNear?: string;
   approach?: Approach;
   /** Changes whenever the view should re-fit: system or picked locations. */
   fitKey: string;
@@ -82,7 +84,7 @@ function readTokens() {
   tokensRead = css.getPropertyValue("--color-chart-1").trim() !== "";
 }
 
-export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, approach, fitKey, onPick }: Props) {
+export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, playerNear, approach, fitKey, onPick }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera>({ center: [0, 0, 0], ppm: 1e-9, yaw: 0, pitch: 0 });
   const size = useRef({ w: 1, h: 1 });
@@ -92,8 +94,8 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
   const [readout, setReadout] = useState("");
 
   // Latest props for the draw loop, which outlives any one render.
-  const scene = useRef({ bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, approach });
-  scene.current = { bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, approach };
+  const scene = useRef({ bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, playerNear, approach });
+  scene.current = { bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, playerNear, approach };
 
   const project = useCallback((p: Vec3): [number, number] => {
     const c = camera.current;
@@ -518,7 +520,8 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
         y: p[1],
         text: body.name,
         color: isPicked || body === hover.current ? "#fff" : color,
-        rank: isPicked || body === hover.current ? -1 : mapRank(body.kind, body.weight),
+        // A place the game hides (a bare Lagrange point) gives way to the station beside it.
+        rank: isPicked || body === hover.current ? -1 : mapRank(body.kind, body.weight) + (body.hidden ? 0.25 : 0),
         bold: isPicked,
       });
       // Under a turning place's name, once its path shows: how high it sits and at what latitude.
@@ -703,7 +706,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
       ctx.closePath();
       ctx.fillStyle = PLAYER;
       ctx.fill();
-      labels.push({ x: px + 10, y: py, text: "YOU", color: PLAYER, rank: -2, bold: true });
+      labels.push({ x: px + 10, y: py, text: s.playerNear ? `YOU · ${s.playerNear}` : "YOU", color: PLAYER, rank: -2, bold: true });
     }
 
     // Labels by priority, skipping any that would overlap one already drawn.

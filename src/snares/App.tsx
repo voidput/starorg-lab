@@ -1,5 +1,6 @@
 // Snares page (snares.html): quantum interdiction planner on the lab shell. The planner's state and
 // maths live in usePlanner; this file arranges the workspace around the map.
+import { formatDistance } from "./lib/format";
 import {
   Crosshair, FolderOpen, Info, Link2, Navigation, PanelRightClose, PanelRightOpen, Radar, RotateCcw, Route as RouteIcon, ScanSearch, Ship, Timer,
 } from "lucide-react";
@@ -138,6 +139,8 @@ export function App() {
   }
 
   const r = p as Ready;
+  const nearYou = r.player ? r.located?.nearest[0] : undefined;
+  const playerNear = nearYou ? `${formatDistance(nearYou.d)} from ${nearYou.place.name}` : undefined;
   const summary = r.hasResult && r.leg ? (
     <span className="text-fg/85">
       <b className={cn("font-medium", r.status === "full" ? "text-nominal-ink" : r.status === "partial" ? "text-warning-ink" : "text-critical-ink")}>{formatPercent(r.coverage)}</b>
@@ -192,6 +195,7 @@ export function App() {
         showArmistice={state.careArmistice}
         showMonitored={state.careComms}
         player={r.player}
+        playerNear={playerNear}
         approach={r.approach}
         fitKey={`${system.name}|${state.originIds.join(",")}|${state.destIds.join(",")}`}
         onPick={(body, anchor) => r.setMenu({ body, ...anchor })}

@@ -4,7 +4,7 @@
 // wrong-system flag) comes from the page.
 import * as Popover from "@radix-ui/react-popover";
 import { MapPin } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { fmtDist } from "../../map/geo.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Checkbox } from "../../ui/Checkbox.tsx";
@@ -61,11 +61,20 @@ function useCopy() {
   return { copied, copy };
 }
 
+// The pasted text, one copy for every paste box on the page (top bar and inline): typed in one, shown in both.
+// In memory only; the position read from it is what the store keeps.
+let draft = "";
+const draftSubs = new Set<() => void>();
+const setDraft = (v: string) => { draft = v; for (const f of draftSubs) f(); };
+const subscribeDraft = (f: () => void) => { draftSubs.add(f); return () => { draftSubs.delete(f); }; };
+const readDraft = () => draft;
+
 export function PositionPanel({ sys, systems, channel, near, farOut, onShowSystem, children, className }: PositionProps) {
   const { fix, remember } = usePosition();
   const store = positionStore();
   const now = useNow(!!fix);
-  const [text, setText] = useState("");
+  const text = useSyncExternalStore(subscribeDraft, readDraft, readDraft);
+  const setText = setDraft;
   const { copied, copy } = useCopy();
   const bad = text.trim() !== "" && !parsePosition(text);
   const onText = (v: string) => {
