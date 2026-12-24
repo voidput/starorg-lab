@@ -378,6 +378,16 @@ describe("gateways: catch at the jump point", () => {
     for (const name of ["Everus Harbor", "HUR-L1 Green Glade Station", "Hurston"]) expect(catchDest(named(name), bodies, 20_000)).toBe(named(name));
   });
 
+  it("finds origins for a gateway at its jump point, where the gateway itself offers none", () => {
+    const gateway = byId("RR_JP_StantonPyro");
+    const options = { radius: 20_000, spread: "auto" as const };
+    // At the gateway every route has already stopped 39 km away, inside the range its armistice zone switches a snare off.
+    expect(bestCatches(bodies, gateway, options)).toHaveLength(0);
+    const found = bestCatches(bodies, catchDest(gateway, bodies, 20_000), options);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found[0].originIds).toContain("Stanton3");
+  });
+
   it("plans a full catch at the jump point where the gateway itself cannot be", () => {
     for (const id of ["RR_JP_StantonPyro", "RR_JP_StantonMagnus"]) {
       const at = catchDest(byId(id), bodies, 20_000);

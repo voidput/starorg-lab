@@ -7,6 +7,7 @@ import { KIND_COLOR } from "../kinds";
 import type { Body } from "../lib/types";
 import { add, distance, scale, sub, type Vec3 } from "../lib/vec";
 import { perchOf } from "../lib/spin";
+import { stopOverOf } from "../lib/routing";
 import { behind, frontSpan } from "../lib/view";
 
 export interface MapHandle {
@@ -82,6 +83,22 @@ function readTokens() {
   BAD = token("--color-critical", BAD);
   MUTED = token("--color-muted", MUTED);
   tokensRead = css.getPropertyValue("--color-chart-1").trim() !== "";
+}
+
+// The places some jump stops at first: the only ones whose adoption radius changes a route. A station's or an
+// asteroid's own radius switches nothing, and the star has nothing above it to stop at.
+const stopHosts = new WeakMap<Body[], Set<string>>();
+function hostsOf(bodies: Body[]): Set<string> {
+  let hosts = stopHosts.get(bodies);
+  if (!hosts) {
+    hosts = new Set<string>();
+    for (const b of bodies) {
+      const stop = stopOverOf(b, bodies);
+      if (stop) hosts.add(stop.id);
+    }
+    stopHosts.set(bodies, hosts);
+  }
+  return hosts;
 }
 
 export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLabel, showArmistice, showMonitored, player, playerNear, approach, fitKey, onPick }: Props) {
@@ -212,8 +229,9 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
 
     // Adoption radius: from outside it a jump to one of the body's moons or stations stops at the body
     // first; from inside it goes direct. A dash-dot ring, no wash (it is a line to cross, not an area).
+    const hosts = hostsOf(s.bodies);
     for (const body of s.bodies) {
-      if (!body.adoption || body.on || body.kind === "marker") continue;
+      if (!body.adoption || !hosts.has(body.id)) continue;
       const r = body.adoption * c.ppm;
       // Too small to tell from the place itself, or so large the view is inside it.
       if (r < 6 || r > 30000) continue;
@@ -696,6 +714,13 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
       ctx.arc(px, py, 3, 0, Math.PI * 2);
       ctx.fillStyle = PLAYER;
       ctx.fill();
+      // Say what the dotted line is: your own way to the spot, not a target's route.
+      const [fx, fy] = project(s.approach.line[0]);
+      const far = Math.hypot(fx - px, fy - py);
+      if (far > 160) {
+        const t = Math.min(0.5, 140 / far);
+        labels.push({ x: px + (fx - px) * t + 8, y: py + (fy - py) * t - 10, text: `your fly-in, from ${s.approach.from.name}`, color: PLAYER, rank: 1.5, bold: false });
+      }
     }
     if (s.player) {
       const [px, py] = project(s.player);

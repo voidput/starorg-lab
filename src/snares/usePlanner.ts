@@ -467,9 +467,13 @@ export function usePlanner() {
   const findCatches = () => {
     const dest = byId.get(state.destIds[0] ?? "");
     if (!dest) return;
-    const list = bestCatches(bodies, dest, catchOptions);
-    setCatches({ key: catchKey, list });
-    if (list[0]) update({ originIds: list[0].originIds, activeLeg: 0 });
+    // A gateway's traffic is caught at the jump point every far jump stops at first, as in the scan.
+    const at = state.mode === "dampen" ? dest : catchDest(dest, bodies, state.radius);
+    const list = bestCatches(bodies, at, catchOptions);
+    // The plan moves to the jump point with it: against the gateway these origins cover nothing.
+    const moved = at.id !== dest.id && list.length > 0;
+    setCatches({ key: moved ? `${deviceKey}|${at.id}` : catchKey, list });
+    if (list[0]) update({ originIds: list[0].originIds, activeLeg: 0, ...(moved ? { destIds: [at.id, ...state.destIds.slice(1)] } : {}) });
   };
   const describeCatch = (c: Catch) => {
     const names = c.originIds
