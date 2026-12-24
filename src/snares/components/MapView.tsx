@@ -69,10 +69,10 @@ const TURN_PATH_STEPS = 96;
 // Routes, misses and label ink come from the lab theme tokens (src/ui/theme.css), read once the
 // stylesheet is in; the values here are the same colours, for before that. The rest are map-only.
 let ROUTE = "#3cc8ff";
-const SNARE = "#ffb547";
-const DAMPEN = "#c48cff";
+export const SNARE = "#ffb547";
+export const DAMPEN = "#c48cff";
 let BAD = "#ef4444";
-const PLAYER = "#3ddc97";
+export const PLAYER = "#3ddc97";
 let MUTED = "#94a3b8";
 let tokensRead = false;
 function readTokens() {

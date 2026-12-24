@@ -1,5 +1,6 @@
 // Snares page (snares.html): quantum interdiction planner on the lab shell. The planner's state and
 // maths live in usePlanner; this file arranges the workspace around the map.
+import { MapKey } from "./components/MapKey";
 import { formatDistance } from "./lib/format";
 import {
   Crosshair, FolderOpen, Info, Link2, Navigation, PanelRightClose, PanelRightOpen, Radar, RotateCcw, Route as RouteIcon, ScanSearch, Ship, Timer,
@@ -210,6 +211,7 @@ export function App() {
           options={(Array.isArray(universe.systems) ? universe.systems : []).map((s) => ({ value: s.name, label: s.name }))}
         />
       </div>
+      <MapKey className="absolute top-2.5 right-3 flex flex-col" />
       <PickMenu p={r} />
     </div>
   );
