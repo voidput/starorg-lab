@@ -140,7 +140,7 @@ export function RouteTab({ p }: { p: Ready }) {
                 Once every {formatDuration((body.spin ?? 0) * 3600)}, and {places.map((pl) => pl.name).join(", ")} with it
                 {inSpace.length > 0 && `: ${inSpace.map((pl) => `${pl.name} at ${formatDistance(turnSpeed(pl, body) * 60)} a minute`).join(", ")}`}.{" "}
                 {onClock && !byHand
-                  ? "The turn is taken from the clock and kept up to date; it matched jump stops at Hurston, Crusader, Arial and Aberdeen to about 0.1°. Elsewhere it is unchecked: paste a reading to override it."
+                  ? `Now at ${degrees}°, worked out from the clock. Nothing to enter.`
                   : onClock
                     ? `The turn is set by hand, ${Math.abs(fix ?? 0).toFixed(2)}° ${(fix ?? 0) < 0 ? "behind" : "ahead of"} the clock, and turns on with it from there. `
                     : byHand
@@ -149,7 +149,15 @@ export function RouteTab({ p }: { p: Ready }) {
                 {onClock && byHand && <LinkButton onClick={followClock}>Follow the clock again</LinkButton>}
               </Note>
               {inSpace.length > 0 && (
-                <>
+                // Folded while the clock gives the turn: nothing is asked for. Open when there is no clock or a turn is set by hand.
+                <details className="mt-1.5 text-xs text-muted" open={!onClock || byHand}>
+                  <summary className="cursor-pointer">{onClock ? "Correct the turn by hand" : "Set the turn"}</summary>
+                  {onClock && (
+                    <Note>
+                      Only if stops land off. The clock matched jump stops at Hurston, Crusader, Arial and Aberdeen to about 0.1°; other bodies are
+                      unchecked.
+                    </Note>
+                  )}
                   <div className="mt-2">
                     <SliderRow label="Turn" value={degrees} min={0} max={359} step={1} fmt={(v) => `${Math.round(v)}°`} onChange={setTurn} />
                   </div>
@@ -190,7 +198,7 @@ export function RouteTab({ p }: { p: Ready }) {
                         </Note>
                       );
                     })()}
-                </>
+                </details>
               )}
               {onGround.length > 0 && (
                 <Note>
