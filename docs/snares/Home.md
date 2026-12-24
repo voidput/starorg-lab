@@ -11,3 +11,4 @@ updated: 2026-11-13
 - [[snare-planner]] — [Spec: snare planner v1](plans/specs/snare-planner.md)
 - [[todo]] — [Now](plans/now/todo.md)
 - [[star-citizen-fankit-compliance]] — [Decision: Star Citizen Fankit compliance](decisions/star-citizen-fankit-compliance.md)
+- [[qt-field-samples]] — [Research: quantum travel field samples](research/qt-field-samples.md)

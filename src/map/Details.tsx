@@ -121,6 +121,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         <Fact k="System">{l.s}</Fact>
         {R !== undefined && <Fact k="Radius">{fmtDist(R)}</Fact>}
         {l.q !== undefined && <Fact k="Quantum arrival">{fmtDist(l.q)}</Fact>}
+        {l.ad !== undefined && <Fact k="Adoption radius">{fmtDist(l.ad)}</Fact>}
         {l.ring !== undefined && <Fact k="Ring radius">{fmtDist(l.ring)} (from {l.ringFrom})</Fact>}
         {l.arm !== undefined && <Fact k="Armistice radius">{fmtDist(l.arm)}</Fact>}
         {l.mon !== undefined && <Fact k="Monitored radius">{fmtDist(l.mon)}</Fact>}

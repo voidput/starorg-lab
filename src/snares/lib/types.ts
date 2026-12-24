@@ -20,6 +20,13 @@ export interface Body {
   kind: BodyKind;
   parent?: string;
   /**
+   * The place whose object container holds this one, baked only when it is not
+   * `parent` (the star map's): a Lagrange station inside its Lagrange point, a
+   * gateway station inside its jump point. Quantum routes follow this nesting.
+   * Missing from data baked before sc-gamedata carried `containerParent`.
+   */
+  inside?: string;
+  /**
    * Set on a surface location (a city, an outpost): the id of the planet or
    * moon it sits on. It shares that body's position and arrival radius, since
    * for quantum travel it is that body.
@@ -31,6 +38,11 @@ export interface Body {
   arrival?: number;
   /** A route passing closer than this is blocked. */
   obstruction?: number;
+  /**
+   * Radius of the zone the place claims, metres. A jump to something inside it
+   * that starts outside it stops here first: see `stopOverOf` in lib/routing.ts.
+   * That this radius is the switch is a model; readings only bracket it.
+   */
   adoption?: number;
   hidden?: boolean;
   /** Radius of the armistice zone around it, metres: no weapons inside. */
@@ -89,6 +101,18 @@ export interface Interdictor {
   chargeTime: number;
   dischargeTime: number;
   cooldownTime: number;
+  /**
+   * The snare is switched off within this distance of an armistice zone, metres (game files:
+   * `pulseGreenZoneCheckRange`). Whether from the zone's edge or centre is not in the files; the
+   * planner takes the edge, the safe reading. Missing from data baked before 2026-12-23.
+   */
+  snareGreenZone?: number;
+  /** The same for the dampener (`jammerGreenZoneCheckRange`). */
+  dampenGreenZone?: number;
+  /** Seconds from switching on to the device being up (`activationPhaseDuration_seconds`). */
+  activationTime?: number;
+  /** Seconds of the fire sequence (`disperseChargeTimeSeconds`). */
+  fireTime?: number;
   /** Id of the stock quantum drive. */
   drive?: string;
 }

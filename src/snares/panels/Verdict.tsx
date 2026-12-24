@@ -5,12 +5,15 @@ import { cn, INK } from "../../ui/tokens.ts";
 import { LinkButton, Note, Warn } from "../bits";
 import { formatDistance, formatPercent } from "../lib/format";
 import { arrivalOf } from "../lib/plan";
+import { distance } from "../lib/vec";
 import { ROLE_LABEL, type Ready } from "../usePlanner";
 
 const STATUS_INK = { full: INK.nominal, partial: INK.warning, miss: INK.critical, none: INK.neutral } as const;
 
 export function Verdict({ p, className }: { p: Ready; className?: string }) {
-  const { legs, activeLeg, update, status, leg, fleetOn, coverage, dampening, nets, state, missed, ships, focus, focusShip, baseLeg, addShip } = p;
+  const { legs, activeLeg, update, status, leg, fleetOn, coverage, dampening, nets, state, missed, ships, focus, focusShip, baseLeg, addShip, catchAt, catchThere } = p;
+  // A gateway picked by hand: say where its traffic can be caught instead of the generic advice.
+  const elsewhere = catchAt && baseLeg && status !== "full" && !dampening ? catchAt : undefined;
   return (
     <section className={cn("border-b border-line px-3.5 py-3", className)} aria-label="Position">
       <h2 className="mb-2 font-orbitron text-xs font-bold uppercase tracking-[0.16em] text-muted">Position</h2>
@@ -51,7 +54,15 @@ export function Verdict({ p, className }: { p: Ready; className?: string }) {
               Cover fewer origins, or <LinkButton onClick={() => addShip("split")}>add a second ship</LinkButton>.
             </Warn>
           )}
-          {status !== "full" && !fleetOn && !dampening && (
+          {elsewhere && baseLeg && (
+            <Warn>
+              Traffic to {baseLeg.dest.name} stops at {elsewhere.name} first ({formatDistance(distance(elsewhere.pos, baseLeg.dest.pos))} away,
+              hidden on the star map), and the hop on is too short to catch outside {baseLeg.dest.name}'s arrival radius.
+              The last run worth catching is the one into {elsewhere.name}.{" "}
+              <LinkButton onClick={catchThere}>Plan the catch at {elsewhere.name}</LinkButton>
+            </Warn>
+          )}
+          {status !== "full" && !fleetOn && !dampening && !elsewhere && (
             <Warn>
               The routes spread wider than the snare before they clear {leg.dest.name}'s arrival radius (
               {formatDistance(arrivalOf(leg.dest))}). Showing the spot that catches the most. Drop an outlying origin,

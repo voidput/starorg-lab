@@ -13,7 +13,7 @@ import { EASE, type Ready } from "../usePlanner";
 import { PositionHere } from "./Position";
 
 export function ScoutTab({ p }: { p: Ready }) {
-  const { system, state, update, bodies, byId, dampening, scanned, skipGroups, setSkipGroups, ease, setEase, easeHalf, describeCatch, hits } = p;
+  const { system, state, update, bodies, byId, dampening, scanned, skipGroups, setSkipGroups, ease, setEase, easeHalf, describeCatch, hits, hitsOff } = p;
   const scanning = !!scanned && scanned.done < scanned.total;
   return (
     <>
@@ -107,9 +107,10 @@ export function ScoutTab({ p }: { p: Ready }) {
         {scanned && scanned.done >= scanned.total && scanned.results.length === 0 && <Warn>Nothing in {system.name} can be covered with this ship.</Warn>}
         {scanned && scanned.results.length > 0 && (
           <ChoiceList>
-            {scanned.results.map(({ destId, best, watched, reach, value }, index) => {
+            {scanned.results.map(({ destId, forId, best, watched, reach, approach, value }, index) => {
               const dest = byId.get(destId);
               if (!dest) return null;
+              const forPlace = forId ? byId.get(forId) : undefined;
               const text = describeCatch(best);
               const on =
                 state.destIds.length === 1 &&
@@ -125,6 +126,7 @@ export function ScoutTab({ p }: { p: Ready }) {
                     <>
                       <span className="inline-flex h-5 min-w-5 items-center justify-center rounded bg-elevated px-1 font-mono text-[11px] text-fg">{index + 1}</span>
                       {dest.name}
+                      {forPlace && <span className="text-muted">(for {forPlace.name})</span>}
                       {state.careComms && <Tag tone={watched ? "warning" : "nominal"}>{watched ? "watched" : "dark"}</Tag>}
                       <ChoiceCount>weight {Math.round(value)}</ChoiceCount>
                     </>
@@ -132,7 +134,12 @@ export function ScoutTab({ p }: { p: Ready }) {
                 >
                   <ChoiceDetail>{text.title}: {text.names}</ChoiceDetail>
                   <ChoiceDetail>
-                    {!reach ? (
+                    {approach ? (
+                      <>
+                        Get there: {approach.text}
+                        {approach.miss > 500 ? `, ${formatDistance(approach.miss)} off that line` : ", dead on"}
+                      </>
+                    ) : !reach ? (
                       `No marker to fly toward from ${dest.name}.`
                     ) : (
                       <>
@@ -153,6 +160,11 @@ export function ScoutTab({ p }: { p: Ready }) {
         </Note>
         <PositionHere p={p} />
         <NearestFromHere p={p} />
+        {hitsOff && (
+          <Warn>
+            A snare is switched off this close to {hitsOff.name}'s armistice zone (game files: within 30 km of a green zone). Nothing below is caught from here.
+          </Warn>
+        )}
         {hits && hits.length === 0 && (
           <Warn>No route in {system.name} crosses a snare there. Coordinates are read as {system.name}'s; pick the system you are in.</Warn>
         )}
@@ -162,23 +174,25 @@ export function ScoutTab({ p }: { p: Ready }) {
               Traffic into {hits.length} {hits.length === 1 ? "place" : "places"} crosses this spot. Pick one to plan it.
             </Note>
             <ChoiceList>
-              {hits.slice(0, 12).map(({ dest, routes }) => {
+              {hits.slice(0, 12).map(({ dest, catchAt, routes }) => {
+                const planAt = catchAt ?? dest;
                 const full = routes.filter((r) => r.coverage >= 0.999);
                 const part = routes.filter((r) => r.coverage < 0.999);
                 const on =
                   state.destIds.length === 1 &&
-                  state.destIds[0] === dest.id &&
+                  state.destIds[0] === planAt.id &&
                   routes.length === state.originIds.length &&
                   routes.every((r) => state.originIds.includes(r.origin.id));
                 return (
                   <ListChoice
                     key={dest.id}
                     on={on}
-                    title={`Plan the catch into ${dest.name} from these origins`}
-                    onClick={() => update({ destIds: [dest.id], originIds: routes.map((r) => r.origin.id), activeLeg: 0 })}
+                    title={`Plan the catch into ${planAt.name} from these origins`}
+                    onClick={() => update({ destIds: [planAt.id], originIds: routes.map((r) => r.origin.id), activeLeg: 0 })}
                     line={
                       <>
                         <span className="text-accent-300">→</span> {dest.name}
+                        {catchAt && <span className="text-muted">(caught at {catchAt.name})</span>}
                         <ChoiceCount>
                           {full.length > 0 ? `${full.length} in full` : ""}
                           {full.length > 0 && part.length > 0 ? ", " : ""}

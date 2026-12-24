@@ -5,3 +5,4 @@
 - [Spec: snare planner v1](plans/specs/snare-planner.md)
 - [Now](plans/now/todo.md)
 - [Decision: Star Citizen Fankit compliance](decisions/star-citizen-fankit-compliance.md)
+- [Research: quantum travel field samples](research/qt-field-samples.md)

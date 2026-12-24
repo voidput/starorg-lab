@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { bestDirection, bestPartialDirection, circleOverlap, corridor, evaluate, type Route } from "./solver";
-import { add, dot, normalize, scale, type Vec3 } from "./vec";
+import { bestDirection, bestPartialDirection, circleOverlap, corridor, enclosingBall, evaluate, type DropPoint, type Route } from "./solver";
+import { add, dot, length, normalize, scale, sub, tangentBasis, type Vec3 } from "./vec";
 
 const dest: Vec3 = [0, 0, 0];
 const route = (id: string, origin: Vec3, spread = 0): Route => ({ id, label: id, origin, spread });
@@ -118,5 +118,128 @@ describe("bestPartialDirection", () => {
     const e = evaluate(dest, routes, add(dest, scale(u, dist)), 20000);
     expect(e.coverage).toBeCloseTo(2 / 3, 6);
     expect(e.routes.find((r) => r.id === "far")?.coverage).toBe(0);
+  });
+});
+
+/**
+ * The hot loops of `bestDirection` and `enclosingBall` are written out by component for speed (the scout's
+ * full Stanton scan went from 9.6 s to 3.2 s in snare mode, 5.5 s to 3.1 s dampening). These are the plain
+ * versions they replaced; the fast ones must give the same numbers to the last bit.
+ */
+describe("fast solver loops match the plain ones", () => {
+  type Axis = { dir: Vec3; length: number; spread: number };
+  const need = (a: Axis, u: Vec3) => {
+    const c = dot(u, a.dir);
+    if (c <= 0) return 1 - c;
+    const coneSlope = a.length > 0 ? a.spread / a.length : 0;
+    return Math.sqrt(Math.max(0, 1 - c * c)) + coneSlope * c;
+  };
+  const worst = (list: Axis[], u: Vec3) => {
+    let value = -Infinity;
+    let index = 0;
+    for (let i = 0; i < list.length; i++) {
+      const n = need(list[i], u);
+      if (n > value) {
+        value = n;
+        index = i;
+      }
+    }
+    return { value, index };
+  };
+  const refine = (start: Vec3, cost: (u: Vec3) => number, step = 0.2): Vec3 => {
+    let best = start;
+    let bestCost = cost(best);
+    for (let iteration = 0; iteration < 400 && step > 1e-13; iteration++) {
+      const [e1, e2] = tangentBasis(best);
+      let improved = false;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+        const candidate = normalize(add(best, add(scale(e1, a * step), scale(e2, b * step))));
+        const c = cost(candidate);
+        if (c < bestCost) {
+          best = candidate;
+          bestCost = c;
+          improved = true;
+        }
+      }
+      if (!improved) step /= 2;
+    }
+    return best;
+  };
+  const plainDirection = (d: Vec3, routes: Route[]) => {
+    const list = routes.map((r) => {
+      const v = sub(r.origin, d);
+      return { dir: normalize(v), length: length(v), spread: r.spread };
+    });
+    let u = normalize(list.reduce<Vec3>((sum, a) => add(sum, a.dir), [0, 0, 0]));
+    if (!Number.isFinite(u[0]) || length(u) === 0) u = list[0].dir;
+    for (let k = 1; k <= 300; k++) {
+      const { index } = worst(list, u);
+      u = normalize(add(u, scale(sub(list[index].dir, u), 1 / (k + 1))));
+    }
+    u = refine(u, (v) => worst(list, v).value);
+    return { direction: u, phi: worst(list, u).value };
+  };
+  const reachNeeded = (points: DropPoint[], p: Vec3) => {
+    let value = 0;
+    for (const point of points) value = Math.max(value, length(sub(point.point, p)) + point.spread);
+    return value;
+  };
+  const plainBall = (points: DropPoint[], iterations: number) => {
+    let centre = scale(points.reduce<Vec3>((sum, p) => add(sum, p.point), [0, 0, 0]), 1 / points.length);
+    for (let k = 1; k <= iterations; k++) {
+      let far = points[0];
+      let farValue = -Infinity;
+      for (const point of points) {
+        const d = length(sub(point.point, centre)) + point.spread;
+        if (d > farValue) {
+          farValue = d;
+          far = point;
+        }
+      }
+      centre = add(centre, scale(sub(far.point, centre), 1 / (k + 1)));
+    }
+    let radius = reachNeeded(points, centre);
+    const axes: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    for (let step = radius * 0.1; step > 0.01; ) {
+      let improved = false;
+      for (const axis of axes) {
+        const candidate = add(centre, scale(axis, step));
+        const r = reachNeeded(points, candidate);
+        if (r < radius) {
+          centre = candidate;
+          radius = r;
+          improved = true;
+        }
+      }
+      if (!improved) step /= 2;
+    }
+    return { centre, radius };
+  };
+  // A small fixed generator, so a failure can be replayed.
+  const random = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+
+  it("bestDirection", () => {
+    const next = random(7);
+    for (let trial = 0; trial < 60; trial++) {
+      const d: Vec3 = [(next() - 0.5) * 4e10, (next() - 0.5) * 4e10, (next() - 0.5) * 1e9];
+      const routes = Array.from({ length: 1 + Math.floor(next() * 12) }, (_, i) =>
+        route(String(i), add(d, [(next() - 0.5) * 6e10, (next() - 0.5) * 6e10, (next() - 0.5) * 6e9]), next() < 0.3 ? 0 : next() * 2e6),
+      );
+      expect(bestDirection(d, routes)).toEqual(plainDirection(d, routes));
+    }
+    // Degenerate: every route on top of the destination.
+    expect(bestDirection(dest, [route("a", dest)])).toEqual(plainDirection(dest, [route("a", dest)]));
+  });
+
+  it("enclosingBall", () => {
+    const next = random(11);
+    for (let trial = 0; trial < 60; trial++) {
+      const points = Array.from({ length: 1 + Math.floor(next() * 15) }, (_, i) => ({
+        id: String(i),
+        point: [1e10 + (next() - 0.5) * 6e4, -3e9 + (next() - 0.5) * 6e4, (next() - 0.5) * 2e4] as Vec3,
+        spread: next() * 3_000,
+      }));
+      for (const iterations of [60, 400]) expect(enclosingBall(points, iterations)).toEqual(plainBall(points, iterations));
+    }
   });
 });

@@ -20,7 +20,9 @@ import {
   type Evaluation,
   type Route,
 } from "./solver";
-import { findPath, obstructions } from "./routing";
+import { MARKER_ARRIVAL } from "./markers";
+import { carried, hostOf } from "./spin";
+import { findPath, obstructions, stopOverOf } from "./routing";
 import type { Body } from "./types";
 import { add, closestOnSegment, distance, dot, normalize, scale, sub, type Vec3 } from "./vec";
 
@@ -32,6 +34,16 @@ const DEFAULT_ARRIVAL = 20_000;
 const POINT_SPREAD = 10_000;
 
 export const arrivalOf = (body: Body): number => body.arrival ?? DEFAULT_ARRIVAL;
+
+/**
+ * How far to the side of the straight line a jump ends, metres. Measured: every
+ * stop at a Lagrange point, station, jump point or orbital marker sits this far
+ * off the line from start to target, square to it (19 readings, 989 to 1,001 m).
+ * Which side is not predictable and the game files do not have it, so it is a
+ * ring round the drop point. Planets and moons show the same at the moment of
+ * the drop; after that the ship is carried by the turn.
+ */
+export const ARRIVAL_OFFSET = 1_000;
 
 /**
  * How far from an origin's centre a target may spool. Around a planet or moon
@@ -67,6 +79,37 @@ export interface Security {
   jammedBy: Body[];
   /** Nearest armistice zone, if the system has any. */
   armistice?: ArmisticeGap;
+  /** The armistice zone that switches the device off here (see `disabledBy`), if any. */
+  disabledBy?: Body;
+}
+
+/**
+ * How close to an armistice zone a device still works, metres, from the game
+ * files (`pulseGreenZoneCheckRange`, `jammerGreenZoneCheckRange`, the same on
+ * every player device). Inside it the HUD reads "Q SNARE DEACTIVATED (GREEN
+ * ZONE)" or "Q DAMPENER DEACTIVATED (GREEN ZONE)". That it switches the device
+ * off is read from those names; whether the range is to the zone's edge or its
+ * centre is not in the files, so the planner takes the edge, the safe reading.
+ * Not tested in game.
+ */
+export const GREEN_ZONE: Record<Mode, number> = { snare: 30_000, dampen: 4_000 };
+
+/**
+ * The armistice zone that switches a device at `point` off: the nearest one
+ * whose edge is closer than `range` (see `GREEN_ZONE`). Undefined when none is.
+ */
+export function disabledBy(point: Vec3, bodies: Body[], range: number): Body | undefined {
+  let best: Body | undefined;
+  let nearest = Infinity;
+  for (const b of bodies) {
+    if (!b.armistice || b.on) continue;
+    const gap = distance(point, b.pos) - b.armistice;
+    if (gap < range && gap < nearest) {
+      best = b;
+      nearest = gap;
+    }
+  }
+  return best;
 }
 
 /** Places whose monitor zone jammer covers `point`: a comm dead zone. Nearest first. */
@@ -109,6 +152,45 @@ export function nearestArmistice(point: Vec3, reach: number, bodies: Body[]): Ar
  */
 export function effectiveArrival(dest: Body, standoff: number): number {
   return dest.armistice ? Math.max(arrivalOf(dest), dest.armistice + standoff) : arrivalOf(dest);
+}
+
+/**
+ * The arrival radius a snare's corridor is solved against: `effectiveArrival`,
+ * pushed out further when the device would sit within `greenZone` of the
+ * destination's own armistice zone, where the game switches it off. This one
+ * holds whether or not the pilot cares about the armistice.
+ */
+export function snareArrival(dest: Body, standoff: number, radius: number, greenZone = GREEN_ZONE.snare): number {
+  const arrival = effectiveArrival(dest, standoff);
+  return dest.armistice ? Math.max(arrival, dest.armistice + greenZone - radius) : arrival;
+}
+
+/**
+ * Where to catch traffic bound for `dest`: the place itself, or, for a gateway
+ * station, the hidden jump point every far jump stops at first. The hop on from
+ * the jump point is 39 to 52 km in Stanton, so it starts too close in for a
+ * snare of `reach` to sit on it outside the station's arrival sphere: the last
+ * run worth catching is the one into the jump point. Measured: G3 and J4 stop
+ * 18,000 m short of the jump point + 1,000 m to the side, G4 hops on to the
+ * gateway and stops 24,000 m short.
+ */
+export function catchDest(dest: Body, bodies: Body[], reach: number): Body {
+  if (dest.kind !== "jump" || dest.hidden) return dest;
+  const stop = stopOverOf(dest, bodies);
+  if (!stop || stop.kind !== "jump" || !stop.hidden) return dest;
+  return distance(stop.pos, dest.pos) - arrivalOf(stop) < arrivalOf(dest) + reach ? stop : dest;
+}
+
+/**
+ * For a snare leg into a place picked by hand whose traffic is better caught
+ * elsewhere (a gateway: see `catchDest`), the place to plan it at instead;
+ * undefined when the leg is fine as it is. A dampener waits at the arrival
+ * sphere itself, so this is for snare legs only.
+ */
+export function catchElsewhere(leg: Leg, bodies: Body[]): Body | undefined {
+  if (leg.mode !== "snare") return undefined;
+  const at = catchDest(leg.dest, bodies, leg.reach);
+  return at.id !== leg.dest.id ? at : undefined;
 }
 
 export interface Blockage {
@@ -158,18 +240,86 @@ export interface PlanInput {
   dampenRange?: number;
   /** Distance to keep between the snare sphere and an armistice zone, metres. */
   standoff?: number;
+  /** How close to an armistice zone the device still works, metres; `GREEN_ZONE` for the mode when unset. */
+  greenZone?: number;
 }
 
 export { obstructions };
 
 /**
- * The route as the game plots it: unchanged when the straight line to `dest`
- * is clear, and otherwise restarted from the last orbital marker the jump has
- * to stop at. A target drops out there and spools again, so the final run comes
- * from the marker, give or take `drift`. A route with no clear way round is
- * returned as it is, and shows up as blocked.
+ * Spread of a route that restarts at a stop: the target drops out there and
+ * spools again. Never below the 1,000 m the drop itself lands off the line.
  */
-export function plotted(route: Route, dest: Body, bodies: Body[], drift: number): Route {
+const restartSpread = (drift: number) => Math.max(drift, ARRIVAL_OFFSET);
+
+/**
+ * How long a ship sits at a stop-over before it jumps on, seconds: shortest
+ * and longest. Measured: 23 prompt continuations in the log took 10.1 to 25.9 s
+ * from drop to drop, less the planner's own travel time for the second run,
+ * median about 17 s. One pilot, two drives (VK-00, XL-1), times to the whole
+ * second. Other pilots, slower drives and NPCs are not measured; one that
+ * waits longer restarts from farther round. The old model, [12, 45] s from the
+ * drives' cooldown and spool, was under-run by the readings.
+ */
+export const STOP_DWELL: [number, number] = [10, 26];
+
+/**
+ * Where a route restarts after dropping out at `point`. A stop inside a
+ * body's rotating zone (a planet's or moon's arrival sphere) does not hold
+ * still: the ship is carried round with the body while it cools down and
+ * spools, 739 m/s on Hurston's arrival sphere and 2,728 m/s on Crusader's
+ * (measured: see `hostOf`). So the restart is the middle of the arc it rides
+ * during `STOP_DWELL`, and the spread takes in half that arc on top of the
+ * drift. Outside any zone the stop is the point itself.
+ */
+export function restartAt(point: Vec3, bodies: Body[], drift: number): { origin: Vec3; spread: number } {
+  const host = hostOf(point, bodies);
+  if (!host) return { origin: point, spread: restartSpread(drift) };
+  const origin = carried(point, host, (STOP_DWELL[0] + STOP_DWELL[1]) / 2);
+  const half = distance(origin, carried(point, host, STOP_DWELL[1]));
+  return { origin, spread: Math.max(Math.hypot(drift, half), ARRIVAL_OFFSET) };
+}
+
+/**
+ * Spread of a route restarted at an orbital marker it stopped at: the stop
+ * lands 1,000 m short of the marker and 1,000 m to the side, so √2 km from it.
+ * Measured at Q2, T2 and T4: 1,414.2 to 1,414.7 m.
+ */
+export const MARKER_STOP_SPREAD = Math.hypot(MARKER_ARRIVAL, ARRIVAL_OFFSET);
+
+/**
+ * The route as the game plots it. A far start to a place that belongs to
+ * something bigger first jumps to that (see `stopOverOf`): the route is
+ * restarted on the stop-over's arrival sphere, on the side it came from, once
+ * the start is outside the stop-over's adoption radius. On a turning body's
+ * sphere the ship is carried while it waits, so the restart is moved along
+ * with it (see `restartAt`). Then, if the straight
+ * line on to `dest` is blocked, it is restarted from the last orbital marker the
+ * jump has to stop at. These stops are the game's own, not the pilot's choice:
+ * every one measured sits at the arrival radius + 1,000 m to the side (22+
+ * stops), so the restart's spread is that offset (or the carried arc), not the
+ * route-change drift. A route with no clear way round is returned as it was at
+ * that point, and shows up as blocked.
+ */
+export function plotted(route: Route, dest: Body, bodies: Body[]): Route {
+  const stop = stopOverOf(dest, bodies);
+  if (stop?.adoption && distance(route.origin, stop.pos) > stop.adoption) {
+    const before = findPath(route.origin, stop.pos, bodies, new Set([stop.id]));
+    if (before) {
+      const cameFrom = before[before.length - 1]?.pos ?? route.origin;
+      const dropped = add(stop.pos, scale(normalize(sub(cameFrom, stop.pos)), arrivalOf(stop)));
+      const { origin: at, spread } = restartAt(dropped, bodies, 0);
+      route = {
+        ...route,
+        label: `${route.label} › ${stop.name}`,
+        origin: at,
+        spread,
+        from: route.from ?? route.origin,
+        via: [...(route.via ?? []), ...before.map((b) => ({ id: b.id, name: b.name, pos: b.pos })), { id: stop.id, name: stop.name, pos: dropped }],
+      };
+    }
+  }
+
   const stops = findPath(route.origin, dest.pos, bodies, new Set([anchorOf(dest)]));
   const last = stops?.[stops.length - 1];
   if (!stops || !last) return route;
@@ -177,13 +327,17 @@ export function plotted(route: Route, dest: Body, bodies: Body[], drift: number)
     ...route,
     label: `${route.label} › ${last.name}`,
     origin: last.pos,
-    spread: drift,
+    spread: MARKER_STOP_SPREAD,
     from: route.from ?? route.origin,
     via: [...(route.via ?? []), ...stops.map((b) => ({ id: b.id, name: b.name, pos: b.pos }))],
   };
 }
 
-/** Where each route ends its jump: on the arrival sphere, on the side it came from. */
+/**
+ * Where each route ends its jump: on the arrival sphere, on the side it came
+ * from. The point is the centre of the ring the drop really lands on, so the
+ * spread carries `ARRIVAL_OFFSET` on top of the route's own.
+ */
 export function dropPoints(dest: Body, routes: Route[]): DropPoint[] {
   const arrival = arrivalOf(dest);
   return routes.map((r) => {
@@ -193,7 +347,7 @@ export function dropPoints(dest: Body, routes: Route[]): DropPoint[] {
       id: r.id,
       point: add(dest.pos, scale(normalize(v), arrival)),
       // The route's cone has narrowed to this by the time it reaches the sphere.
-      spread: total > 0 ? (r.spread * Math.min(arrival, total)) / total : 0,
+      spread: (total > 0 ? (r.spread * Math.min(arrival, total)) / total : 0) + ARRIVAL_OFFSET,
     };
   });
 }
@@ -203,6 +357,20 @@ export function evaluateLeg(leg: Leg, point: Vec3): Evaluation {
   return leg.mode === "dampen"
     ? evaluateDampen(leg.drops, point, leg.reach)
     : evaluate(leg.dest.pos, leg.routes, point, leg.reach);
+}
+
+/**
+ * How well the device of `leg` does at `point` against `solved`'s routes: the
+ * same plan solved again (later in the turn, say), with `leg`'s own reach and
+ * mode and only the routes `leg` is after. `leg` may be a fleet ship's, whose
+ * device differs from the lead's that `solved` was planned with.
+ */
+export function evaluateFor(leg: Leg, solved: Leg, point: Vec3): Evaluation {
+  const ids = new Set(leg.routes.map((r) => r.id));
+  return evaluateLeg(
+    { ...solved, reach: leg.reach, mode: leg.mode, routes: solved.routes.filter((r) => ids.has(r.id)), drops: solved.drops.filter((d) => ids.has(d.id)) },
+    point,
+  );
 }
 
 export function solveLeg(
@@ -216,6 +384,7 @@ export function solveLeg(
   mode: Mode = "snare",
   dampenRange = 0,
   standoff = 0,
+  greenZone = GREEN_ZONE[mode],
 ): Leg {
   const drops = dropPoints(dest, routes);
   const blocked: Blockage[] = [];
@@ -250,11 +419,17 @@ export function solveLeg(
       snare: position,
       evaluation,
       blocked,
-      security: { monitoredBy: monitoredAt(position, bodies), jammedBy: jammedAt(position, bodies), armistice: nearestArmistice(position, 0, bodies) },
+      security: {
+        monitoredBy: monitoredAt(position, bodies),
+        jammedBy: jammedAt(position, bodies),
+        armistice: nearestArmistice(position, 0, bodies),
+        disabledBy: disabledBy(position, bodies, greenZone),
+      },
     };
   }
 
-  const c = corridor(dest.pos, routes, { radius, arrival: effectiveArrival(dest, standoff) });
+  // Never inside the destination's own green-zone cut-off, whatever the stand-off.
+  const c = corridor(dest.pos, routes, { radius, arrival: snareArrival(dest, standoff, radius, greenZone) });
   const t = Math.min(1, Math.max(0, placement));
 
   let dist = c.minDistance;
@@ -280,7 +455,12 @@ export function solveLeg(
     snare,
     evaluation: evaluate(dest.pos, routes, snare, radius),
     blocked,
-    security: { monitoredBy: monitoredAt(snare, bodies), jammedBy: jammedAt(snare, bodies), armistice: nearestArmistice(snare, radius, bodies) },
+    security: {
+      monitoredBy: monitoredAt(snare, bodies),
+      jammedBy: jammedAt(snare, bodies),
+      armistice: nearestArmistice(snare, radius, bodies),
+      disabledBy: disabledBy(snare, bodies, greenZone),
+    },
   };
 }
 
@@ -301,7 +481,7 @@ export function solvePlan(input: PlanInput): Leg[] {
 
   for (let i = 0; i < dests.length; i++) {
     const dest = dests[i];
-    routes = routes.map((r) => plotted(r, dest, input.bodies, input.drift));
+    routes = routes.map((r) => plotted(r, dest, input.bodies));
     legs.push(
       solveLeg(
         i,
@@ -314,17 +494,18 @@ export function solvePlan(input: PlanInput): Leg[] {
         input.mode,
         input.dampenRange,
         input.standoff,
+        input.greenZone,
       ),
     );
 
     // The next leg starts where this one drops the target: on the arrival
     // sphere, on the side the target came from, give or take its drift.
+    // On a turning body's sphere it is carried while it spools again.
     const arrival = arrivalOf(dest);
     routes = routes.map((r) => ({
       id: r.id,
       label: `${r.label} › ${dest.name}`,
-      origin: add(dest.pos, scale(normalize(sub(r.origin, dest.pos)), arrival)),
-      spread: input.drift,
+      ...restartAt(add(dest.pos, scale(normalize(sub(r.origin, dest.pos)), arrival)), input.bodies, input.drift),
     }));
     ignore = new Set([anchorOf(dest)]);
   }
@@ -336,8 +517,24 @@ export const ARRIVAL_SLACK = 2_000;
 
 export interface Approach {
   from: Body;
+  /** The place to select in game. */
   to: Body;
-  /** Distance left to `to` at the moment to drop out, metres. */
+  /**
+   * The place the jump to `to` stops at first (see `stopOverOf`), when it does.
+   * The drop-out is then on one of the two runs: see `after`.
+   */
+  via?: Body;
+  /** With `via`: the drop-out is on the run from the stop on to `to`, not on the run to the stop. */
+  after?: boolean;
+  /**
+   * Every place the jump stops at before the run the drop-out is on, in order: the
+   * orbital markers it goes round a body by (see `findPath`), and `via` when `after`.
+   * Unset when the drop-out is on the first run.
+   */
+  stops?: Body[];
+  /** The run the drop-out is on, start and end: the line the ship really flies. */
+  line: [Vec3, Vec3];
+  /** Distance left to the end of that run (`via` before the stop, else `to`) at the moment to drop out, metres. */
   remaining: number;
   /** How far off the snare position that drop-out point is, metres. */
   miss: number;
@@ -345,11 +542,132 @@ export interface Approach {
   point: Vec3;
 }
 
+/** The place the current run of an approach ends at: what the distance readout counts down to. */
+export const approachTarget = (a: Approach): Body => (a.via && !a.after ? a.via : a.to);
+
+/** The runs flown before the one the drop-out is on: length and the arrival radius each ends at, metres. */
+export function hopsBefore(a: Approach): { length: number; arrival: number }[] {
+  const stops = a.stops ?? [];
+  return stops.map((stop, i) => ({ length: distance(i === 0 ? a.from.pos : stops[i - 1].pos, stop.pos), arrival: arrivalOf(stop) }));
+}
+
+/**
+ * The stop a jump from `from` to `to` makes first, if any: `to`'s stop-over,
+ * when the start is outside its adoption radius (the rule `plotted` uses).
+ */
+function firstStop(from: Vec3, to: Body, bodies: Body[]): Body | undefined {
+  const stop = stopOverOf(to, bodies);
+  return stop?.adoption && distance(from, stop.pos) > stop.adoption ? stop : undefined;
+}
+
+/** One run of a jump as flown, before any target point is known. */
+interface Run {
+  from: Body;
+  to: Body;
+  start: Vec3;
+  end: Body;
+  /** How far from `start` the run has to get before a drop-out counts as on it, metres. */
+  leaving: number;
+  via?: Body;
+  after?: boolean;
+  stops?: Body[];
+  /** Lines still to check for a body in the way before the run is offered: unset once routed round. */
+  check?: [Vec3, Vec3][];
+}
+
+const runCache = new WeakMap<Body[], Map<string, Run[]>>();
+
+/**
+ * Every run a pilot can drop out on, starting from `from`, the way `plotted`
+ * flies it: a stop-over first when the start is outside its adoption radius
+ * (the run to it, when it cannot be selected itself, and the run on from where
+ * the turn carries the ship while it waits, see `restartAt`).
+ *
+ * With `round`, a line with a body in the way is flown round by orbital
+ * markers (`findPath`) and the run is the last, clear one, from the last
+ * marker; a jump with no clear way round gives nothing. That costs a path
+ * search per pair, about 1 s over every pair in Stanton, so it is only done
+ * for one start. Without it the lines are straight and carry `check`: the
+ * caller drops a blocked one. Nothing is lost by that over all starts: the last
+ * run from a marker is the run from that marker, which is a start of its own
+ * (bar the star's hidden markers). Routed runs depend on the bodies only, so
+ * they are kept per body list and start; straight ones are cheaper to make again.
+ */
+function runsFrom(from: Body, selectable: Body[], bodies: Body[], round: boolean): Run[] {
+  let cache = runCache.get(bodies);
+  if (!cache) runCache.set(bodies, (cache = new Map()));
+  const known = round ? cache.get(from.id) : undefined;
+  if (known) return known;
+
+  // A line as flown from `a` to `end`: straight, to be checked later, or round any body in the way.
+  const flown = (a: Vec3, end: Body, ignore: string): { start: Vec3; stops: Body[]; check?: [Vec3, Vec3] } | undefined => {
+    if (!round) return { start: a, stops: [], check: [a, end.pos] };
+    const stops = findPath(a, end.pos, bodies, new Set([ignore]));
+    return stops && { start: stops[stops.length - 1]?.pos ?? a, stops };
+  };
+  const runs: Run[] = [];
+  const restarts = new Map<string, Vec3>();
+  for (const to of selectable) {
+    if (to.id === from.id) continue;
+    const via = firstStop(from.pos, to, bodies);
+    if (!via || via.id === from.id) {
+      const line = flown(from.pos, to, anchorOf(to));
+      if (line) {
+        runs.push({
+          from, to, start: line.start, end: to, leaving: line.stops.length ? 0 : arrivalOf(from),
+          ...(line.stops.length ? { stops: line.stops } : {}),
+          ...(line.check ? { check: [line.check] } : {}),
+        });
+      }
+      continue;
+    }
+    // To the stop, as `plotted` takes it: round any body in the way, then on from its arrival sphere.
+    const before = flown(from.pos, via, via.id);
+    if (!before) continue;
+    // The run to the stop is the same line as a jump to the stop itself, so only worth an entry of its own
+    // when the stop cannot be selected (a hidden jump point).
+    if (via.hidden) {
+      runs.push({
+        from, to, start: before.start, end: via, leaving: before.stops.length ? 0 : arrivalOf(from), via,
+        ...(before.stops.length ? { stops: before.stops } : {}),
+        ...(before.check ? { check: [before.check] } : {}),
+      });
+    }
+    // On from the stop: where the turn has carried the ship on a turning body's sphere (as `plotted`). Only a
+    // planet or moon has a rotating zone round its own arrival sphere; a Lagrange or jump point's lies in none.
+    // The same for every place beyond one stop, so worked out once per stop.
+    const restartKey = `${via.id}|${before.stops.length ? before.stops[before.stops.length - 1].id : ""}`;
+    let at = restarts.get(restartKey);
+    if (!at) {
+      const dropped = add(via.pos, scale(normalize(sub(before.start, via.pos)), arrivalOf(via)));
+      at = via.spin ? restartAt(dropped, bodies, 0).origin : dropped;
+      restarts.set(restartKey, at);
+    }
+    const on = flown(at, to, anchorOf(to));
+    if (!on) continue;
+    runs.push({
+      from, to, start: on.start, end: to, leaving: 0, via, after: true, stops: [...before.stops, via, ...on.stops],
+      // A run on from a stop needs the run to the stop to be clear as well.
+      ...(on.check && before.check ? { check: [on.check, before.check] } : {}),
+    });
+  }
+  if (round) cache.set(from.id, runs);
+  return runs;
+}
+
 /**
  * Ways to reach a point in open space: quantum from one location toward
- * another and drop out early. Ranked by how close the line passes; lines
- * blocked by a body, or that pass the point inside the target's arrival
- * radius or before leaving the start, are skipped.
+ * another and drop out early. Ranked by how close the line passes; lines that
+ * pass the point inside the target's arrival radius or before leaving the
+ * start are skipped.
+ *
+ * The line is the one the ship flies, not the straight one between the two
+ * places (see `runsFrom`): a jump that stops at a stop-over first is offered as
+ * its two runs, the run on starting where `plotted` restarts it. From a chosen
+ * start, a jump with a body in the way is offered as its last run, from the
+ * orbital marker it goes round by, with the stops; over every start it is
+ * skipped, its last run being the marker's own entry. The run to a stop the
+ * pilot can select is left to that place's own entry.
  */
 export function approaches(target: Vec3, bodies: Body[], options: { from?: Body; limit?: number } = {}): Approach[] {
   // Markers a pilot can actually select: not the star, not ones the star map
@@ -357,33 +675,47 @@ export function approaches(target: Vec3, bodies: Body[], options: { from?: Body;
   // Surface locations are left out too: they fly the same line as their body.
   const selectable = bodies.filter((b) => b.kind !== "star" && b.kind !== "asteroid" && !b.hidden && !b.on);
   const starts = options.from ? [options.from] : selectable;
-  const found: Approach[] = [];
+  const found: { a: Approach; check?: [Vec3, Vec3][] }[] = [];
 
   for (const from of starts) {
-    for (const to of selectable) {
-      if (to.id === from.id) continue;
-      const total = distance(from.pos, to.pos);
+    for (const r of runsFrom(from, selectable, bodies, !!options.from)) {
+      const total = distance(r.start, r.end.pos);
       if (total < 1) continue;
-      const hit = closestOnSegment(target, from.pos, to.pos);
+      const hit = closestOnSegment(target, r.start, r.end.pos);
       const remaining = (1 - hit.t) * total;
       const travelled = hit.t * total;
       // Past the arrival sphere a jump has already ended. A point on the
       // sphere itself is reached by simply finishing the jump, so allow a
       // little slack there: that is exactly where a dampener waits.
-      if (remaining < arrivalOf(to) - ARRIVAL_SLACK || travelled <= arrivalOf(from)) continue;
-      found.push({ from, to, remaining, miss: hit.distance, point: hit.point });
+      if (remaining < arrivalOf(r.end) - ARRIVAL_SLACK || travelled <= r.leaving) continue;
+      found.push({
+        a: {
+          from: r.from,
+          to: r.to,
+          ...(r.via ? { via: r.via } : {}),
+          ...(r.after ? { after: true } : {}),
+          ...(r.stops ? { stops: r.stops } : {}),
+          line: [r.start, r.end.pos],
+          remaining,
+          miss: hit.distance,
+          point: hit.point,
+        },
+        check: r.check,
+      });
     }
   }
 
   // Closest pass first, in 1 km steps; among equals, the shortest run-in,
   // which is the easiest drop-out to time.
-  found.sort((a, b) => Math.round(a.miss / 1000) - Math.round(b.miss / 1000) || a.remaining - b.remaining);
+  found.sort((x, y) => Math.round(x.a.miss / 1000) - Math.round(y.a.miss / 1000) || x.a.remaining - y.a.remaining);
   const out: Approach[] = [];
-  for (const candidate of found) {
+  // Nothing is ignored: `obstructions` already lets a run start or end inside a body, and a run on from a
+  // stop-over planet's arrival sphere that heads back through the planet is blocked, not a way in.
+  const none = new Set<string>();
+  for (const { a, check } of found) {
     if (out.length >= (options.limit ?? 5)) break;
-    const ignore = new Set([candidate.from.id, candidate.to.id]);
-    if (obstructions(candidate.from.pos, candidate.to.pos, bodies, ignore).length > 0) continue;
-    out.push(candidate);
+    if (check?.some(([p, q]) => obstructions(p, q, bodies, none).length > 0)) continue;
+    out.push(a);
   }
   return out;
 }
@@ -426,27 +758,29 @@ export function bestCatches(
     weights?: Weights;
     /** Distance to keep between the snare sphere and an armistice zone, metres. */
     standoff?: number;
-    /** How far a target may move after stopping at an orbital marker, metres. */
-    drift?: number;
+    /** How close to an armistice zone a snare still works, metres; `GREEN_ZONE.snare` when unset. */
+    greenZone?: number;
     /** Which places count as origins; all of them when unset. */
     include?: (body: Body) => boolean;
   },
 ): Catch[] {
   const weigh = (b: Body) => weightOf(b, options.weights);
-  const drift = options.drift ?? POINT_SPREAD;
   const include = options.include ?? (() => true);
   if (options.mode === "dampen") {
-    return bestHolds(bodies, dest, options.dampenRange ?? 0, options.spread, weigh, drift, include, options.limit);
+    return bestHolds(bodies, dest, options.dampenRange ?? 0, options.spread, weigh, include, options.limit);
   }
-  const corridorOptions = { radius: options.radius, arrival: effectiveArrival(dest, options.standoff ?? 0) };
+  const corridorOptions = { radius: options.radius, arrival: snareArrival(dest, options.standoff ?? 0, options.radius, options.greenZone) };
   const ignore = new Set([anchorOf(dest)]);
 
   // Surface locations stand for their body, which is already a candidate.
   const candidates = bodies
     .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest) && include(b))
+    // A gateway beside its jump point is the far end of the jump point's own hop, not an origin.
+    // (A planet's moons and stations, which also stop over at it, stay: they fly in from far off.)
+    .filter((b) => !(dest.kind === "jump" && stopOverOf(b, bodies)?.id === dest.id))
     .filter((b) => distance(b.pos, dest.pos) > corridorOptions.arrival + options.radius)
     // A jump with a body in the way comes in from that body's orbital marker instead.
-    .map((b) => ({ b, route: plotted({ id: b.id, label: b.name, origin: b.pos, spread: spreadOf(b, options.spread) }, dest, bodies, drift) }))
+    .map((b) => ({ b, route: plotted({ id: b.id, label: b.name, origin: b.pos, spread: spreadOf(b, options.spread) }, dest, bodies) }))
     .filter(({ b, route }) => obstructions(route.origin, dest.pos, bodies, new Set([...ignore, b.id])).length === 0)
     .map(({ b, route }) => ({
       route,
@@ -524,6 +858,21 @@ export function weightOf(body: Body, overrides?: Weights): number {
 }
 
 /**
+ * Traffic a catch at `dest` serves: its own weight plus that of every place
+ * whose jumps stop at it first (see `stopOverOf`), since a snare on the run in
+ * pulls those too. Hurston carries its stations and moons, a Lagrange point
+ * its station, a jump point its gateway. Each place is counted once.
+ */
+export function servedWeight(dest: Body, bodies: Body[], overrides?: Weights): number {
+  let total = weightOf(dest, overrides);
+  for (const b of bodies) {
+    if (b === dest || b.on || b.hidden || b.kind === "marker" || b.kind === "star") continue;
+    if (stopOverOf(b, bodies)?.id === dest.id) total += weightOf(b, overrides);
+  }
+  return total;
+}
+
+/**
  * Hand-set weights, folded onto the bodies that stand for them: a weight put
  * on a city lands on its planet, which is the candidate the search uses.
  */
@@ -568,7 +917,6 @@ function bestHolds(
   range: number,
   spread: SpreadMode,
   weigh: (body: Body) => number,
-  drift: number,
   include: (body: Body) => boolean,
   limit?: number,
 ): Catch[] {
@@ -576,7 +924,7 @@ function bestHolds(
   const plottedRoutes = bodies
     .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest) && include(b))
     .filter((b) => distance(b.pos, dest.pos) > arrivalOf(dest))
-    .map((b) => ({ b, route: plotted({ id: b.id, label: b.name, origin: b.pos, spread: spreadOf(b, spread) }, dest, bodies, drift) }))
+    .map((b) => ({ b, route: plotted({ id: b.id, label: b.name, origin: b.pos, spread: spreadOf(b, spread) }, dest, bodies) }))
     .filter(({ b, route }) => obstructions(route.origin, dest.pos, bodies, new Set([...ignore, b.id])).length === 0);
   const origins = plottedRoutes.map((x) => x.b);
   const drops = dropPoints(
@@ -644,6 +992,8 @@ export interface FlyOut {
   from: Body;
   /** The marker to point the nose at. */
   toward: Body;
+  /** Set when a jump to `toward` heads for this stop-over first: the line flown is the one to it. */
+  via?: Body;
   /** How far from `from`'s centre the spot is, metres: what its marker reads on arrival. */
   distance: number;
   /** How far off that line the spot sits, metres. */
@@ -654,6 +1004,9 @@ export interface FlyOut {
  * The no-timing way to a spot: start at `from`, point at another marker, and
  * fly until `from` is `distance` behind. Picks the marker whose line passes
  * closest to the spot. Undefined when no marker lies on the spot's side.
+ *
+ * The line is the one a jump to that marker really takes: toward its stop-over
+ * when it has one from here (a Lagrange station is flown by way of its point).
  */
 export function flyOut(spot: Vec3, from: Body, bodies: Body[]): FlyOut | undefined {
   const rel = sub(spot, from.pos);
@@ -661,13 +1014,40 @@ export function flyOut(spot: Vec3, from: Body, bodies: Body[]): FlyOut | undefin
   let best: FlyOut | undefined;
   for (const toward of bodies) {
     if (toward.kind === "star" || toward.kind === "asteroid" || toward.hidden || toward.on || anchorOf(toward) === anchorOf(from)) continue;
-    const dir = normalize(sub(toward.pos, from.pos));
+    const via = firstStop(from.pos, toward, bodies);
+    if (via && anchorOf(via) === anchorOf(from)) continue;
+    const dir = normalize(sub((via ?? toward).pos, from.pos));
     const along = dot(rel, dir);
     if (along <= 0) continue;
     const miss = Math.sqrt(Math.max(0, out * out - along * along));
-    if (!best || miss < best.miss) best = { from, toward, distance: out, miss };
+    // Among equal lines, the marker that is itself on the line names it best.
+    if (!best || miss < best.miss - 0.5 || (miss < best.miss + 0.5 && !via && best.via)) best = { from, toward, ...(via ? { via } : {}), distance: out, miss };
   }
   return best;
+}
+
+/**
+ * The way to name for reaching a spot planned at `from`: the no-timing line
+ * out of `from` (`flyOut`) when it passes within the device's `reach`, else the
+ * closest quantum line from anywhere (`approaches`) when that passes closer. A
+ * Lagrange or gateway station's own markers can all lie well off the spot (a
+ * HUR-L1 Green Glade plan from ArcCorp and microTech: 32 km), while the run on
+ * from the stop-over passes right by it.
+ */
+export function wayToSpot(spot: Vec3, from: Body, bodies: Body[], reach: number): { out?: FlyOut; approach?: Approach } {
+  const out = flyOut(spot, from, bodies);
+  if (out && out.miss <= reach) return { out };
+  const [approach] = approaches(spot, bodies, { limit: 1 });
+  if (approach && (!out || approach.miss < out.miss)) return { ...(out ? { out } : {}), approach };
+  return out ? { out } : {};
+}
+
+/** The line flown to a spot read from `wayToSpot`'s approach, in a few words. */
+export function describeApproach(a: Approach): string {
+  const end = approachTarget(a);
+  const left = a.remaining <= arrivalOf(end) + ARRIVAL_SLACK ? "finish the jump" : `drop out with ${Math.round(a.remaining / 1000).toLocaleString("en-US")} km left to ${end.name}`;
+  const stops = [...(a.stops ?? []), ...(a.via && !a.after ? [a.via] : [])];
+  return `fly ${a.from.name} → ${a.to.name}${stops.length ? `, it stops at ${stops.map((s) => s.name).join(", then ")}` : ""}; ${left}`;
 }
 
 /**

@@ -10,7 +10,11 @@ import {
   anchorWeights,
   approaches,
   bestCatches,
+  disabledBy,
   effectiveArrival,
+  evaluateFor,
+  evaluateLeg,
+  GREEN_ZONE,
   jammedAt,
   monitoredAt,
   nearestArmistice,
@@ -94,7 +98,8 @@ describe("solvePlan", () => {
     expect(lorville).toMatchObject({ kind: "city", on: named("Hurston").id, pos: named("Hurston").pos });
     expect(spreadOf(lorville, "auto")).toBe(1_050_000);
 
-    const dest = named("ARC-L1 Wide Forest Station").id;
+    // ARC L1 itself: a jump to its station would stop at the point first, which is not what this is about.
+    const dest = named("ARC L1").id;
     const [city] = solvePlan({ ...base, originIds: [lorville.id], destIds: [dest] });
     const [planet] = solvePlan({ ...base, originIds: [named("Hurston").id], destIds: [dest] });
     expect(city.snare).toEqual(planet.snare);
@@ -152,6 +157,63 @@ describe("approaches", () => {
   });
 });
 
+describe("approaches and stop-overs", () => {
+  const crusader = named("Crusader");
+  const station = named("HUR-L1 Green Glade Station");
+  const point = named("HUR L1");
+  const toward = (a: Body["pos"], b: Body["pos"], back: number) => {
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    return a.map((v, i) => v + ((b[i] - v) * (d - back)) / d) as unknown as Body["pos"];
+  };
+
+  it("does not offer the straight line to a station the jump reaches by way of its Lagrange point", () => {
+    // 2 Mm short of the station on the straight line from Crusader: no ship flies that line.
+    const spot = toward(crusader.pos, station.pos, 2_000_000);
+    const found = approaches(spot, stanton.bodies, { from: crusader, limit: 1000 });
+    const direct = found.find((a) => a.to.id === station.id && !a.via);
+    expect(direct).toBeUndefined();
+    // What is offered for the station is a run really flown, and none of them passes the spot.
+    for (const a of found.filter((x) => x.to.id === station.id)) {
+      expect(a.via?.id).toBe(point.id);
+      expect(a.miss).toBeGreaterThan(100_000);
+    }
+  });
+
+  it("offers a spot on the run from the point to the station as the second run", () => {
+    const at = toward(point.pos, crusader.pos, Math.hypot(...point.pos.map((v, i) => v - crusader.pos[i])) - 1_000);
+    const spot = toward(at, station.pos, 2_000_000);
+    const [best] = approaches(spot, stanton.bodies, { from: crusader, limit: 1 });
+    expect(best.to.id).toBe(station.id);
+    expect(best.via?.id).toBe(point.id);
+    expect(best.after).toBe(true);
+    expect(best.miss).toBeLessThan(1);
+    expect(best.remaining).toBeCloseTo(2_000_000, -1);
+    // The run starts on the point's arrival sphere, 1 km out, on Crusader's side.
+    expect(Math.hypot(...best.line[0].map((v, i) => v - point.pos[i]))).toBeCloseTo(1_000, 0);
+  });
+
+  it("goes direct from inside the stop-over's adoption radius", () => {
+    const magda = named("Magda");
+    const harbor = named("Everus Harbor");
+    const spot = toward(magda.pos, harbor.pos, 10_000_000);
+    const found = approaches(spot, stanton.bodies, { from: magda, limit: 40 });
+    const line = found.find((a) => a.to.id === harbor.id)!;
+    expect(line.via).toBeUndefined();
+    expect(line.miss).toBeLessThan(1);
+  });
+
+  it("flies out along the line to the stop-over, not to the station behind it", () => {
+    // A spot on the line Crusader to HUR L1, which is where a jump to the station really goes.
+    const spot = toward(crusader.pos, point.pos, 20_000_000_000);
+    const out = flyOut(spot, crusader, stanton.bodies)!;
+    // The point is hidden on the star map, so the station names the line.
+    expect(point.hidden).toBe(true);
+    expect(out.toward.id).toBe(station.id);
+    expect(out.via?.id).toBe(point.id);
+    expect(out.miss).toBeLessThan(1);
+  });
+});
+
 describe("dampen mode", () => {
   const dampen = { ...base, mode: "dampen" as const, dampenRange: 4000 };
 
@@ -167,7 +229,9 @@ describe("dampen mode", () => {
   });
 
   it("holds two close drop-out points from between them, and not two far ones", () => {
-    const dest = named("ARC-L1 Wide Forest Station");
+    // A station reached directly: a jump to ARC-L1 stops at its Lagrange point first,
+    // so every far start drops out on the same line.
+    const dest = named("MIC-L1 Shallow Frontier Station");
     const near = solvePlan({
       ...dampen,
       spread: "exact",
@@ -188,10 +252,12 @@ describe("dampen mode", () => {
     expect(far.evaluation.coverage).toBeLessThan(1);
   });
 
-  it("is reached by simply finishing the jump from the origin", () => {
+  it("is reached by simply finishing the jump from the last stop", () => {
     const dest = named("ARC-L1 Wide Forest Station");
     const [leg] = solvePlan({ ...dampen, spread: "exact", originIds: [named("Hurston").id], destIds: [dest.id] });
-    const [best] = approaches(leg.snare, stanton.bodies, { from: named("Hurston"), limit: 1 });
+    // From Hurston the jump stops at ARC L1 first; the last run is from there.
+    expect(leg.routes[0].via?.map((v) => v.id)).toEqual([named("ARC L1").id]);
+    const [best] = approaches(leg.snare, stanton.bodies, { from: named("ARC L1"), limit: 1 });
     expect(best.to.id).toBe(dest.id);
     expect(best.miss).toBeLessThan(100);
     expect(best.remaining).toBeCloseTo(24_000, -2);
@@ -246,7 +312,8 @@ describe("bestCatches", () => {
 });
 
 describe("bestCatches for a dampener", () => {
-  const dest = named("ARC-L1 Wide Forest Station");
+  // Reached directly: every far jump to ARC-L1 comes in from its Lagrange point, so one spot holds them all.
+  const dest = named("MIC-L1 Shallow Frontier Station");
   const options = { radius: 20_000, spread: "auto" as const, mode: "dampen" as const, dampenRange: 12_000 };
   const holds = bestCatches(stanton.bodies, dest, options);
 
@@ -303,6 +370,8 @@ describe("traffic weights", () => {
 
 describe("armistice and monitored zones", () => {
   const station = named("ARC-L1 Wide Forest Station");
+  // A station reached directly, for the scout: every far jump to ARC-L1 comes in from its Lagrange point.
+  const direct = named("MIC-L1 Shallow Frontier Station");
   const pyro = universe.systems.find((s) => s.name === "Pyro")!;
 
   it("come from the game files", () => {
@@ -347,12 +416,12 @@ describe("armistice and monitored zones", () => {
   });
 
   it("keep best-catch groups honest under a stand-off", () => {
-    const wide = bestCatches(stanton.bodies, station, { radius: 20_000, spread: "auto", standoff: 0 });
-    const tight = bestCatches(stanton.bodies, station, { radius: 20_000, spread: "auto", standoff: 200_000 });
+    const wide = bestCatches(stanton.bodies, direct, { radius: 20_000, spread: "auto", standoff: 0 });
+    const tight = bestCatches(stanton.bodies, direct, { radius: 20_000, spread: "auto", standoff: 200_000 });
     // Farther out the routes have spread more, so one spot holds fewer of them.
     expect(tight[0].originIds.length).toBeLessThan(wide[0].originIds.length);
     for (const group of tight) {
-      const [leg] = solvePlan({ ...base, standoff: 200_000, originIds: group.originIds, destIds: [station.id] });
+      const [leg] = solvePlan({ ...base, standoff: 200_000, originIds: group.originIds, destIds: [direct.id] });
       expect(leg.corridor.feasible).toBe(true);
       expect(leg.security.armistice!.gap).toBeGreaterThanOrEqual(200_000 - 1);
     }
@@ -360,7 +429,8 @@ describe("armistice and monitored zones", () => {
 });
 
 describe("hand-set weights", () => {
-  const dest = named("ARC-L1 Wide Forest Station");
+  // Reached directly: every far jump to ARC-L1 comes in from its Lagrange point, so one group holds them all.
+  const dest = named("MIC-L1 Shallow Frontier Station");
   const options = { radius: 20_000, spread: "auto" as const };
 
   it("override the baked weight, for a place and for what sits on it", () => {
@@ -489,7 +559,8 @@ describe("jammer dead zones", () => {
 
 describe("ease of reach", () => {
   it("points the flight out at the marker whose line passes the spot", () => {
-    const [leg] = solvePlan({ ...base, originIds: [named("Hurston").id], destIds: ["RR_ARC_L1"] });
+    // MIC-L1 is reached directly; a jump to ARC-L1 would come in from its Lagrange point.
+    const [leg] = solvePlan({ ...base, originIds: [named("Hurston").id], destIds: ["RR_MIC_L1"] });
     const out = flyOut(leg.snare, leg.dest, stanton.bodies)!;
     expect(out.toward.name).toBe("Hurston");
     expect(out.distance).toBeCloseTo(leg.distance, 0);
@@ -516,5 +587,68 @@ describe("narrowing the search", () => {
     expect(bestCatches(bodies, dest, { ...options, include: () => false })).toEqual([]);
     const held = bestCatches(bodies, dest, { ...options, mode: "dampen", dampenRange: 12_000, include: (b) => groupOf(b) === "jump" });
     for (const c of held) for (const id of c.originIds) expect(byId.get(id)!.kind).toBe("jump");
+  });
+});
+
+describe("green-zone cut-off (game files)", () => {
+  it("is baked from the device: 30 km for the snare, 4 km for the dampener", () => {
+    const mantis = universe.interdictors.find((i) => i.id === "RSI_Mantis")!;
+    expect(mantis).toMatchObject({ snareGreenZone: 30_000, dampenGreenZone: 4_000, activationTime: 3, fireTime: 5 });
+    expect(universe.interdictors.every((i) => i.snareGreenZone === GREEN_ZONE.snare && i.dampenGreenZone === GREEN_ZONE.dampen)).toBe(true);
+  });
+
+  it("keeps a snare 30 km clear of the destination's zone even with no stand-off", () => {
+    const grim = named("Grim HEX");
+    expect(grim.armistice).toBe(12_000);
+    const [leg] = solvePlan({ ...base, originIds: [named("Hurston").id], destIds: [grim.id], placement: 0, standoff: 0 });
+    expect(leg.distance).toBeGreaterThanOrEqual(42_000 - 1);
+    expect(leg.security.disabledBy).toBeUndefined();
+    // Without the cut-off the spot would be 38 km out, 26 km from the zone's edge.
+    const [old] = solvePlan({ ...base, originIds: [named("Hurston").id], destIds: [grim.id], placement: 0, standoff: 0, greenZone: 0 });
+    expect(old.distance).toBeCloseTo(38_000, 0);
+  });
+
+  it("names the zone that switches a device off", () => {
+    const everus = named("Everus Harbor");
+    const spot = [everus.pos[0], everus.pos[1], everus.pos[2] + everus.armistice! + 20_000] as [number, number, number];
+    expect(disabledBy(spot, stanton.bodies, 30_000)?.id).toBe(everus.id);
+    expect(disabledBy(spot, stanton.bodies, 4_000)).toBeUndefined();
+  });
+
+  it("does not move a plan made with the default stand-off", () => {
+    for (const name of ["Everus Harbor", "Port Tressler", "ARC-L1 Wide Forest Station", "Grim HEX"]) {
+      const plan = { ...base, originIds: [named("Hurston").id, named("microTech").id, named("ArcCorp").id], destIds: [named(name).id], standoff: 30_000 };
+      const [withCut] = solvePlan(plan);
+      const [without] = solvePlan({ ...plan, greenZone: 0 });
+      expect(withCut.distance, name).toBe(without.distance);
+    }
+  });
+
+  it("never flags a dampener on the drop points: every Stanton zone ends 6 km or more inside the arrival sphere", () => {
+    const zones = stanton.bodies.filter((b) => b.armistice && !b.on);
+    expect(zones).toHaveLength(24);
+    for (const zone of zones) {
+      expect(zone.arrival! - zone.armistice!, zone.name).toBeGreaterThanOrEqual(6_000);
+      const origins = ["Hurston", "ArcCorp", "microTech", "Crusader"].map((n) => named(n).id);
+      const [leg] = solvePlan({ ...base, originIds: origins, destIds: [zone.id], mode: "dampen", dampenRange: 12_000 });
+      expect(leg.security.disabledBy, zone.name).toBeUndefined();
+    }
+  });
+});
+
+describe("evaluateFor: a fleet ship's device against a re-solved plan", () => {
+  it("uses the ship's own reach, not the lead's the plan was solved with", () => {
+    const [solved] = solvePlan({ ...base, originIds: [named("Hurston").id, named("microTech").id], destIds: [named("Port Tressler").id] });
+    const ship = { ...solved, reach: 5_000, routes: solved.routes.slice(0, 1) };
+    // A spot 10 km off the lead's: inside a 20 km net, outside a 5 km one.
+    const side = Math.abs(solved.direction[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const d = solved.direction;
+    const cross = [d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]];
+    const n = Math.hypot(...cross);
+    const spot = solved.snare.map((v, i) => v + (cross[i] / n) * 10_000) as [number, number, number];
+    const lead = evaluateLeg({ ...solved, routes: solved.routes.slice(0, 1), drops: solved.drops.slice(0, 1) }, spot).coverage;
+    const own = evaluateFor(ship, solved, spot).coverage;
+    expect(own).toBe(evaluateLeg({ ...ship, drops: solved.drops.slice(0, 1) }, spot).coverage);
+    expect(own).toBeLessThan(lead);
   });
 });

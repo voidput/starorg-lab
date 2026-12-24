@@ -36,6 +36,8 @@ export interface Loc {
   q?: number;
   /** quantum obstruction radius (stars, planets, moons), metres */
   ob?: number;
+  /** quantum adoption radius, metres: from outside it a jump to one of this place's children stops here first */
+  ad?: number;
   /** hidden on the in-game star map */
   h?: 1;
   arm?: number;

@@ -44,9 +44,12 @@ function kindOf(location) {
   if (type === "Planet") return "planet";
   if (type === "Moon") return "moon";
   if (type === "JumpPoint" || /jump point|gateway/i.test(name)) return "jump";
-  if (/\bL[1-5]\b/.test(name) && type?.startsWith("Asteroid") && !/L[1-5]-/.test(name)) return "lagrange";
+  // Lagrange points were Asteroid until 5.0, LagrangePoint since. "CRU L1" is the point; "CRU L1-A" is a field
+  // beside it, kept with the asteroids as before.
+  const field = type?.startsWith("Asteroid") || type === "LagrangePoint";
+  if (/\bL[1-5]\b/.test(name) && field && !/L[1-5]-/.test(name)) return "lagrange";
   if (type?.startsWith("Manmade")) return "station";
-  if (type?.startsWith("Asteroid")) return "asteroid";
+  if (field) return "asteroid";
   return "other";
 }
 
@@ -74,6 +77,10 @@ for (const location of positioned) {
     name: location.name,
     kind,
     parent: location.parent ? key(location.parent) : undefined,
+    // The place whose object container holds this one, when that is not the star map parent: a Lagrange
+    // station inside its Lagrange point, a gateway station inside its jump point. Quantum routes follow it.
+    inside:
+      location.containerParent && location.containerParent !== location.parent ? key(location.containerParent) : undefined,
     pos: [location.position.x, location.position.y, location.position.z].map((v) => Math.round(v)),
     arrival: q.arrivalRadius,
     obstruction: q.obstructionRadius,
@@ -127,6 +134,15 @@ for (const location of starmap.locations) {
  * (`dampenRange`) stops ships near it from spooling. The game stores "no
  * snare" as a 1 m radius. AI, test and salvage variants of a ship are skipped,
  * as are ships carrying only the prototype device.
+ *
+ * The green-zone ranges are `pulseGreenZoneCheckRange` (snare) and
+ * `jammerGreenZoneCheckRange` (dampener): 30,000 m and 4,000 m on every player
+ * device. That the device is switched off inside that range of an armistice
+ * zone is read from the field names and the HUD strings "Q SNARE DEACTIVATED
+ * (GREEN ZONE)" and "Q DAMPENER DEACTIVATED (GREEN ZONE)"; whether the range
+ * counts from the zone's edge or its centre the files do not say.
+ * `activationTime` is `activationPhaseDuration_seconds` and `fireTime`
+ * `disperseChargeTimeSeconds`; the order they run in is inferred.
  */
 function interdictors() {
   const devices = new Map(
@@ -149,6 +165,10 @@ function interdictors() {
       chargeTime: device.stats.chargeTimeSecs,
       dischargeTime: device.stats.dischargeTimeSecs,
       cooldownTime: device.stats.cooldownTimeSecs,
+      snareGreenZone: device.stats.pulseGreenZoneCheckRange ?? 0,
+      dampenGreenZone: device.stats.jammerGreenZoneCheckRange ?? 0,
+      activationTime: device.stats.activationPhaseDuration_seconds ?? 0,
+      fireTime: device.stats.disperseChargeTimeSeconds ?? 0,
       drive: ship.loadout?.quantumDrives?.[0]?.item,
     });
   }

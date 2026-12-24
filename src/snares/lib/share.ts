@@ -1,5 +1,5 @@
 import type { Mode, SpreadMode, Weights } from "./plan";
-import type { Turns } from "./spin";
+import { signed, type Turns } from "./spin";
 
 /** Everything that defines a plan, and so everything a shared link carries. */
 export type Channel = "live" | "ptu";
@@ -34,8 +34,12 @@ export interface PlanState {
   careComms: boolean;
   /** Ships beyond the lead: what each does, and which interdictor it is (the lead's when unset). */
   fleet: FleetEntry[];
-  /** How far each turning planet or moon has turned, degrees, by body id. */
-  turns: Turns;
+  /**
+   * A pilot's fix to the turn clock, degrees off the clock's turn (-180 to 180), by body id: set by hand or
+   * from a pasted reading. Only bodies the pilot fixed are here; every other body follows the clock. Kept
+   * off the clock rather than as an angle, so a link or saved plan opened later still turns with the body.
+   */
+  turnFix: Turns;
 }
 
 export type FleetRole = "split" | "hold" | "backstop";
@@ -65,7 +69,7 @@ export const DEFAULT_STATE: PlanState = {
   careArmistice: true,
   careComms: true,
   fleet: [],
-  turns: {},
+  turnFix: {},
 };
 
 export function encodeState(state: PlanState): string {
@@ -90,11 +94,13 @@ export function encodeState(state: PlanState): string {
   if (state.fleet.length) p.set("f", state.fleet.map((m) => `${ROLE_CODE[m.role]}.${m.ship ?? ""}`).join(","));
   const weights = Object.entries(state.weights);
   if (weights.length) p.set("w", weights.map(([id, weight]) => `${id}:${weight}`).join(","));
-  // Whole turns say nothing; a tenth of a degree is under a kilometre for any place that turns.
-  const turns = Object.entries(state.turns)
-    .map(([id, degrees]) => [id, Math.round((((degrees % 360) + 360) % 360) * 10) / 10] as const)
-    .filter(([, degrees]) => degrees > 0 && degrees < 360);
-  if (turns.length) p.set("t", turns.map(([id, degrees]) => `${id}:${degrees}`).join(","));
+  // A fix to the turn clock, to a hundredth of a degree: 250 m at Hurston's markers, about what a good reading
+  // gives. A fix that rounds to nothing says nothing. (Links made before the clock carried angles under "t";
+  // those were right only at the moment they were set, so they are not read any more.)
+  const fix = Object.entries(state.turnFix)
+    .map(([id, degrees]) => [id, Math.round(signed(degrees) * 100) / 100] as const)
+    .filter(([, degrees]) => degrees !== 0);
+  if (fix.length) p.set("tf", fix.map(([id, degrees]) => `${id}:${degrees}`).join(","));
   return p.toString();
 }
 
@@ -138,13 +144,13 @@ export function decodeState(query: string): PlanState {
       })
       .filter((m): m is FleetEntry => !!m)
       .slice(0, MAX_FLEET),
-    turns: Object.fromEntries(
-      list(p.get("t"))
+    turnFix: Object.fromEntries(
+      list(p.get("tf"))
         .map((entry) => {
           const cut = entry.lastIndexOf(":");
           return [entry.slice(0, cut), Number(entry.slice(cut + 1))] as const;
         })
-        .filter(([id, degrees]) => /^[\w-]+$/.test(id) && Number.isFinite(degrees) && degrees > 0 && degrees < 360)
+        .filter(([id, degrees]) => /^[\w-]+$/.test(id) && Number.isFinite(degrees) && degrees !== 0 && degrees >= -180 && degrees <= 180)
         .slice(0, 12),
     ),
     weights: Object.fromEntries(

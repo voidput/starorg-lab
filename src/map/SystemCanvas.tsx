@@ -129,12 +129,15 @@ export const SystemCanvas = forwardRef<CanvasHandle, Props>(function SystemCanva
         ctx.save();
         ctx.beginPath();
         ctx.arc(x, y, Math.min(rp, 1e5), 0, Math.PI * 2);
-        ctx.globalAlpha = z.id === "mon" ? 0.04 : 0.1;
-        ctx.fillStyle = col;
-        ctx.fill();
+        // adoption is a line to cross, not an area: no wash (a planet's ring would tint the whole view from inside)
+        if (z.id !== "ad") {
+          ctx.globalAlpha = z.id === "mon" ? 0.04 : 0.1;
+          ctx.fillStyle = col;
+          ctx.fill();
+        }
         ctx.globalAlpha = 0.55;
         ctx.strokeStyle = col;
-        ctx.setLineDash(z.id === "mon" ? [5, 5] : []);
+        ctx.setLineDash(z.id === "mon" ? [5, 5] : z.id === "ad" ? [10, 4, 2, 4] : []);
         ctx.stroke();
         ctx.restore();
       }

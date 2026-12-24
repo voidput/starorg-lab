@@ -99,8 +99,22 @@ export function ShipTab({ p }: { p: Ready }) {
         {ship && (
           <Note>
             <span className="font-mono text-fg/85">{ship.device}</span>
-            {stock ? " as the game files have it" : " — values changed from the game files"}: {ship.chargeTime}s to charge,{" "}
-            {ship.dischargeTime}s to discharge.
+            {stock ? " as the game files have it" : " — values changed from the game files"}: {ship.chargeTime}s to charge; an unused
+            charge drains in {ship.dischargeTime}s.
+            {ship.activationTime !== undefined && ship.fireTime !== undefined && (
+              <>
+                {" "}
+                {ship.activationTime}s to activate, {ship.fireTime}s fire sequence (game files; the order they run in is inferred). How long
+                the net stays up is in no file: unknown.
+              </>
+            )}
+            {ship.snareGreenZone !== undefined && ship.dampenGreenZone !== undefined && (
+              <>
+                {" "}
+                Switched off within {formatDistance(ship.snareGreenZone)} (snare) and {formatDistance(ship.dampenGreenZone)} (dampener) of an
+                armistice zone (game files).
+              </>
+            )}
             {ship.snareRadius === 0 && " No snare: it cannot pull ships out of quantum."}
           </Note>
         )}

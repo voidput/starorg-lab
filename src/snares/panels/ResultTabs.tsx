@@ -10,7 +10,7 @@ import { ChoiceDetail, ChoiceList, KindDot, LinkButton, ListChoice, Note, PanelS
 import { LocationPicker } from "../components/LocationPicker";
 import { formatDistance, formatDuration, formatKm, formatPercent } from "../lib/format";
 import { speedAt, timeToReach } from "../lib/kinematics";
-import { ARRIVAL_SLACK, arrivalOf } from "../lib/plan";
+import { approachTarget, ARRIVAL_SLACK, arrivalOf, describeApproach, GREEN_ZONE, hopsBefore, STOP_DWELL } from "../lib/plan";
 import { MAX_FLEET } from "../lib/share";
 import type { Universe } from "../lib/types";
 import { distance } from "../lib/vec";
@@ -58,6 +58,14 @@ export function SpotTab({ p }: { p: Ready }) {
         </dd>
       </dl>
 
+      {leg.security.disabledBy && (
+        // The game's own cut-off, shown whether or not the pilot cares about the armistice.
+        <LawLine tone="bad" label="Switched off">
+          {leg.mode === "dampen" ? "Dampener" : "Snare"} is switched off here: within{" "}
+          {formatDistance((leg.mode === "dampen" ? p.ship?.dampenGreenZone : p.ship?.snareGreenZone) ?? GREEN_ZONE[leg.mode])} of{" "}
+          {leg.security.disabledBy.name}'s armistice zone (game files; counted from the zone's edge, which is not yet checked in game).
+        </LawLine>
+      )}
       {(state.careArmistice || state.careComms) && (
         <div className="mt-1">
           {state.careArmistice &&
@@ -114,14 +122,32 @@ export function SpotTab({ p }: { p: Ready }) {
 
       {hold && (
         <LawLine tone={hold.always || hold.seconds >= 600 ? "good" : "warnish"} label="Holds">
-          {hold.always
+          {hold.movers.length === 0 && hold.host
+            ? `Parked here you are inside ${hold.host.name}'s rotating zone and turn with it, ${formatDistance(hold.hostSpeed * 60)} a minute. The routes do not turn. ${
+                hold.always ? "This spot keeps its cover through it." : `About ${formatDuration(hold.seconds)} around this moment before you are carried off the lines.`
+              }`
+            : hold.always
             ? `${hold.movers.flatMap((c) => c.places.filter((pl) => !pl.on).map((pl) => pl.name)).join(", ")} turn${hold.movers.length === 1 && hold.movers[0].places.length === 1 ? "s" : ""} with ${hold.movers.map((c) => c.body.name).join(", ")}, but this spot keeps its cover through it.`
             : `About ${formatDuration(hold.seconds)} around this moment, then the turn carries the lines off the spot (${hold.movers
                 .flatMap((c) => c.places.filter((pl) => !pl.on).map((pl) => pl.name))
-                .join(", ")} at up to ${formatDistance(hold.fastest * 60)} a minute). Set the turn again and re-plan.`}
-          {hold.host && ` Parked here you are inside ${hold.host.name}'s rotating zone and turn with it; that is counted.`}
+                .join(", ")} at up to ${formatDistance(hold.fastest * 60)} a minute). The spot shown follows the turn clock and moves on with it; a ship parked here keeps cover about this long.`}
+          {hold.host && hold.movers.length > 0 && ` Parked here you are inside ${hold.host.name}'s rotating zone and turn with it; that is counted.`}
         </LawLine>
       )}
+
+      {(() => {
+        // A route that stops on a turning body's arrival sphere first restarts from where the turn has carried it.
+        const sphere = leg.routes.flatMap((r) => r.via ?? []).map((v) => p.byId.get(v.id)).find((b) => !!b?.spin && (b.kind === "planet" || b.kind === "moon"));
+        if (!sphere?.spin) return null;
+        const speed = (2 * Math.PI * arrivalOf(sphere)) / (sphere.spin * 3600);
+        return (
+          <LawLine tone="warnish" label="Stop-over">
+            Routes stop on {sphere.name}'s arrival sphere first and are carried by its turn, {formatDistance(speed)} a second, while they wait. The plan
+            takes a wait of {STOP_DWELL[0]} to {STOP_DWELL[1]} s (measured for one pilot, two drives). A target that waits longer leaves from
+            farther round, {formatDistance(speed * 10)} for every 10 s more, and can miss this spot.
+          </LawLine>
+        );
+      })()}
 
       {leg.corridor.feasible && !spotDampening && (!focusShip || focusShip.role === "lead" || focusShip.role === "split") && (
         <div className="mt-3">
@@ -175,9 +201,9 @@ export function SpotTab({ p }: { p: Ready }) {
                     {route.via && route.via.length > 0 && (
                       <span
                         className="mt-0.5 block text-[11px] text-warning-ink"
-                        title={`A body is in the way, so the game plots this jump through ${route.via.map((v) => v.name).join(", then ")}. The target drops out there and spools again.`}
+                        title={`The game plots this jump through ${route.via.map((v) => v.name).join(", then ")}. The target drops out there and spools again.`}
                       >
-                        stops at {route.via.length === 1 ? "the marker" : `${route.via.length} markers`} first
+                        stops at {route.via.length === 1 ? route.via[0].name : `${route.via.length} places`} first
                         {leg.index === 0 && (
                           <>
                             {" · "}
@@ -224,16 +250,22 @@ export function SpotTab({ p }: { p: Ready }) {
 }
 
 export function FlyTab({ p }: { p: Ready }) {
-  const { leg, outFromDest, start, bodies, routesIn, approachIndex, setApproachIndex, myDrive, universe, state, update } = p;
+  const { leg, outFromDest, approachOut, start, bodies, routesIn, approachIndex, setApproachIndex, myDrive, universe, state, update } = p;
   if (!leg) return null;
   return (
     <PanelSection title="Getting there">
       <Note className="mt-0">Quantum toward a marker and cut the drive early. Pick where you start, or see the closest lines from anywhere.</Note>
       {outFromDest && (
         <Note>
-          No timing needed: from {leg.dest.name}, point at {outFromDest.toward.name} and fly until {leg.dest.name} reads{" "}
+          No timing needed: from {leg.dest.name}, {outFromDest.via ? `set ${outFromDest.toward.name} (the jump heads for ${outFromDest.via.name} first)` : `point at ${outFromDest.toward.name}`} and fly until {leg.dest.name} reads{" "}
           <b>{formatDistance(outFromDest.distance)}</b>
           {outFromDest.miss > 500 ? `. That line passes ${formatDistance(outFromDest.miss)} from the spot.` : ". That line runs through the spot."}
+        </Note>
+      )}
+      {approachOut && (
+        <Note>
+          Closer: {describeApproach(approachOut)}. That line passes {approachOut.miss > 500 ? formatDistance(approachOut.miss) : "right by"}
+          {approachOut.miss > 500 ? " from" : ""} the spot.
         </Note>
       )}
       <div className="mt-2.5 flex min-h-8 items-center gap-2 rounded-lg border border-line bg-void/40 px-2">
@@ -261,20 +293,26 @@ export function FlyTab({ p }: { p: Ready }) {
       <ChoiceList>
         {routesIn.length === 0 && <li className="text-[13px] text-muted">No clear quantum line passes this spot from there.</li>}
         {routesIn.map((a, index) => {
-          const total = distance(a.from.pos, a.to.pos);
-          const eta = myDrive ? myDrive.spool + timeToReach(total - a.remaining, total, myDrive) : undefined;
+          const total = distance(a.line[0], a.line[1]);
+          const end = approachTarget(a);
+          // A run after a stop comes after the whole jump to each stop, and a spool at each.
+          const stops = a.stops ?? [];
+          const before = myDrive ? hopsBefore(a).reduce((t, h) => t + myDrive.spool + timeToReach(Math.max(0, h.length - h.arrival), h.length, myDrive), 0) : 0;
+          const eta = myDrive ? before + myDrive.spool + timeToReach(total - a.remaining, total, myDrive) : undefined;
           return (
             <ListChoice
-              key={`${a.from.id}-${a.to.id}`}
+              key={`${a.from.id}-${a.to.id}-${a.via ? (a.after ? "after" : "before") : "direct"}-${stops.length}`}
               on={index === approachIndex}
               onClick={() => setApproachIndex(index)}
               line={<>{a.from.name} <span className="text-accent-300">→</span> {a.to.name}</>}
             >
               <ChoiceDetail>
-                {a.remaining <= arrivalOf(a.to) + ARRIVAL_SLACK ? (
-                  <b>finish the jump</b>
+                {stops.length > 0 && `The jump stops at ${stops.map((st) => st.name).join(", then ")} first. `}
+                {a.via && !a.after ? `${stops.length > 0 ? "Then it" : "The jump"} heads for ${a.via.name}: ` : stops.length > 0 ? "From there, " : ""}
+                {a.remaining <= arrivalOf(end) + ARRIVAL_SLACK ? (
+                  <b>{a.via && !a.after ? "stay at that stop" : "finish the jump"}</b>
                 ) : (
-                  <>drop out with <b>{formatDistance(a.remaining)}</b> to go</>
+                  <>drop out with <b>{formatDistance(a.remaining)}</b> to go{a.via ? ` to ${end.name}` : ""}</>
                 )}
                 {a.miss > 500 ? `, then ${formatDistance(a.miss)} sublight` : ", dead on"}
                 {eta !== undefined && ` · ${formatDuration(eta)}`}

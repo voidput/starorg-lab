@@ -208,6 +208,30 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
       ring(about, r, body.kind === "planet" ? "rgba(127,180,255,0.16)" : "rgba(169,182,204,0.12)");
     }
 
+    // Adoption radius: from outside it a jump to one of the body's moons or stations stops at the body
+    // first; from inside it goes direct. A dash-dot ring, no wash (it is a line to cross, not an area).
+    for (const body of s.bodies) {
+      if (!body.adoption || body.on || body.kind === "marker") continue;
+      const r = body.adoption * c.ppm;
+      // Too small to tell from the place itself, or so large the view is inside it.
+      if (r < 6 || r > 30000) continue;
+      const [x, y] = project(body.pos);
+      if (x + r < 0 || y + r < 0 || x - r > w || y - r > h) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.setLineDash([10, 4, 2, 4]);
+      ctx.strokeStyle = "rgba(167,139,250,0.5)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (r > 70) {
+        ctx.font = "600 10px Inter, system-ui, sans-serif";
+        ctx.fillStyle = "rgba(167,139,250,0.85)";
+        ctx.textBaseline = "middle";
+        ctx.fillText("ADOPTION", x - 26, y - r - 8);
+      }
+    }
+
     // Jammer dead zones: a dashed green ring where monitoring is cancelled.
     if (s.showMonitored) {
       for (const body of s.bodies) {
@@ -303,7 +327,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
         }
 
         if (route.via && route.from) {
-          // The jumps before the last one: out to each orbital marker in turn.
+          // The jumps before the last one: out to each stop in turn.
           ctx.beginPath();
           const [fx, fy] = project(route.from);
           ctx.moveTo(fx, fy);
@@ -337,8 +361,9 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
 
     // How to get there: the quantum line to drop out of.
     if (s.approach) {
-      const [ax, ay] = project(s.approach.from.pos);
-      const [bx, by] = project(s.approach.to.pos);
+      // The run the drop-out is on: not the straight line when the jump stops somewhere first.
+      const [ax, ay] = project(s.approach.line[0]);
+      const [bx, by] = project(s.approach.line[1]);
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
@@ -367,7 +392,8 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
       if (!carrier?.spin || !place.local) continue;
       const isPicked = picked.has(place.id);
       // A place on the ground only once picked: hundreds of outposts would bury the planet.
-      if (place.on && !isPicked) continue;
+      // A marker likewise: the four round each body's equator share one path.
+      if ((place.on || place.kind === "marker") && !isPicked) continue;
       const around = Math.hypot(place.local[0], place.local[1]);
       const px = around * c.ppm;
       if (px < TURN_PATH_MIN_PX || px > 30000) continue;

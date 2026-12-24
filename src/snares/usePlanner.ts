@@ -8,14 +8,21 @@ import { withMarkers } from "./lib/markers";
 import {
   anchorWeights,
   approaches,
+  disabledBy,
+  GREEN_ZONE,
   bestCatches,
+  catchDest,
+  catchElsewhere,
   easeFactor,
+  evaluateFor,
   evaluateLeg,
-  flyOut,
+  describeApproach,
   groupOf,
   monitoredAt,
   scanTargets,
+  servedWeight,
   solvePlan,
+  wayToSpot,
   weightOf,
   type Catch,
   type PlaceGroup,
@@ -28,7 +35,7 @@ import { nearestSpots } from "./lib/nearest";
 import type { Body, Universe } from "./lib/types";
 import { locate, type Place } from "../shared/position/locate.ts";
 import { useNow, usePosition } from "../shared/position/usePosition.ts";
-import { carrierOf, holdWindow, rotateZ, turned, turnIn, turnSpeed } from "./lib/spin";
+import { carried, carrierOf, clockTurns, holdWindow, hostOf, rotateZ, turned, turnIn, turnSpeed, withFix } from "./lib/spin";
 import { add, distance, dot, length, sub, type Vec3 } from "./lib/vec";
 
 /** Shown on a first visit, so the page opens on a solved plan rather than a form. */
@@ -42,6 +49,14 @@ const CATCH_ORDER: Body["kind"][] = ["planet", "city", "jump", "station", "lagra
 
 /** How much the scout marks down a spot inside a monitored zone. */
 const WATCHED_PENALTY = 0.2;
+/** How often the turn clock is re-read, milliseconds: 10 s is 0.4° at Hurston, the fastest big body. */
+const CLOCK_STEP = 10_000;
+/**
+ * How often work too slow for every clock tick is redone, milliseconds. Measured in Stanton: the hits for a
+ * pasted position take 340 to 460 ms, the hold window up to 170 ms (720 re-plans when the cover holds an hour
+ * either side); everything else on a tick is under 30 ms.
+ */
+const SLOW_STEP = 60_000;
 
 /** A fleeing ship's speed in m/s, for "how long until they reach safety". */
 export const RUN_SPEED = 1000;
@@ -62,7 +77,10 @@ export const SPREADS: { label: string; value: SpreadMode }[] = [
 ];
 
 export interface ScanResult {
+  /** Where to plan the catch: the destination, or the jump point its traffic stops at first. */
   destId: string;
+  /** Set when `destId` stands in for another place: the gateway whose traffic is caught there. */
+  forId?: string;
   best: Catch;
   value: number;
   watched: boolean;
@@ -70,6 +88,8 @@ export interface ScanResult {
   reach?: { toward: string; distance: number; miss: number };
   /** The solved spot itself. */
   spot?: Vec3;
+  /** Set when no line out of the destination passes within reach: the closest quantum line from anywhere, in words. */
+  approach?: { text: string; miss: number };
 }
 
 /** A system's bodies for the shared position maths (src/shared/position/locate.ts). */
@@ -157,14 +177,30 @@ export function usePlanner() {
 
   const system = universe?.systems.find((s) => s.name === state.system) ?? universe?.systems[0];
   // Orbital markers are not in the data file: they are derived from each body.
-  // Places in a body's rotating zone sit where the plan's turn of that body puts them.
-  const turnsKey = JSON.stringify(state.turns);
+  // Places in a body's rotating zone, equatorial markers included, sit where the
+  // plan's turn of that body puts them; so the markers are added before the turn.
+  // The turn of each body comes from the clock (see `clockTurn`), re-read every few seconds; a fix the
+  // pilot set by hand or from a pasted reading (`state.turnFix`, degrees off the clock) is added on top.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), CLOCK_STEP);
+    return () => window.clearInterval(timer);
+  }, []);
+  // What is too slow to redo on every tick (the hold window, the hits for a pasted position) is redone
+  // once a minute, or at once when the plan itself changes.
+  const slowTick = Math.floor(clock / SLOW_STEP);
+  const clocked = useMemo(() => clockTurns(system?.bodies ?? [], clock), [system, clock]);
+  const turns = useMemo(() => withFix(clocked, state.turnFix), [clocked, state.turnFix]);
+  const turnsKey = JSON.stringify(turns);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the turns' content, not the object
-  const bodies = useMemo(() => withMarkers(turned(system?.bodies ?? [], state.turns)), [system, turnsKey]);
+  const bodies = useMemo(() => turned(withMarkers(system?.bodies ?? []), turns), [system, turnsKey]);
   const byId = useMemo(() => new Map(bodies.map((b) => [b.id, b])), [bodies]);
 
   // Not caring about armistice means planning as if no zone were there.
   const standoff = state.careArmistice ? state.standoff : 0;
+  const ship = universe?.interdictors.find((i) => i.id === state.ship);
+  // How close to an armistice zone the device still works (game files); the planner's default for a custom fit.
+  const greenZone = state.mode === "dampen" ? ship?.dampenGreenZone : ship?.snareGreenZone;
   const legs = useMemo(
     () =>
       solvePlan({
@@ -178,20 +214,25 @@ export function usePlanner() {
         mode: state.mode,
         dampenRange: state.dampen,
         standoff,
+        greenZone,
       }),
-    [bodies, state.originIds, state.destIds, state.spread, state.drift, state.radius, state.placement, state.mode, state.dampen, standoff],
+    [bodies, state.originIds, state.destIds, state.spread, state.drift, state.radius, state.placement, state.mode, state.dampen, standoff, greenZone],
   );
   const activeLeg = Math.min(state.activeLeg, Math.max(0, legs.length - 1));
   const baseLeg = legs[activeLeg];
+  // A gateway picked by hand as the last stop: its traffic stops at the hidden jump point first, and the
+  // catch belongs there (see `catchDest`). A route change into one is left alone: the next leg starts at it.
+  const catchAt = baseLeg && activeLeg === legs.length - 1 ? catchElsewhere(baseLeg, bodies) : undefined;
 
   // The fleet: the lead as solved, plus whatever ships were added, each with a leg of its own.
   const interdictors = universe?.interdictors;
   const fleetPlan = useMemo(() => {
     if (!baseLeg) return undefined;
-    const lead = { name: interdictors?.find((i) => i.id === state.ship)?.name ?? "Custom", radius: state.radius, dampen: state.dampen };
+    const own = interdictors?.find((i) => i.id === state.ship);
+    const lead = { name: own?.name ?? "Custom", radius: state.radius, dampen: state.dampen, snareGreenZone: own?.snareGreenZone, dampenGreenZone: own?.dampenGreenZone };
     const members = state.fleet.map((m) => {
       const found = interdictors?.find((i) => i.id === m.ship);
-      return { role: m.role, device: found ? { name: found.name, radius: found.snareRadius, dampen: found.dampenRange } : lead };
+      return { role: m.role, device: found ? { name: found.name, radius: found.snareRadius, dampen: found.dampenRange, snareGreenZone: found.snareGreenZone, dampenGreenZone: found.dampenGreenZone } : lead };
     });
     return planFleet(baseLeg, lead, members, { bodies, placement: state.placement, standoff });
   }, [baseLeg, interdictors, state.ship, state.radius, state.dampen, state.fleet, bodies, state.placement, standoff]);
@@ -239,14 +280,19 @@ export function usePlanner() {
   }, [player, leg]);
 
   const update = (patch: Partial<PlanState>) => setState((s) => ({ ...s, ...patch }));
+  const catchThere = () => {
+    if (catchAt) update({ destIds: state.destIds.map((id, i) => (i === activeLeg ? catchAt.id : id)) });
+  };
   const origins = state.originIds.map((id) => byId.get(id)).filter((b): b is Body => !!b);
   const dests = state.destIds.map((id) => byId.get(id)).filter((b): b is Body => !!b);
 
-  // Picked places that turn with a planet or moon, by the body carrying them.
+  // Picked places that turn with a planet or moon, by the body carrying them. The
+  // orbital markers a route stops at count too: they turn with their body.
   const pickedKey = `${state.originIds.join()}|${state.destIds.join()}`;
   const carriers = useMemo(() => {
     const found = new Map<string, { body: Body; places: Body[] }>();
-    for (const id of pickedKey.split(/[|,]/)) {
+    const stops = legs.flatMap((l) => l.routes.flatMap((r) => (r.via ?? []).map((v) => v.id)));
+    for (const id of [...pickedKey.split(/[|,]/), ...stops]) {
       const place = byId.get(id);
       const body = place ? carrierOf(place, byId) : undefined;
       if (!place || !body) continue;
@@ -255,25 +301,27 @@ export function usePlanner() {
       found.set(body.id, entry);
     }
     return [...found.values()];
-  }, [pickedKey, byId]);
+  }, [pickedKey, byId, legs]);
 
   // How long the planned spot keeps its cover while those places turn away.
   const hold = useMemo(() => {
     const movers = carriers.filter((c) => c.places.some((p) => !p.on));
     const role = focusShip?.role;
-    if (!leg || !system || movers.length === 0 || leg.routes.length === 0 || leg.evaluation.coverage <= 0) return undefined;
+    // A ship at rest inside any body's rotating zone turns with it, whether or not a picked place does.
+    const host = hostOf(leg?.snare ?? [0, 0, 0], bodies);
+    if (!leg || !system || (movers.length === 0 && !host) || leg.routes.length === 0 || leg.evaluation.coverage <= 0) return undefined;
     if (role === "hold" || role === "backstop") return undefined;
-    const ids = new Set(leg.routes.map((r) => r.id));
     const picked = new Set(pickedKey.split(/[|,]/));
-    // Enough of the system to plot routes: what can block a jump, and what was picked.
-    const few = system.bodies.filter((b) => picked.has(b.id) || b.kind === "star" || b.kind === "planet" || b.kind === "moon");
-    // A ship at rest inside a body's rotating zone turns with it.
-    const host = movers.map((c) => c.body).find((b) => b.grid && distance(leg.snare, b.pos) < b.grid);
+    // Enough of the system to plot routes: what can block a jump, what a jump stops
+    // at first (Lagrange points and jump points, see `stopOverOf`), and what was picked.
+    const few = system.bodies.filter(
+      (b) => picked.has(b.id) || b.kind === "star" || b.kind === "planet" || b.kind === "moon" || b.kind === "lagrange" || b.kind === "jump",
+    );
     const coverAt = (seconds: number) => {
-      const turns = { ...state.turns };
-      for (const c of movers) turns[c.body.id] = (turns[c.body.id] ?? 0) + turnIn(c.body, seconds);
+      const later = { ...turns };
+      for (const c of movers) later[c.body.id] = (later[c.body.id] ?? 0) + turnIn(c.body, seconds);
       const then = solvePlan({
-        bodies: withMarkers(turned(few, turns)),
+        bodies: turned(withMarkers(few), later),
         originIds: state.originIds,
         destIds: state.destIds,
         spread: state.spread,
@@ -283,22 +331,26 @@ export function usePlanner() {
         mode: state.mode,
         dampenRange: state.dampen,
         standoff,
+        greenZone,
       })[activeLeg];
       if (!then) return 0;
-      const spot = host ? add(host.pos, rotateZ(sub(leg.snare, host.pos), turnIn(host, seconds))) : leg.snare;
-      const routes = then.routes.filter((r) => ids.has(r.id));
-      return evaluateLeg({ ...then, routes, drops: then.drops.filter((d) => ids.has(d.id)) }, spot).coverage;
+      const spot = host ? carried(leg.snare, host, seconds) : leg.snare;
+      // `then` is the lead's plan; `leg` may be a fleet ship's, with its own device.
+      return evaluateFor(leg, then, spot).coverage;
     };
     const limit = 3600;
     const window = holdWindow(coverAt, leg.evaluation.coverage * 0.98, 10, limit);
-    const fastest = Math.max(...movers.flatMap((c) => c.places.filter((p) => !p.on).map((p) => turnSpeed(p, c.body))));
-    return { seconds: window.before + window.after, always: window.before >= limit && window.after >= limit, host, fastest, movers };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- state fields listed one by one
-  }, [carriers, leg, system, focusShip?.role, pickedKey, turnsKey, state.spread, state.drift, state.radius, state.placement, state.mode, state.dampen, standoff, activeLeg]);
+    const fastest = Math.max(0, ...movers.flatMap((c) => c.places.filter((p) => !p.on).map((p) => turnSpeed(p, c.body))));
+    // How fast a ship parked at the spot is carried, metres per second.
+    const hostSpeed = host?.spin ? (2 * Math.PI * Math.hypot(leg.snare[0] - host.pos[0], leg.snare[1] - host.pos[1])) / (host.spin * 3600) : 0;
+    return { seconds: window.before + window.after, always: window.before >= limit && window.after >= limit, host, hostSpeed, fastest, movers };
+    // Keyed on the plan (`encoded` holds every setting, the fixes included), the ship in focus and the data,
+    // not on the clock's every tick: up to 720 re-plans, redone once a minute (see `SLOW_STEP`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leg, bodies and turns follow from these and the tick
+  }, [encoded, focus, system, interdictors, slowTick]);
   const targetDrive = universe?.drives.find((d) => d.id === state.targetDrive);
   const myDrive = universe?.drives.find((d) => d.id === state.myDrive);
   const monitorReach = bodies.find((b) => b.monitored)?.monitored ?? 50_000_000;
-  const ship = universe?.interdictors.find((i) => i.id === state.ship);
   const dampening = state.mode === "dampen";
   // Values typed over the ship's own are a custom fit, and say so.
   const stock = !!ship && (ship.snareRadius === 0 || ship.snareRadius === state.radius) && ship.dampenRange === state.dampen;
@@ -310,16 +362,24 @@ export function usePlanner() {
     .join(",");
   const weights = useMemo(() => anchorWeights(bodies, state.weights), [bodies, weightsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The reverse of the plan: everything a snare at the pasted position would pull out.
+  // About 400 ms in Stanton, so not redone on every clock tick: once a minute while the turn moves on.
+  const fixKey = JSON.stringify(state.turnFix);
   const hits = useMemo(
-    () => (player ? snareHits(player, bodies, { radius: state.radius, spread: state.spread, drift: state.drift, weights }) : undefined),
-    [player, bodies, state.radius, state.spread, state.drift, weights],
+    () => (player ? snareHits(player, bodies, { radius: state.radius, spread: state.spread, weights }) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- bodies and weights follow from these and the tick
+    [player, system, fixKey, slowTick, state.radius, state.spread, weightsKey],
+  );
+  // A snare at the pasted position inside the green-zone cut-off is switched off: its hits are moot.
+  const hitsOff = useMemo(
+    () => (player ? disabledBy(player, bodies, ship?.snareGreenZone ?? GREEN_ZONE.snare) : undefined),
+    [player, bodies, ship?.snareGreenZone],
   );
   const skipKey = skipGroups.join();
   const easeHalf = EASE[ease]?.half ?? 0;
   const counted = (b: Body) => !skipGroups.includes(groupOf(b));
-  const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}|${skipKey}|${easeHalf}`;
+  const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}|${skipKey}|${easeHalf}|${greenZone}`;
   const catchKey = `${deviceKey}|${state.destIds[0] ?? ""}`;
-  const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, drift: state.drift, include: counted };
+  const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, greenZone, include: counted };
 
   // A scan belongs to one system and one device; a change to either stops it.
   useEffect(() => () => void scanRun.current++, [deviceKey]);
@@ -334,14 +394,15 @@ export function usePlanner() {
       if (run !== scanRun.current) return;
       const started = performance.now();
       while (next < targets.length && performance.now() - started < 40) {
-        const [best] = bestCatches(bodies, targets[next], { ...catchOptions, limit: 1 });
+        // A gateway's traffic is caught at the jump point every far jump stops at first (see `catchDest`).
+        const dest = state.mode === "dampen" ? targets[next] : catchDest(targets[next], bodies, state.radius);
+        const [best] = bestCatches(bodies, dest, { ...catchOptions, limit: 1 });
         // Traffic on a route scales with both ends: busy origins into a busy stop.
         if (best) {
           // The spot sits a few hundred km from its destination at most, far
           // inside any monitored zone's reach, so the destination stands for it.
           // A jammer's dead zone is tens of km across, so there the planned spot itself decides.
-          const dest = targets[next];
-          const spot = solvePlan({
+          const planned = solvePlan({
             bodies,
             originIds: best.originIds,
             destIds: [dest.id],
@@ -352,15 +413,35 @@ export function usePlanner() {
             mode: state.mode,
             dampenRange: state.dampen,
             standoff,
-          })[0]?.snare;
+            greenZone,
+          })[0];
+          // A spot the game switches the device off at is no spot (see `disabledBy`).
+          if (planned?.security.disabledBy) {
+            next++;
+            continue;
+          }
+          const spot = planned?.snare;
           const watched = monitoredAt(dest.jammer && spot ? spot : dest.pos, bodies).length > 0;
           // Watched space is a worse place to work, when that matters to you.
           const penalty = state.careComms && watched ? WATCHED_PENALTY : 1;
           // So is a spot a long way out: the nearer the destination, the less there is to fly or time.
-          const line = spot ? flyOut(spot, dest, bodies) : undefined;
-          const reach = line ? { toward: line.toward.name, distance: line.distance, miss: line.miss } : undefined;
+          const way = spot ? wayToSpot(spot, dest, bodies, planned.reach) : {};
+          const line = way.out;
+          const reach = line ? { toward: line.via ? `${line.toward.name} (by way of ${line.via.name})` : line.toward.name, distance: line.distance, miss: line.miss } : undefined;
+          const approach = way.approach ? { text: describeApproach(way.approach), miss: way.approach.miss } : undefined;
           const easy = easeFactor(spot ? distance(spot, dest.pos) : Infinity, easeHalf);
-          found.push({ destId: targets[next].id, best, value: best.score * weightOf(targets[next], weights) * penalty * easy, watched, reach, spot });
+          found.push({
+            destId: dest.id,
+            ...(dest !== targets[next] ? { forId: targets[next].id } : {}),
+            best,
+            // The traffic the spot serves: the place, and everything whose jumps stop there first. A gateway
+            // stands for itself here, though the catch is at its jump point: counted once.
+            value: best.score * servedWeight(targets[next], bodies, weights) * penalty * easy,
+            watched,
+            reach,
+            spot,
+            ...(approach ? { approach } : {}),
+          });
         }
         next++;
       }
@@ -530,7 +611,10 @@ export function usePlanner() {
   // What this view is about: the focused ship's own mode, which for a holder is dampening.
   const spotDampening = leg?.mode === "dampen";
   const own = leg && leg.mode === "snare" && focusShip && leg.routes.length > 0 ? ownHold(leg, focusShip.device.dampen) : undefined;
-  const outFromDest = leg ? flyOut(leg.snare, leg.dest, bodies) : undefined;
+  // The no-timing line out of the destination, or, when that passes outside the device's reach, the closest line from anywhere.
+  const wayOut = useMemo(() => (leg ? wayToSpot(leg.snare, leg.dest, bodies, leg.reach) : {}), [leg, bodies]);
+  const outFromDest = wayOut.out;
+  const approachOut = wayOut.approach;
   const addShip = (role: FleetRole) => {
     if (state.fleet.length < MAX_FLEET) update({ fleet: [...state.fleet, { role }] });
   };
@@ -540,12 +624,13 @@ export function usePlanner() {
     universe, error, state, update, encoded, system, bodies, byId, standoff, legs, activeLeg, baseLeg,
     fleetPlan, ships, focus, focusShip, setShipIndex, leg, fleetOn, others, mapLegs,
     fix, located, now, start, setStartId, routesIn, approach, approachIndex, setApproachIndex,
-    player, playerCheck, origins, dests, carriers, hold, targetDrive, myDrive, monitorReach, ship, dampening, stock,
-    weights, hits, skipGroups, setSkipGroups, ease, setEase, easeHalf, scanned, runScan, fromHere, hereDrive, suggestions, findCatches, describeCatch,
+    player, playerCheck, origins, dests, carriers, turns, clocked, hold, targetDrive, myDrive, monitorReach, ship, dampening, stock,
+    weights, hits, hitsOff, skipGroups, setSkipGroups, ease, setEase, easeHalf, scanned, runScan, fromHere, hereDrive, suggestions, findCatches, describeCatch,
     allChips, setAllChips, menu, setMenu, copied, copy, armed, resetAll,
     plans, planName, setPlanName, planNote, defaultPlanName, savePlan, openPlan, deletePlan, exportAll, importFile,
     pickSystem, pickChannel, map,
-    blockedBy, coverage, status, nets, missed, spotDampening, own, outFromDest, addShip, hasResult,
+    blockedBy, coverage, status, nets, missed, spotDampening, own, outFromDest, approachOut, addShip, hasResult,
+    catchAt, catchThere,
   };
 }
 

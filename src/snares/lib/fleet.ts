@@ -13,7 +13,7 @@
  * facts, the approach lines, the position check, the map) works for any ship in the fleet.
  */
 
-import { effectiveArrival, jammedAt, monitoredAt, nearestArmistice, solveLeg, type Leg } from "./plan";
+import { disabledBy, GREEN_ZONE, jammedAt, monitoredAt, nearestArmistice, snareArrival, solveLeg, type Leg } from "./plan";
 import { corridor, dampenPosition, evaluate, evaluateDampen, type DropPoint, type Route } from "./solver";
 import type { Body } from "./types";
 import { add, distance, dot, normalize, scale, sub } from "./vec";
@@ -25,7 +25,13 @@ export interface Device {
   name: string;
   radius: number;
   dampen: number;
+  /** How close to an armistice zone its snare / dampener still works, metres; `GREEN_ZONE` when unset. */
+  snareGreenZone?: number;
+  dampenGreenZone?: number;
 }
+
+/** The green-zone cut-off of a device in a mode: its own baked value, else the built-in one. */
+const greenZoneOf = (device: Device, mode: "snare" | "dampen") => (mode === "dampen" ? device.dampenGreenZone : device.snareGreenZone) ?? GREEN_ZONE[mode];
 
 export interface FleetMember {
   role: Role;
@@ -116,7 +122,7 @@ function largestGroup(routes: Route[], dest: Body, fits: (group: Route[]) => boo
 }
 
 function reSolve(base: Leg, routes: Route[], device: Device, ctx: FleetContext, placement = ctx.placement): Leg {
-  const leg = solveLeg(base.index, base.dest, routes, ctx.bodies, device.radius, placement, new Set(), base.mode, device.dampen, ctx.standoff);
+  const leg = solveLeg(base.index, base.dest, routes, ctx.bodies, device.radius, placement, new Set(), base.mode, device.dampen, ctx.standoff, greenZoneOf(device, base.mode));
   // The base leg already knows which bodies stand in a route's way.
   const ids = new Set(routes.map((r) => r.id));
   return { ...leg, blocked: base.blocked.filter((b) => ids.has(b.routeId)) };
@@ -144,20 +150,24 @@ function holdLeg(net: Leg, device: Device, bodies: Body[]): Leg | undefined {
     snare: position,
     evaluation,
     blocked: [],
-    security: { monitoredBy: monitoredAt(position, bodies), jammedBy: jammedAt(position, bodies), armistice: nearestArmistice(position, 0, bodies) },
+    security: {
+      monitoredBy: monitoredAt(position, bodies),
+      jammedBy: jammedAt(position, bodies),
+      armistice: nearestArmistice(position, 0, bodies),
+      disabledBy: disabledBy(position, bodies, greenZoneOf(device, "dampen")),
+    },
   };
 }
 
 export function planFleet(base: Leg, lead: Device, members: FleetMember[], ctx: FleetContext): FleetPlan {
   const dampening = base.mode === "dampen";
-  const arrival = effectiveArrival(base.dest, ctx.standoff);
   const fits = (device: Device) => (group: Route[]) => {
     if (dampening) {
       const ids = new Set(group.map((r) => r.id));
       const drops = base.drops.filter((d) => ids.has(d.id));
       return evaluateDampen(drops, dampenPosition(drops, device.dampen), device.dampen).margin >= 0;
     }
-    return corridor(base.dest.pos, group, { radius: device.radius, arrival }).feasible;
+    return corridor(base.dest.pos, group, { radius: device.radius, arrival: snareArrival(base.dest, ctx.standoff, device.radius, greenZoneOf(device, "snare")) }).feasible;
   };
 
   // Ships keep the order they were added in: the lead, then member 1 as ship 2, and so on.

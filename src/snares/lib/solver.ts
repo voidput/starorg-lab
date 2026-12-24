@@ -29,8 +29,11 @@ export interface Route {
   /** Radius around the origin the target may actually leave from, metres. */
   spread: number;
   /**
-   * Set when a body is in the way and the game plots the jump round it: the
-   * orbital markers the target stops at. `origin` is then the last of them.
+   * Set when the game plots the jump in several hops: the places the target
+   * stops at in order, each a planet, Lagrange point or jump point the target
+   * belongs to (its position is then the drop point on that place's arrival
+   * sphere), or an orbital marker taken to get round a body in the way.
+   * `origin` is then where the last of them leaves it.
    */
   via?: { id: string; name: string; pos: Vec3 }[];
   /** With `via`: where the target really set out from. */
@@ -115,7 +118,7 @@ function refine(start: Vec3, cost: (u: Vec3) => number, step = 0.2): Vec3 {
   for (let iteration = 0; iteration < 400 && step > 1e-13; iteration++) {
     const [e1, e2] = tangentBasis(best);
     let improved = false;
-    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+    for (const [a, b] of PATTERN) {
       const candidate = normalize(add(best, add(scale(e1, a * step), scale(e2, b * step))));
       const c = cost(candidate);
       if (c < bestCost) {
@@ -129,21 +132,107 @@ function refine(start: Vec3, cost: (u: Vec3) => number, step = 0.2): Vec3 {
   return best;
 }
 
+const PATTERN = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;
+
+/**
+ * `worst(list, u).value` over routes packed flat, for the hot loops of `bestDirection`: the same
+ * arithmetic in the same order as `need`, so the same numbers to the last bit, without an array per call.
+ */
+function worstValue(dx: Float64Array, dy: Float64Array, dz: Float64Array, slope: Float64Array, u0: number, u1: number, u2: number): number {
+  let value = -Infinity;
+  for (let i = 0; i < dx.length; i++) {
+    const c = u0 * dx[i] + u1 * dy[i] + u2 * dz[i];
+    const n = c <= 0 ? 1 - c : Math.sqrt(Math.max(0, 1 - c * c)) + slope[i] * c;
+    if (n > value) value = n;
+  }
+  return value;
+}
+
+function worstIndex(dx: Float64Array, dy: Float64Array, dz: Float64Array, slope: Float64Array, u0: number, u1: number, u2: number): number {
+  let value = -Infinity;
+  let index = 0;
+  for (let i = 0; i < dx.length; i++) {
+    const c = u0 * dx[i] + u1 * dy[i] + u2 * dz[i];
+    const n = c <= 0 ? 1 - c : Math.sqrt(Math.max(0, 1 - c * c)) + slope[i] * c;
+    if (n > value) {
+      value = n;
+      index = i;
+    }
+  }
+  return index;
+}
+
 /** The direction from the destination that minimises the worst route's need. */
 export function bestDirection(dest: Vec3, routes: Route[]): { direction: Vec3; phi: number } {
   const list = axes(dest, routes);
   if (list.length === 0) return { direction: [1, 0, 0], phi: Infinity };
+  const dx = Float64Array.from(list, (a) => a.dir[0]);
+  const dy = Float64Array.from(list, (a) => a.dir[1]);
+  const dz = Float64Array.from(list, (a) => a.dir[2]);
+  const slope = Float64Array.from(list, (a) => (a.length > 0 ? a.spread / a.length : 0));
 
   // Start at the mean heading, walk toward whichever route is worst with a
   // shrinking step (the minimum enclosing ball iteration), then polish.
+  // Written out by component; the operations and their order are those of
+  // `normalize(add(u, scale(sub(dir, u), 1 / (k + 1))))`.
   let u = normalize(list.reduce<Vec3>((sum, a) => add(sum, a.dir), [0, 0, 0]));
   if (!Number.isFinite(u[0]) || length(u) === 0) u = list[0].dir;
+  let u0 = u[0];
+  let u1 = u[1];
+  let u2 = u[2];
   for (let k = 1; k <= 300; k++) {
-    const { index } = worst(list, u);
-    u = normalize(add(u, scale(sub(list[index].dir, u), 1 / (k + 1))));
+    const index = worstIndex(dx, dy, dz, slope, u0, u1, u2);
+    const f = 1 / (k + 1);
+    const x = u0 + (dx[index] - u0) * f;
+    const y = u1 + (dy[index] - u1) * f;
+    const z = u2 + (dz[index] - u2) * f;
+    const n = Math.hypot(x, y, z);
+    if (n > 0) {
+      const inv = 1 / n;
+      u0 = x * inv;
+      u1 = y * inv;
+      u2 = z * inv;
+    } else {
+      u0 = 1;
+      u1 = 0;
+      u2 = 0;
+    }
   }
-  u = refine(u, (v) => worst(list, v).value);
-  return { direction: u, phi: worst(list, u).value };
+
+  // The pattern search of `refine`, written out the same way.
+  let bestCost = worstValue(dx, dy, dz, slope, u0, u1, u2);
+  let step = 0.2;
+  for (let iteration = 0; iteration < 400 && step > 1e-13; iteration++) {
+    const [e1, e2] = tangentBasis([u0, u1, u2]);
+    let improved = false;
+    for (const [a, b] of PATTERN) {
+      const as = a * step;
+      const bs = b * step;
+      const x = u0 + (e1[0] * as + e2[0] * bs);
+      const y = u1 + (e1[1] * as + e2[1] * bs);
+      const z = u2 + (e1[2] * as + e2[2] * bs);
+      const n = Math.hypot(x, y, z);
+      let c0 = 1;
+      let c1 = 0;
+      let c2 = 0;
+      if (n > 0) {
+        const inv = 1 / n;
+        c0 = x * inv;
+        c1 = y * inv;
+        c2 = z * inv;
+      }
+      const c = worstValue(dx, dy, dz, slope, c0, c1, c2);
+      if (c < bestCost) {
+        u0 = c0;
+        u1 = c1;
+        u2 = c2;
+        bestCost = c;
+        improved = true;
+      }
+    }
+    if (!improved) step /= 2;
+  }
+  return { direction: [u0, u1, u2], phi: worstValue(dx, dy, dz, slope, u0, u1, u2) };
 }
 
 export interface CorridorOptions {
@@ -265,36 +354,58 @@ function reachNeeded(points: DropPoint[], p: Vec3): number {
  */
 export function enclosingBall(points: DropPoint[], iterations = 400): { centre: Vec3; radius: number } {
   if (points.length === 0) return { centre: [0, 0, 0], radius: 0 };
-  let centre = scale(points.reduce<Vec3>((sum, p) => add(sum, p.point), [0, 0, 0]), 1 / points.length);
+  const centre0 = scale(points.reduce<Vec3>((sum, p) => add(sum, p.point), [0, 0, 0]), 1 / points.length);
+  // Written out by component over packed arrays: the same operations in the same order as
+  // `add(centre, scale(sub(far.point, centre), 1 / (k + 1)))` and `reachNeeded`, so the same numbers.
+  const px = Float64Array.from(points, (p) => p.point[0]);
+  const py = Float64Array.from(points, (p) => p.point[1]);
+  const pz = Float64Array.from(points, (p) => p.point[2]);
+  const sp = Float64Array.from(points, (p) => p.spread);
+  const n = points.length;
+  let c0 = centre0[0];
+  let c1 = centre0[1];
+  let c2 = centre0[2];
   for (let k = 1; k <= iterations; k++) {
-    let far = points[0];
+    let far = 0;
     let farValue = -Infinity;
-    for (const point of points) {
-      const d = length(sub(point.point, centre)) + point.spread;
+    for (let i = 0; i < n; i++) {
+      const d = Math.hypot(px[i] - c0, py[i] - c1, pz[i] - c2) + sp[i];
       if (d > farValue) {
         farValue = d;
-        far = point;
+        far = i;
       }
     }
-    centre = add(centre, scale(sub(far.point, centre), 1 / (k + 1)));
+    const f = 1 / (k + 1);
+    c0 = c0 + (px[far] - c0) * f;
+    c1 = c1 + (py[far] - c1) * f;
+    c2 = c2 + (pz[far] - c2) * f;
   }
+  const reach = (x: number, y: number, z: number) => {
+    let value = 0;
+    for (let i = 0; i < n; i++) value = Math.max(value, Math.hypot(px[i] - x, py[i] - y, pz[i] - z) + sp[i]);
+    return value;
+  };
 
-  let radius = reachNeeded(points, centre);
+  let radius = reach(c0, c1, c2);
   const axes: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   for (let step = radius * 0.1; step > 0.01; ) {
     let improved = false;
     for (const axis of axes) {
-      const candidate = add(centre, scale(axis, step));
-      const r = reachNeeded(points, candidate);
+      const x = c0 + axis[0] * step;
+      const y = c1 + axis[1] * step;
+      const z = c2 + axis[2] * step;
+      const r = reach(x, y, z);
       if (r < radius) {
-        centre = candidate;
+        c0 = x;
+        c1 = y;
+        c2 = z;
         radius = r;
         improved = true;
       }
     }
     if (!improved) step /= 2;
   }
-  return { centre, radius };
+  return { centre: [c0, c1, c2], radius };
 }
 
 /**

@@ -281,7 +281,7 @@ export function App() {
     return t ?? [];
   }, []);
   const zoneCounts = useMemo(() => {
-    const out = { arm: 0, mon: 0, jam: 0 } as Record<ZoneId, number>;
+    const out = { arm: 0, mon: 0, jam: 0, ad: 0 } as Record<ZoneId, number>;
     for (const l of ix?.bySystem.get(st.sys) ?? []) for (const z of ZONES) if (l[z.id] && ix!.world.has(l.id)) out[z.id]++;
     return out;
   }, [ix, st.sys]);

@@ -146,6 +146,9 @@ def locations(sm: dict, bodies: dict) -> tuple[list[dict], list[str], list[str]]
         ob = (x.get("quantum") or {}).get("obstructionRadius")
         if ob and k in ("star", "planet", "moon"):
             e["ob"] = num(ob, 0)
+        ad = (x.get("quantum") or {}).get("adoptionRadius")
+        if ad:
+            e["ad"] = num(ad, 0)
         if hidden:
             e["h"] = 1
         for src, dst in (("armisticeRadius", "arm"), ("monitoredRadius", "mon"), ("jammerRadius", "jam")):

@@ -21,11 +21,12 @@ export const LAYERS: LayerDef[] = [
 ];
 export const LAYER_OF: Record<Kind, LayerId> = Object.fromEntries(LAYERS.flatMap((l) => l.kinds.map((k) => [k, l.id]))) as Record<Kind, LayerId>;
 
-export type ZoneId = "arm" | "mon" | "jam";
+export type ZoneId = "arm" | "mon" | "jam" | "ad";
 export const ZONES: { id: ZoneId; label: string; color: string; hint: string }[] = [
   { id: "arm", label: "Armistice", color: "--color-nominal", hint: "armisticeRadius: no weapons inside (stations, cities)" },
   { id: "mon", label: "Monitored (comm coverage)", color: "--color-info", hint: "monitoredRadius: comm arrays and stations; crimes are reported inside" },
   { id: "jam", label: "Jammed", color: "--color-critical", hint: "jammerRadius: comms jammed (Grim HEX)" },
+  { id: "ad", label: "Adoption (quantum routing)", color: "--color-chart-6", hint: "adoptionRadius: from outside the ring a jump to this place's moons and stations stops at the place first; from inside it goes direct (seen in flight at Hurston and the Lagrange points)" },
 ];
 
 export type GroundId = "relief" | "geo" | "wet" | "moist";

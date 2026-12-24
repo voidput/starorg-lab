@@ -1,6 +1,7 @@
 // Route: where targets come from, where they go (with up to two route changes), turning places,
 // best catch and departure spread.
 import { X } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "../../ui/Button.tsx";
 import { InsetPanel } from "../../ui/Card.tsx";
@@ -13,17 +14,20 @@ import { ChoiceCount, ChoiceDetail, ChoiceList, FieldLabel, KindDot, LinkButton,
 import { LocationPicker } from "../components/LocationPicker";
 import { formatDistance, formatDuration, formatPercent } from "../lib/format";
 import { parseShowLocation } from "../../shared/position/parse.ts";
-import { lastStops, turnFrom, turnSpeed } from "../lib/spin";
+import { markerRadius } from "../lib/markers";
+import { clockTurn, fixFor, nearestMarker, TURN_PASTE_LIMIT, turnFrom, turnMiss, turnSpeed } from "../lib/spin";
 import { length } from "../lib/vec";
 import { SPREADS, type Ready } from "../usePlanner";
 
 export function RouteTab({ p }: { p: Ready }) {
-  const { state, update, bodies, origins, dests, allChips, setAllChips, carriers, dampening, suggestions, describeCatch, skipGroups } = p;
+  const { state, update, bodies, origins, dests, allChips, setAllChips, carriers, turns, clocked, dampening, suggestions, describeCatch, skipGroups } = p;
   const addKind = (kind: "planet" | "jump") =>
     update({
       originIds: [...new Set([...state.originIds, ...bodies.filter((b) => b.kind === kind && b.id !== state.destIds[0]).map((b) => b.id)])],
     });
   const spreadValue = String(state.spread);
+  /** What the last pasted reading did to each body's turn, by body id. */
+  const [pasted, setPasted] = useState<Record<string, { set: boolean; miss: number } | undefined>>({});
   return (
     <PanelSection title="Route">
       <FieldLabel>Targets come from</FieldLabel>
@@ -94,17 +98,41 @@ export function RouteTab({ p }: { p: Ready }) {
         carriers.map(({ body, places }) => {
           const inSpace = places.filter((pl) => !pl.on);
           const onGround = places.filter((pl) => pl.on);
-          const degrees = Math.round((((state.turns[body.id] ?? 0) % 360) + 360) % 360);
-          const setTurn = (value: number) => update({ turns: { ...state.turns, [body.id]: value } });
-          const stopsFor = places.find((pl) => dests.includes(pl));
-          const stops = stopsFor ? lastStops(stopsFor, body, bodies) : [];
+          const degrees = Math.round((((turns[body.id] ?? 0) % 360) + 360) % 360);
+          // Kept as degrees off the clock, so the body turns on from where it was put (see `withFix`).
+          // The slider sets what is shown, which is the turn at the planner's last tick. A pasted reading is the
+          // turn right now, so it is taken off the clock as it stands this instant (`now`): against the last
+          // tick, up to 10 s old, it would stay ahead by that much for good (0.4° at Hurston, 7 km at Everus Harbor).
+          const setTurn = (value: number, now = false) =>
+            update({ turnFix: { ...state.turnFix, [body.id]: fixFor(value, now ? clockTurn(body, Date.now()) : clocked[body.id]) } });
+          // By hand (slider or pasted reading) or from the clock.
+          const fix = state.turnFix[body.id];
+          const byHand = fix !== undefined;
+          const onClock = clocked[body.id] !== undefined;
+          const followClock = () => {
+            const rest = { ...state.turnFix };
+            delete rest[body.id];
+            update({ turnFix: rest });
+            setPasted((was) => ({ ...was, [body.id]: undefined }));
+          };
+          // A marker picked as the destination is its own stop: no other marker to point to. (A far jump to it
+          // still stops on the planet's arrival sphere first, see `stopOverOf`.)
+          const stopsFor = places.find((pl) => dests.includes(pl) && pl.kind !== "marker");
+          const stop = stopsFor ? nearestMarker(stopsFor, body, bodies) : undefined;
           return (
             <InsetPanel key={body.id} className="mt-3">
               <h3 className="m-0 text-[13px] font-semibold text-fg">{body.name} turns</h3>
               <Note>
                 Once every {formatDuration((body.spin ?? 0) * 3600)}, and {places.map((pl) => pl.name).join(", ")} with it
-                {inSpace.length > 0 && `: ${inSpace.map((pl) => `${pl.name} at ${formatDistance(turnSpeed(pl, body) * 60)} a minute`).join(", ")}`}. The game
-                files give the rate, not where the turn is right now.
+                {inSpace.length > 0 && `: ${inSpace.map((pl) => `${pl.name} at ${formatDistance(turnSpeed(pl, body) * 60)} a minute`).join(", ")}`}.{" "}
+                {onClock && !byHand
+                  ? "The turn is taken from the clock and kept up to date; it matched jump stops at Hurston, Crusader, Arial and Aberdeen to about 0.1°. Elsewhere it is unchecked: paste a reading to override it."
+                  : onClock
+                    ? `The turn is set by hand, ${Math.abs(fix ?? 0).toFixed(2)}° ${(fix ?? 0) < 0 ? "behind" : "ahead of"} the clock, and turns on with it from there. `
+                    : byHand
+                      ? "The turn is set by hand. The game files give the rate, not where the turn is right now."
+                      : "The game files give the rate, not where the turn is right now."}
+                {onClock && byHand && <LinkButton onClick={followClock}>Follow the clock again</LinkButton>}
               </Note>
               {inSpace.length > 0 && (
                 <>
@@ -115,13 +143,39 @@ export function RouteTab({ p }: { p: Ready }) {
                     className="mt-1.5 w-full"
                     size="sm"
                     aria-label={`Paste /showlocation while at ${inSpace[0].name}`}
-                    placeholder={`At ${inSpace[0].name}? Paste /showlocation to set the turn`}
+                    placeholder={`Docked at ${inSpace[0].name}, or within 2 km? Paste /showlocation`}
                     onChange={(e) => {
                       const at = parseShowLocation(e.target.value);
                       const found = at ? turnFrom(at, inSpace[0], body) : undefined;
-                      if (found !== undefined) setTurn(found);
+                      if (!at || found === undefined) {
+                        setPasted((was) => ({ ...was, [body.id]: undefined }));
+                        return;
+                      }
+                      const miss = turnMiss(at, inSpace[0], body);
+                      const set = miss <= TURN_PASTE_LIMIT;
+                      if (set) setTurn(found, true);
+                      setPasted((was) => ({ ...was, [body.id]: { set, miss } }));
                     }}
                   />
+                  {pasted[body.id] && !pasted[body.id]!.set && (
+                    <Warn>
+                      That reading is at least {formatDistance(pasted[body.id]!.miss)} from {inSpace[0].name}. A jump ends 24 km out; fly in or
+                      dock, then paste. The turn was not changed.
+                    </Warn>
+                  )}
+                  {pasted[body.id]?.set &&
+                    (() => {
+                      const local = inSpace[0].local ?? [0, 0, 0];
+                      const ring = Math.hypot(local[0], local[1]);
+                      const radians = ring > 0 ? Math.max(pasted[body.id]!.miss, 1_000) / ring : 0;
+                      return (
+                        <Note>
+                          Turn set from that reading, good to about ±{((radians * 180) / Math.PI).toFixed(2)}°, ±
+                          {formatDistance(radians * markerRadius(body))} at {body.name}'s markers. That counts only how far the reading is off{" "}
+                          {inSpace[0].name}'s circle; a reading ahead of or behind it along that circle passes the check and is off by as much.
+                        </Note>
+                      );
+                    })()}
                 </>
               )}
               {onGround.length > 0 && (
@@ -132,24 +186,45 @@ export function RouteTab({ p }: { p: Ready }) {
                   spot close to {body.name} is a rough one. For a spot that holds, catch at the marker the jump stops at.
                 </Note>
               )}
-              {stopsFor && stops.length > 0 && (
+              {stopsFor && stop && (
                 <>
-                  <Note>When {stopsFor.name} is on the far side, the jump stops at the nearest orbital marker first:</Note>
-                  <ul className="m-0 mt-1.5 grid list-none gap-1 p-0">
-                    {stops.map(({ marker, share }) => (
-                      <li key={marker.id} className="flex items-center gap-2 text-xs">
-                        <KindDot kind="marker" />
-                        <span className="min-w-0 flex-1 truncate text-fg">{marker.name}</span>
-                        <span className="font-mono text-muted">{share >= 0.995 ? "always" : `${formatPercent(share)} of a turn`}</span>
-                        <LinkButton onClick={() => update({ destIds: [marker.id], activeLeg: 0 })}>catch it there</LinkButton>
-                      </li>
-                    ))}
-                  </ul>
+                  <Note>
+                    When {stopsFor.name} is on the far side, the jump stops at an orbital marker first. Nearest is {stop.name};{" "}
+                    {stop.rides ? `it turns with ${body.name} too.` : `it sits over the pole and does not turn.`}
+                  </Note>
+                  <div className="mt-1.5 flex items-center gap-2 text-xs">
+                    <KindDot kind="marker" />
+                    <span className="min-w-0 flex-1 truncate text-fg">{stop.name}</span>
+                    <LinkButton onClick={() => update({ destIds: [stop.id], activeLeg: 0 })}>catch it there</LinkButton>
+                  </div>
                 </>
               )}
             </InsetPanel>
           );
         })}
+
+      {(() => {
+        // A fix kept for a body this route does not show still moves its places for the map, the scout and the
+        // hits: say so, rather than pin it out of sight.
+        const shown = new Set(carriers.map((c) => c.body.id));
+        const unseen = Object.keys(state.turnFix).filter((id) => !shown.has(id));
+        if (unseen.length === 0) return null;
+        return (
+          <Note>
+            Turn set by hand for {unseen.map((id) => p.byId.get(id)?.name ?? id).join(", ")}, not on this route; the map, the scout and the hits
+            use it.{" "}
+            <LinkButton
+              onClick={() => {
+                const rest = { ...state.turnFix };
+                for (const id of unseen) delete rest[id];
+                update({ turnFix: rest });
+              }}
+            >
+              Follow the clock again
+            </LinkButton>
+          </Note>
+        );
+      })()}
 
       {dests.length > 0 && (
         <div className="mt-3.5">
