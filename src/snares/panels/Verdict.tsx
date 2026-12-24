@@ -11,7 +11,7 @@ import { ROLE_LABEL, type Ready } from "../usePlanner";
 const STATUS_INK = { full: INK.nominal, partial: INK.warning, miss: INK.critical, none: INK.neutral } as const;
 
 export function Verdict({ p, className }: { p: Ready; className?: string }) {
-  const { legs, activeLeg, update, status, leg, fleetOn, coverage, dampening, nets, state, missed, ships, focus, focusShip, baseLeg, addShip, catchAt, catchThere } = p;
+  const { legs, activeLeg, update, status, leg, fleetOn, coverage, dampening, nets, state, missed, ships, focus, focusShip, baseLeg, addShip, catchAt, catchThere, switchedOff } = p;
   // A gateway picked by hand: say where its traffic can be caught instead of the generic advice.
   const elsewhere = catchAt && baseLeg && status !== "full" && !dampening ? catchAt : undefined;
   return (
@@ -42,7 +42,9 @@ export function Verdict({ p, className }: { p: Ready; className?: string }) {
                     : "held — no spot reaches every arrival point"
                   : status === "full"
                     ? "of routes covered, in full"
-                    : status === "partial"
+                    : switchedOff
+                      ? `covered — the ${dampening ? "dampener" : "snare"} is switched off here`
+                      : status === "partial"
                       ? "covered — no spot catches every route"
                       : "covered — these routes cannot be snared here"}
             </span>
@@ -62,7 +64,14 @@ export function Verdict({ p, className }: { p: Ready; className?: string }) {
               <LinkButton onClick={catchThere}>Plan the catch at {elsewhere.name}</LinkButton>
             </Warn>
           )}
-          {status !== "full" && !fleetOn && !dampening && !elsewhere && (
+          {switchedOff && !elsewhere && (
+            <Warn>
+              The only spot on these routes is too close to {switchedOff.name}'s armistice zone, where the game switches the{" "}
+              {dampening ? "dampener" : "snare"} off (game files). {leg.routes.length === 1 ? "This run is" : "These runs are"} too short to
+              catch: pick origins farther out, or another destination.
+            </Warn>
+          )}
+          {status !== "full" && !fleetOn && !dampening && !elsewhere && !switchedOff && (
             <Warn>
               The routes spread wider than the snare before they clear {leg.dest.name}'s arrival radius (
               {formatDistance(arrivalOf(leg.dest))}). Showing the spot that catches the most. Drop an outlying origin,

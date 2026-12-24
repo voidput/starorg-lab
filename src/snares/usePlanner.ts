@@ -607,8 +607,11 @@ export function usePlanner() {
   const blockedBy = new Map<string, string[]>();
   for (const b of leg?.blocked ?? []) blockedBy.set(b.routeId, [...(blockedBy.get(b.routeId) ?? []), b.by.name]);
   // With a fleet the verdict is the fleet's: each route counts its best net.
-  const coverage = (fleetOn ? fleetPlan?.coverage : leg?.evaluation.coverage) ?? 0;
-  const covered = fleetOn ? coverage >= 0.999 : !!leg?.corridor.feasible;
+  // A lone ship at a spot where the game switches its device off (see `disabledBy`) catches nothing, whatever
+  // the geometry says: the only spot the routes leave is inside the cut-off.
+  const switchedOff = fleetOn ? undefined : leg?.security.disabledBy;
+  const coverage = switchedOff ? 0 : ((fleetOn ? fleetPlan?.coverage : leg?.evaluation.coverage) ?? 0);
+  const covered = fleetOn ? coverage >= 0.999 : !switchedOff && !!leg?.corridor.feasible;
   const status: "none" | "full" | "partial" | "miss" = !baseLeg || baseLeg.routes.length === 0 ? "none" : covered ? "full" : coverage > 0 ? "partial" : "miss";
   const nets = ships.filter((sh) => !sh.idle && sh.role !== "hold").length;
   const missed = fleetOn ? (fleetPlan?.routes.filter((r) => r.coverage < 0.999) ?? []) : [];
@@ -633,7 +636,7 @@ export function usePlanner() {
     allChips, setAllChips, menu, setMenu, copied, copy, armed, resetAll,
     plans, planName, setPlanName, planNote, defaultPlanName, savePlan, openPlan, deletePlan, exportAll, importFile,
     pickSystem, pickChannel, map,
-    blockedBy, coverage, status, nets, missed, spotDampening, own, outFromDest, approachOut, addShip, hasResult,
+    blockedBy, coverage, status, switchedOff, nets, missed, spotDampening, own, outFromDest, approachOut, addShip, hasResult,
     catchAt, catchThere,
   };
 }
