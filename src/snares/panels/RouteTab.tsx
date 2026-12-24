@@ -94,8 +94,22 @@ export function RouteTab({ p }: { p: Ready }) {
         </Row>
       )}
 
-      {Array.isArray(carriers) &&
-        carriers.map(({ body, places }) => {
+      {Array.isArray(carriers) && carriers.length > 0 && (
+        // Folded away: the clock keeps the turns, so they need a look only to check or override one. Open when the
+        // destination itself turns, where the card says which marker the jump stops at.
+        <details className="group mt-3 rounded-lg border border-line bg-void/30" open={carriers.some((c) => c.places.some((pl) => dests.includes(pl) && pl.kind !== "marker")) || undefined}>
+          <summary className="flex cursor-pointer select-none items-baseline gap-2 px-2.5 py-2 text-[13px] hover:text-fg">
+            <span className="font-semibold text-fg">Turning bodies</span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted">
+              {carriers.length}: {carriers.map((c) => c.body.name).join(", ")}
+            </span>
+            <span className="shrink-0 text-xs text-muted group-open:hidden">
+              {carriers.some((c) => state.turnFix[c.body.id] !== undefined) ? "some set by hand" : "on the clock"} · show
+            </span>
+            <span className="hidden shrink-0 text-xs text-muted group-open:inline">hide</span>
+          </summary>
+          <div className="px-2.5 pb-2.5">
+      {carriers.map(({ body, places }) => {
           const inSpace = places.filter((pl) => !pl.on);
           const onGround = places.filter((pl) => pl.on);
           const degrees = Math.round((((turns[body.id] ?? 0) % 360) + 360) % 360);
@@ -202,6 +216,9 @@ export function RouteTab({ p }: { p: Ready }) {
             </InsetPanel>
           );
         })}
+          </div>
+        </details>
+      )}
 
       {(() => {
         // A fix kept for a body this route does not show still moves its places for the map, the scout and the
