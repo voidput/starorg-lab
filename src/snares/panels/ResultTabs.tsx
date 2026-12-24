@@ -291,7 +291,7 @@ export function FlyTab({ p }: { p: Ready }) {
         />
       )}
       <ChoiceList>
-        {routesIn.length === 0 && <li className="text-[13px] text-muted">No clear quantum line passes this spot from there.</li>}
+        {routesIn.length === 0 && <li className="text-[13px] text-muted">{leg.security.disabledBy ? "The device is switched off at this spot, so there is no way in to show." : "No clear quantum line passes this spot from there."}</li>}
         {routesIn.map((a, index) => {
           const total = distance(a.line[0], a.line[1]);
           const end = approachTarget(a);

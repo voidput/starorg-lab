@@ -254,8 +254,9 @@ export function usePlanner() {
   const mapLegs = useMemo(() => legs.map((l, i) => (i === activeLeg && leg ? leg : l)), [legs, activeLeg, leg]);
 
   const start = startId ? byId.get(startId) : undefined;
+  // No way in to a spot where the device is switched off: there is nothing to do there.
   const routesIn = useMemo(
-    () => (leg ? approaches(leg.snare, bodies, { from: start, limit: 4 }) : []),
+    () => (leg && !leg.security.disabledBy ? approaches(leg.snare, bodies, { from: start, limit: 4 }) : []),
     [leg, bodies, start],
   );
   const approach = routesIn[Math.min(approachIndex, routesIn.length - 1)];
