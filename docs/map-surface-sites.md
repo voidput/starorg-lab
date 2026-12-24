@@ -1,7 +1,7 @@
 ---
 title: Map surface sites
 tags: [map, data, nyx]
-updated: 2026-12-21
+updated: 2026-12-24
 ---
 
 # Map surface sites
@@ -70,8 +70,45 @@ the body, so search, hover cards, links and "from your position" work on them.
 ## Site finders
 
 "Find sites with" in the rail rings the sites that hold a kind of tile or are of a kind: creature nests (quasi
-grazer), caves, meteorite sites, scrap, missing-person spots, turrets. Several on = sites matching all of them; they
+grazer), caves, meteorite sites, scrap, missing-person spots, turrets, and ship component loot. Several on = sites matching all of them; they
 combine with the Guild halls and Armistice buttons. URL: `sf=nest,scrap`.
+
+## Loot and missions
+
+The details panel of a Nyx I site lists its loot slots and the board contracts that can send you there. Both come from
+`public/map-site-loot.json`, baked by `scripts/build_map_site_loot.py`. The map works without that file.
+
+```
+export SC_ROOT=<StarCitizen install folder>
+uv run python scripts/records.py --channel live
+uv run python scripts/build_map_site_loot.py
+```
+
+It needs the game install and StarBreaker, so CI cannot run it. Bake `missions.json` of the same build first: contract
+titles come from it.
+
+**Loot.** A site is built from tiles, a tile from nested modules. Each module lists `SlotSpawnPoint` objects with tags, and
+the site's loot preset (`v3slotpreset_loot_generic_hcd`) maps tags to a pool. The script counts the slots of every
+site through all nesting levels; reading only the tiles misses the building interiors, ship components included.
+
+- Fixed pools (ship components, weapon racks, keycards, loose commodities) carry a chance per item: its weight over the
+  weight of the pool, times the chance that the slot is filled. "At least one" is `1 - (1 - chance) ^ slots`.
+- Containers list the kinds of item in their loot table, most weight first, without a chance. Rarity and faction filters
+  apply on top of the table weights, so a percentage taken from the weights would be wrong.
+- Ship components (build 5.0.205.51942) sit at 12 sites only: the L and XL "Liberated" compounds held by the First
+  Legion. Each has 13 slots in the command building: 6 S1 uncommon, 4 S1 rare, 3 S2 rare.
+
+**Missions.** Contracts of generators with a local scope (career boards, notice boards) filter sites by class, size,
+function and hostility of the holder. The script tests each site against those filters. A match means the contract can
+pick the site; the board still picks one of all that fit.
+
+Not checked in game:
+
+- That a slot takes the first pool whose tags it all has. The rarity written in slot names agrees for 648 of 652 slots
+  that state one.
+- That slots draw independently, and how many are filled at one time.
+- That a faction's `defaultReaction` is what the hostility filter tests.
+- Contracts whose location rules sit outside those filters are not listed.
 
 ## Armistice
 
@@ -189,4 +226,5 @@ tools on the right, and the selected place in a panel beside them (a sheet under
 
 `tests/map_sites.test.ts`: the merge (ids, positions on the ground, 25 guild halls at hubs, tiles resolve),
 scene filters, search, hover card, URL state, harvest fields.
+`tests/map_loot.test.ts`: the loot odds, the 12 sites with ship components, contract links.
 `tests/map_zones.test.ts`: pixel maths, file checks, image vs listed shares, the projection check, ore-to-geology.

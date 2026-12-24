@@ -3,6 +3,7 @@
 import { amenitiesOf, amenityShort } from "./amenities.ts";
 import type { Index, Kind } from "./data.ts";
 import { pathOf } from "./data.ts";
+import { componentSlots } from "./loot.ts";
 import { catOf, clusterOf, regionOf } from "./sites.ts";
 import { termLabel } from "./trade.ts";
 
@@ -23,7 +24,7 @@ export interface HoverInfo {
   /** places inside / around it */
   kids: number;
   /** a surface site: what it is (category), where on the body, and whether it has a guild hall */
-  site?: { what: string; where: string; guildHall: boolean; armistice: boolean; pad?: number; tiles: number };
+  site?: { what: string; where: string; guildHall: boolean; armistice: boolean; pad?: number; tiles: number; /** ship component loot slots */ comps: number };
 }
 
 export function hoverInfo(ix: Index, id: string): HoverInfo | null {
@@ -41,7 +42,7 @@ export function hoverInfo(ix: Index, id: string): HoverInfo | null {
     ores, terms, kids: ix.kids.get(id)?.length ?? 0,
     site: l.site ? {
       what: catOf(l.site.c).one, where: [regionOf(ix, l)?.n, clusterOf(ix, l)?.n].filter(Boolean).join(" › "),
-      guildHall: !!l.site.gh, armistice: !!l.site.az, pad: l.site.pad, tiles: (l.site.t?.length ?? 0) / 4,
+      guildHall: !!l.site.gh, armistice: !!l.site.az, pad: l.site.pad, tiles: (l.site.t?.length ?? 0) / 4, comps: componentSlots(l.site.loot),
     } : undefined,
   };
 }

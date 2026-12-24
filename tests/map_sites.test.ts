@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { indexMap } from "../src/map/data.ts";
 import { latLon } from "../src/map/geo.ts";
 import { hoverInfo } from "../src/map/hover.ts";
+import { parseLoot } from "../src/map/loot.ts";
 import { groundLabel } from "../src/map/mining.ts";
 import { layerCounts, prioOf, searchOptions, shown, surfaceSites, systemScene } from "../src/map/scene.ts";
 import { catOf, clusterMates, clusterOf, DEFAULT_SITE_CATS, isSiteId, regionOf, SITE_CAT, SITE_FINDS, siteBody, siteFinds, siteExtent, sitesOn, tileSummary, tilesOf, withSites } from "../src/map/sites.ts";
@@ -92,7 +93,7 @@ ok(isSiteId("s:Nyx1:4482b01581") && !isSiteId("Stanton1") && !isSiteId("s:Nyx1:<
 }
 
 {
-  const ix = withSites(indexMap(read("map.json")), raw), on = sitesOn(ix, "Nyx1");
+  const ix = withSites(indexMap(read("map.json")), raw, parseLoot(read("map-site-loot.json"))), on = sitesOn(ix, "Nyx1");
   const n = (id: string) => on.filter((l) => siteFinds(ix, l, id)).length;
   ok(SITE_FINDS.every((f) => n(f.id) > 0), `every site finder matches something (${SITE_FINDS.map((f) => `${f.id} ${n(f.id)}`).join(", ")})`);
   ok(n("cave") === on.filter((l) => l.site!.c === "cave").length && n("nope") === 0, "cave finder = the cave category; unknown finders match nothing");

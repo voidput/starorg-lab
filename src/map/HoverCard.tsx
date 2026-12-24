@@ -18,6 +18,7 @@ export function HoverCard({ ix, id }: { ix: Index; id: string }) {
         <Tag tone="info">{h.site?.what ?? KIND_LABEL[h.kind]}</Tag>
         {h.site?.guildHall && <Tag tone="orange">guild hall</Tag>}
         {h.site?.armistice && <Tag tone="nominal">armistice</Tag>}
+        {!!h.site?.comps && <Tag tone="info">{h.site.comps} component slots</Tag>}
         {h.refinery && <Tag tone="orange">refinery</Tag>}
         {h.zones.map((z) => <Tag key={z} tone={z === "jam" ? "critical" : z === "arm" ? "nominal" : "neutral"}>{ZONE[z]}</Tag>)}
         {h.hidden && <Tag dashed>hidden in game</Tag>}

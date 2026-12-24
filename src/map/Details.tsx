@@ -5,6 +5,7 @@ import { amenityId } from "./amenities.ts";
 import type { Index, Loc } from "./data.ts";
 import { pathOf } from "./data.ts";
 import { fmtDist, fmtLatLon, latLon } from "./geo.ts";
+import { LootSection, MissionSection } from "./SiteLoot.tsx";
 import { SitePlan } from "./SitePlan.tsx";
 import { catOf, SITE_CATS, clusterMates, clusterOf, regionOf, siteBody, sitesOn, tileLabel, tileSummary, tilesOf } from "./sites.ts";
 import { fmtShare, groundLabel, MINE_KINDS, MINE_LABEL, minesBy } from "./mining.ts";
@@ -116,7 +117,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         {ll && <Fact k="Lat / long">{fmtLatLon(ll.lat, ll.lon, 3)}</Fact>}
         {ll && <Fact k="Altitude">{fmtDist(ll.alt)} over the mean radius</Fact>}
         {site?.pad && <Fact k="Largest pad">{site.pad} m</Fact>}
-        {site?.fac && <Fact k="Held by">{site.fac}</Fact>}
+        {(site?.loot?.holder || site?.fac) && <Fact k="Held by">{site.loot?.holder ? `${site.loot.holder.n}${site.loot.holder.h ? ` (${site.loot.holder.h.toLowerCase()} by default)` : ""}` : site.fac}</Fact>}
         {site?.az && <Fact k="Armistice">no weapons, melee, takedowns, self-destruct</Fact>}
         <Fact k="System">{l.s}</Fact>
         {R !== undefined && <Fact k="Radius">{fmtDist(R)}</Fact>}
@@ -145,6 +146,8 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
           </ul>
         </div>
       )}
+      {site?.loot && <LootSection key={`loot${id}`} loot={site.loot} build={ix.sites?.lootBuild ?? ""} />}
+      {site?.loot && <MissionSection key={`missions${id}`} loot={site.loot} />}
       {mates.length > 0 && (
         <div>
           <SectionHeading as="h3">Same cluster{cluster?.n ? `: ${cluster.n}` : ""} ({mates.length})</SectionHeading>

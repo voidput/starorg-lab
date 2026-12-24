@@ -13,6 +13,7 @@ import { fmtDist, latLon } from "./geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "./me.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
+import { parseLoot, type LootMeta } from "./loot.ts";
 import { ArmisticeButton, GuildHallButton } from "./SiteChips.tsx";
 import { isSiteId, SITE_EAGER, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, sitesOn, tilesOf, withSites, type Tile } from "./sites.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
@@ -53,7 +54,9 @@ export function App() {
   const [baseIx, setIx] = useState<Index | null>(null);
   // surface sites (map-sites.json): fetched once a system that has them is open, then merged into the index
   const [sitesRaw, setSitesRaw] = useState<{ raw: unknown; err: string } | null>(null);
-  const ix = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw) : baseIx), [baseIx, sitesRaw]);
+  // what each site can be looted for, and its contracts (map-site-loot.json): the map works without it
+  const [loot, setLoot] = useState<LootMeta | null>(null);
+  const ix = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw, loot) : baseIx), [baseIx, sitesRaw, loot]);
   const [err, setErr] = useState("");
   const [switchErr, setSwitchErr] = useState("");
   const [loading, setLoading] = useState(false);
@@ -113,6 +116,15 @@ export function App() {
       .catch((e: Error) => { if (e.name !== "AbortError") setSitesRaw({ raw: null, err: String(e.message || e) }); });
     return () => ctl.abort();
   }, [needSites, sitesRaw]);
+  useEffect(() => {
+    if (!needZones || loot) return;
+    const ctl = new AbortController();
+    fetch(`${import.meta.env.BASE_URL}map-site-loot.json`, { signal: ctl.signal })
+      .then((r) => { if (!r.ok) throw new Error(`map-site-loot.json: HTTP ${r.status}`); return r.json(); })
+      .then((raw: unknown) => { const m = parseLoot(raw); if (m) setLoot(m); })
+      .catch((e: Error) => { if (e.name !== "AbortError") console.warn(e); });
+    return () => ctl.abort();
+  }, [needZones, loot]);
   // ground maps (geology, terrain height): the list with the sites, a body's image when its surface opens
   const [groundMeta, setGroundMeta] = useState<ZonesMeta | null>(null);
   useEffect(() => {

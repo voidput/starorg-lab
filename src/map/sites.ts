@@ -4,6 +4,7 @@
 // Merged into the map index as ordinary places that turn with the body, so the globe, search, details and
 // links work on them like on any outpost. Pure (tests/map_sites.test.ts).
 import type { Index, Kind, Loc, SystemId, Vec3 } from "./data.ts";
+import { componentSlots, type LootMeta, type SiteLoot } from "./loot.ts";
 
 /** systems that have a body in map-sites.json: the file is only fetched while one of them is open */
 export const SITE_SYSTEMS: SystemId[] = ["Nyx", "Stanton", "Pyro"];
@@ -79,6 +80,8 @@ export interface SiteInfo {
   g?: 1;
   /** tiles, flat: [tile kind index, east m, north m, yaw deg (0..89), ...] */
   t?: number[];
+  /** loot slots, holder and contracts (map-site-loot.json), once that file is in */
+  loot?: SiteLoot;
 }
 
 export interface Region { n: string; /** biome word of the sector template: forest, desert, beach, ... */ b: string; loc: Vec3 }
@@ -89,7 +92,7 @@ export interface SiteBody {
   /** tile kinds: [kind, nominal size in metres] */
   tiles: [string, number][];
 }
-export interface SitesMeta { build: string; channel: string; extracted?: string; bodies: Map<string, SiteBody> }
+export interface SitesMeta { build: string; channel: string; extracted?: string; bodies: Map<string, SiteBody>; /** build of the loot file */ lootBuild?: string }
 
 interface RawSite { id?: unknown; n?: unknown; c?: unknown; cl?: unknown; hub?: unknown; gh?: unknown; az?: unknown; pad?: unknown; sz?: unknown; fac?: unknown; g?: unknown; loc?: unknown; t?: unknown }
 
@@ -103,10 +106,10 @@ export const siteId = (body: string, id: string) => `s:${body}:${id}`;
  * The index plus the sites of every body in `raw` that this map has. Returns a new index (the base is reused when
  * the channel is switched back); `ix` itself when the file holds nothing usable. Malformed sites are dropped.
  */
-export function withSites(ix: Index, raw: unknown): Index {
+export function withSites(ix: Index, raw: unknown, loot: LootMeta | null = null): Index {
   const R = (raw && typeof raw === "object" ? raw : {}) as { build?: unknown; channel?: unknown; extracted?: unknown; bodies?: unknown };
   const bodies = R.bodies && typeof R.bodies === "object" ? (R.bodies as Record<string, unknown>) : {};
-  const meta: SitesMeta = { build: typeof R.build === "string" ? R.build : "", channel: typeof R.channel === "string" ? R.channel : "", extracted: typeof R.extracted === "string" ? R.extracted : undefined, bodies: new Map() };
+  const meta: SitesMeta = { build: typeof R.build === "string" ? R.build : "", channel: typeof R.channel === "string" ? R.channel : "", extracted: typeof R.extracted === "string" ? R.extracted : undefined, bodies: new Map(), lootBuild: loot ? `${loot.channel.toUpperCase()} ${loot.build}` : undefined };
   const add: Loc[] = [];
   for (const [bid, v] of Object.entries(bodies)) {
     const body = ix.byId.get(bid);
@@ -133,6 +136,8 @@ export function withSites(ix: Index, raw: unknown): Index {
       if (typeof s.fac === "string") site.fac = s.fac;
       if (s.g) site.g = 1;
       if (t?.length) site.t = t;
+      const sl = loot?.bodies.get(bid)?.sites.get(s.id);
+      if (sl) site.loot = sl;
       add.push({ id, n: s.n, k: catOf(s.c).kind, s: body.s, p: bid, loc: s.loc, tw: bid, r: 1, site });
     }
   }
@@ -194,8 +199,10 @@ export function tilesOf(ix: Index, l: Loc): Tile[] {
   return out;
 }
 
-/** site finders of the rail: a site matches by one of its tiles (`tile` = start of the tile kind) or by its category */
-export const SITE_FINDS: { id: string; label: string; tile?: string; cat?: string; hint: string }[] = [
+/** site finders of the rail: a site matches by one of its tiles (`tile` = start of the tile kind), by its category or
+ *  by what can be looted there (`comp`: ship component slots) */
+export const SITE_FINDS: { id: string; label: string; tile?: string; cat?: string; comp?: true; hint: string }[] = [
+  { id: "comp", label: "Ship components", comp: true, hint: "sites with ship component loot" },
   { id: "nest", label: "Creature nests", tile: "creature_", hint: "sites with a creature nest tile (quasi grazer)" },
   { id: "cave", label: "Caves", cat: "cave", hint: "cave entrances" },
   { id: "meteor", label: "Meteorite sites", cat: "meteorite", hint: "meteorite impact sites" },
@@ -214,6 +221,7 @@ export function siteKinds(ix: Index, l: Loc): Set<string> {
 export function siteFinds(ix: Index, l: Loc, id: string): boolean {
   const f = SITE_FINDS.find((x) => x.id === id);
   if (!f || !l.site) return false;
+  if (f.comp) return componentSlots(l.site.loot) > 0;
   if (f.cat) return l.site.c === f.cat;
   for (const k of siteKinds(ix, l)) if (k.startsWith(f.tile!)) return true;
   return false;
