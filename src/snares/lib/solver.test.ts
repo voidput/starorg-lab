@@ -107,6 +107,15 @@ describe("circleOverlap", () => {
     // Two unit circles one radius apart: 2*pi/3 - sqrt(3)/2.
     expect(circleOverlap(1, 1, 1)).toBeCloseTo((2 * Math.PI) / 3 - Math.sqrt(3) / 2, 9);
   });
+
+  it("stays a fraction for a cone millimetres wide on the edge of a 20 km snare", () => {
+    for (const cone of [0.0005, 0.0033, 0.32, 1]) {
+      const share = (offset: number) => circleOverlap(20_000, cone, offset) / (Math.PI * cone * cone);
+      expect(share(20_000 - cone * 0.999)).toBeCloseTo(1, 3);
+      expect(share(20_000)).toBeCloseTo(0.5, 3);
+      expect(share(20_000 + cone * 0.999)).toBeCloseTo(0, 3);
+    }
+  });
 });
 
 describe("bestPartialDirection", () => {

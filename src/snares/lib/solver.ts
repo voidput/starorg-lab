@@ -262,10 +262,21 @@ export function circleOverlap(r1: number, r2: number, d: number): number {
   if (d >= r1 + r2) return 0;
   const small = Math.min(r1, r2);
   if (d <= Math.abs(r1 - r2)) return Math.PI * small * small;
-  const a1 = Math.acos((d * d + r1 * r1 - r2 * r2) / (2 * d * r1));
-  const a2 = Math.acos((d * d + r2 * r2 - r1 * r1) / (2 * d * r2));
-  const kite = 0.5 * Math.sqrt((-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2));
-  return r1 * r1 * a1 + r2 * r2 * a2 - kite;
+  // The two circular segments either side of the shared chord, worked out from the small circle's side.
+  // The textbook formula subtracts terms of the big circle's size, which leaves only rounding error when a
+  // cone a few millimetres wide sits on the edge of a 20 km snare.
+  const big = Math.max(r1, r2);
+  const c = Math.min(1, Math.max(-1, ((d - big) * (d + big) + small * small) / (2 * d * small)));
+  const halfSmall = Math.acos(c);
+  const halfBig = Math.atan2(small * Math.sin(halfSmall), d - small * c);
+  return segment(small, halfSmall) + segment(big, halfBig);
+}
+
+/** Area a chord cuts off a circle of radius `r`, by half the angle the chord spans at the centre. */
+function segment(r: number, half: number): number {
+  // half - sin(half) cos(half), whose two terms cancel for a small angle.
+  const part = half < 1e-3 ? (2 / 3) * half ** 3 : half - Math.sin(half) * Math.cos(half);
+  return r * r * part;
 }
 
 /** How well a snare of `radius` at `snare` covers each route into `dest`. */
@@ -408,6 +419,40 @@ export function enclosingBall(points: DropPoint[], iterations = 400): { centre: 
   return { centre: [c0, c1, c2], radius };
 }
 
+/** A ball a device must stay out of: the game switches it off inside. */
+export interface KeepOut {
+  centre: Vec3;
+  radius: number;
+}
+
+const isClear = (p: Vec3, keepOut: KeepOut[]) => keepOut.every((k) => length(sub(p, k.centre)) >= k.radius);
+
+/** `p` moved straight out of every ball it is in. Moving out of one can land in the next: check with `isClear`. */
+function pushedOut(p: Vec3, keepOut: KeepOut[]): Vec3 {
+  for (const k of keepOut) {
+    const rel = sub(p, k.centre);
+    if (length(rel) < k.radius) p = add(k.centre, scale(normalize(rel), k.radius * (1 + 1e-9)));
+  }
+  return p;
+}
+
+/**
+ * The spot that holds every drop-out point within `range` and is outside every
+ * `keepOut` ball: the centre of the smallest enclosing ball, or, when that is
+ * too deep in, the best spot found on the surface of the ball it is in.
+ * Undefined when no such spot is found.
+ */
+export function holdAll(points: DropPoint[], range: number, keepOut: KeepOut[] = [], iterations = 400): { position: Vec3; reach: number } | undefined {
+  const { centre, radius } = enclosingBall(points, iterations);
+  if (radius > range) return undefined;
+  if (isClear(centre, keepOut)) return { position: centre, reach: radius };
+  const zone = keepOut.find((k) => length(sub(centre, k.centre)) < k.radius)!;
+  const onSurface = (u: Vec3) => add(zone.centre, scale(u, zone.radius * (1 + 1e-9)));
+  const position = pushedOut(onSurface(refine(normalize(sub(centre, zone.centre)), (u) => reachNeeded(points, onSurface(u)), 0.1)), keepOut);
+  const reach = reachNeeded(points, position);
+  return reach <= range && isClear(position, keepOut) ? { position, reach } : undefined;
+}
+
 /**
  * Where to hold a quantum dampener.
  *
@@ -418,12 +463,14 @@ export function enclosingBall(points: DropPoint[], iterations = 400): { centre: 
  *
  * Returns the point whose farthest drop-out point is nearest (the centre of
  * their smallest enclosing ball) when one position holds them all, and
- * otherwise the candidate that holds the most.
+ * otherwise the candidate that holds the most. Never inside a `keepOut` ball
+ * unless every candidate is.
  */
-export function dampenPosition(points: DropPoint[], range: number): Vec3 {
+export function dampenPosition(points: DropPoint[], range: number, keepOut: KeepOut[] = []): Vec3 {
   if (points.length === 0) return [0, 0, 0];
-  const { centre, radius } = enclosingBall(points);
-  if (radius <= range) return centre;
+  const all = holdAll(points, range, keepOut);
+  if (all) return all.position;
+  const { centre } = enclosingBall(points);
   const farthest = (p: Vec3) => ({ value: reachNeeded(points, p) });
 
   // No one spot holds them all: take the candidate that holds the most.
@@ -435,9 +482,10 @@ export function dampenPosition(points: DropPoint[], range: number): Vec3 {
       }
     }
   }
+  const outside = keepOut.length > 0 ? candidates.map((p) => pushedOut(p, keepOut)).filter((p) => isClear(p, keepOut)) : candidates;
   let best = centre;
   let bestScore = -Infinity;
-  for (const candidate of candidates) {
+  for (const candidate of outside.length > 0 ? outside : candidates) {
     const e = evaluateDampen(points, candidate, range);
     const score = e.coverage - 1e-9 * farthest(candidate).value;
     if (score > bestScore) {

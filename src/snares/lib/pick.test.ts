@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapRank, pickNearest } from "./pick";
+import { mapRank, pickNearest, placeRank } from "./pick";
 
 describe("pickNearest", () => {
   it("returns nothing out of reach", () => {
@@ -59,5 +59,13 @@ describe("mapRank", () => {
     expect(hub).toBeLessThan(commArray);
     expect(hub).toBeLessThan(miningBase);
     expect(mapRank("station", 4)).toBeLessThan(commArray);
+  });
+});
+
+describe("placeRank", () => {
+  it("picks a gateway over the hidden jump point stacked on it, whichever is nearer", () => {
+    const gateway = { kind: "jump", weight: 0.5 };
+    const point = { kind: "jump", weight: 0.5, hidden: true };
+    expect(pickNearest([{ item: "point", distance: 1, rank: placeRank(point) }, { item: "gateway", distance: 3, rank: placeRank(gateway) }])).toBe("gateway");
   });
 });

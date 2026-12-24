@@ -45,7 +45,7 @@ const GROUPS: { title: string; rows: { mark: Mark; label: string; note?: string 
     rows: [
       { mark: { type: "line", color: ROUTE }, label: "Target route", note: "the last run into the destination" },
       { mark: { type: "line", color: ROUTE, dash: "5 4" }, label: "Earlier jumps", note: "out to each place the route stops at first" },
-      { mark: { type: "line", color: BAD, dash: "5 4" }, label: "Route not covered" },
+      { mark: { type: "line", color: BAD, dash: "5 4" }, label: "Blocked route", note: "a star, planet or moon is in the way; the game will not plot it" },
       { mark: { type: "line", color: SNARE, width: 4 }, label: "Where to sit", note: "anywhere on it catches every route" },
       { mark: { type: "line", color: PLAYER, dash: "2 4" }, label: "Your fly-in", note: "a jump to drop out of to reach the spot" },
       { mark: { type: "line", color: KIND_COLOR.station, dash: "4 4" }, label: "Path of a turning place", note: "it rides its planet or moon round" },
@@ -55,7 +55,8 @@ const GROUPS: { title: string; rows: { mark: Mark; label: string; note?: string 
     title: "Circles",
     rows: [
       { mark: { type: "ring", color: SNARE, fill: true }, label: "Snare", note: "ships crossing it are pulled out" },
-      { mark: { type: "ring", color: DAMPEN, dash: "3 3" }, label: "Dampener", note: "inside it a ship cannot spool" },
+      { mark: { type: "ring", color: DAMPEN, dash: "3 3" }, label: "Dampener", note: "inside it a ship cannot spool; solid when the plan is to dampen" },
+      { mark: { type: "ring", color: "#4fd67f", fill: true }, label: "Drop-out point", note: "when dampening: green is held, red is not" },
       { mark: { type: "ring", color: KIND_COLOR.station, dash: "1.5 3.5" }, label: "Arrival", note: "where a jump to the place ends; its colour" },
       { mark: { type: "ring", color: ADOPTION, dash: "7 3 1.5 3" }, label: "Adoption", note: "from outside it, a jump to anything belonging to the place stops here first" },
       { mark: { type: "ring", color: BAD, fill: true }, label: "Armistice zone" },

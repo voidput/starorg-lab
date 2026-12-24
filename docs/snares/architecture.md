@@ -57,7 +57,7 @@ A planet's and its moons' orbital markers take the planet's stop-over the same w
 
 These stops are the game's, not a route change, so their restart does not take the drift setting. Off a turning body the restart's spread is the 1,000 m arrival offset; on a planet's arrival sphere it is `restartAt`'s carried arc (below). Drift is only for a route change the pilot picks (`solvePlan` between legs).
 
-**Gateways are caught at their jump point** (`catchDest`; a snare plan into a gateway picked by hand says so in the verdict, `catchElsewhere`, with one click to plan it at the jump point). The hop from the hidden jump point on to the gateway station is 39 to 52 km in Stanton, so it starts inside the band where a snare could sit outside the station's arrival sphere; a snare plan into a gateway picked by hand stays infeasible. The scout and `snareHits` plan a gateway's traffic at the jump point instead (G3 and J4 stop 18,000 m short of it + 1,000 m to the side), weighted as the gateway and listed as "jump point (for gateway)". `bestCatches` into a jump point leaves out its own gateway as an origin.
+**Gateways are caught at their jump point** (`catchDest`). "Find best catch" for a gateway searches at the jump point and moves the plan there. A snare plan into a gateway picked by hand says so in the verdict (`catchElsewhere`), with one click to plan it at the jump point. The hop from the hidden jump point on to the gateway station is 39 to 52 km in Stanton, so it starts inside the band where a snare could sit outside the station's arrival sphere; a snare plan into a gateway picked by hand stays infeasible. The scout, the best-catch search and `snareHits` plan a gateway's traffic at the jump point instead (G3 and J4 stop 18,000 m short of it + 1,000 m to the side), weighted as the gateway and listed as "jump point (for gateway)". `bestCatches` into a jump point leaves out its own gateway as an origin.
 
 A jump ends at the target's arrival radius along the route and 1,000 m to the side (`ARRIVAL_OFFSET`): 22+ logged stops at jump points, stations, Lagrange points and markers agree to a few metres, with two ships and two drives. Which side is not predictable from the route (mostly the left with system +z up), so it is carried as spread, not as a direction.
 
@@ -97,9 +97,13 @@ The flights that would settle the open rows are listed in [field samples](resear
 
 A dampener pulls nothing out of quantum; it stops ships in range from spooling. Each route drops out at one point on the destination's arrival sphere, so the plan is the centre of the smallest ball enclosing those points, feasible when its radius is within the dampener range. When it is not, the candidate (the centre, each point, each close pair's midpoint) holding the most is used. `solver.ts: dampenPosition`.
 
+The spot also stays outside the 4 km cut-off round every nearby armistice zone (`greenZones`, Law below). The ball's centre can lie deeper than the drop points: at Grim HEX, 14.6 km out where the cut-off ends at 16 km. The spot is then the best one on the surface of that cut-off (`holdAll`), or, when none there holds everything, the candidates moved straight out to it. `bestCatches` in dampen mode grows its groups with the same test.
+
 ## Best catch
 
-Given only a destination, `plan.ts: bestCatches` grows groups of origins one snare position covers in full: greedy from each candidate, adding the route nearest the group's centre line while the group stays coverable. Ranked by the summed traffic weight of a group's origins. Heuristic, not a proven optimum.
+Given only a destination, `plan.ts: bestCatches` grows groups of origins one snare position covers in full: greedy from each candidate, adding the route nearest the group's centre line while the group stays coverable. Ranked by the summed traffic weight of a group's origins. Heuristic, not a proven optimum. A group also has to work where the plan will sit (`placement`): an origin that would move the spot inside another place's 30 km cut-off is left out (`corridorDisabledBy`). This matters at gateways, whose zone is beside the jump point the catch sits at.
+
+"Big places only" (on by default) narrows both the origins and the scout's targets to `isBig`: planets, Lagrange points, gateways and jump points, anything that trades or refines, a moon with such a place on its surface, and the Wikelo Emporium stations (by name, the files list no amenity there). A place given a priority of 1 or more by hand counts too, and a priority on a surface place counts for its body (`countsAsBig`).
 
 The scout ranks a destination by `servedWeight`: its own weight plus that of every place whose jumps stop at it first (Hurston carries its stations and moons, HUR L1 its station). `snareHits` likewise credits a net on the run to a stop-over to the places beyond it (a net on the ArcCorp line into Hurston lists Everus Harbor, Magda and Aberdeen), but not for a start inside the stop-over's adoption radius, which goes direct.
 
@@ -111,15 +115,19 @@ The "how to get there" line (`wayToSpot`) is the no-timing line out of the desti
 
 `planFleet(base, lead, members, ctx)` takes the leg solved for one ship and returns one `Leg` per ship, in the order ships were added. Because every ship is a leg, nothing downstream knows about fleets: the UI swaps the focused ship's leg in for `leg`.
 
-- **Split**: greedy. The lead takes the largest group of routes it covers in full, the next net the largest group of what is left, and so on. Not proven optimal.
+- **Split**: greedy. The lead takes the largest group of routes it covers in full, the next net the largest group of what is left, and so on. Not proven optimal. A group must have a spot where the device works, so a lead that is switched off with every route can be fixed by splitting them.
 - **Hold**: a dampen-mode leg whose drop points are the snare's entry points, the first point each route's line meets the snare sphere. Assumes a pulled ship stops where it enters the sphere.
 - **Backstop**: same routes as the ship ahead, one snare width plus 2 km nearer the destination, clamped to its corridor.
+
+A net that is switched off where it sits counts for nothing in the fleet's coverage, a holder paired with one stands by, and the verdict names the ship.
 
 ## Law
 
 `armistice` and `monitored` radii per body come from sc-gamedata: armistice from `GreenZone` entities in a station's own container, monitored from `MonitoredZone` objects, whose reach is the entity record's default (50,000 km). `plan.ts: effectiveArrival` pushes the planning radius out to `armistice + standoff`; `Leg.security` reports the nearest armistice gap and who monitors the spot. Planets and moons are excluded: their containers hold surface zones only.
 
-The device itself is switched off near an armistice zone (`GREEN_ZONE`, `disabledBy`). The bake carries `snareGreenZone` (`pulseGreenZoneCheckRange`, 30,000 m) and `dampenGreenZone` (`jammerGreenZoneCheckRange`, 4,000 m) per device, the same on every player device, and the HUD has "Q SNARE DEACTIVATED (GREEN ZONE)". That the range switches it off is read from those names; whether it counts from the zone's edge or centre is not in the files, and the planner takes the edge. Unlike the stand-off this is not a preference: a snare's corridor never starts closer than `armistice + 30 km` to its destination (`snareArrival`), the spot panel shows a "Switched off" line whatever the armistice setting, and the scout drops a spot that is switched off. With the default 30 km stand-off no plan moves; with none, Grim HEX goes from 38 to 42 km. Every Stanton zone ends 6 km or more inside its arrival sphere, so a dampener on the drop points is never flagged. A full Stanton scout drops no target for this, in either mode; the gateway catches in Pyro and Nyx sit as little as 32 km from a gateway's zone edge. Fleet ships (`fleet.ts`) use the built-in 30 km and 4 km, not the focused ship's baked values, which are the same today. `snareHits` does not check the pasted spot against the cut-off.
+The device itself is switched off near an armistice zone (`GREEN_ZONE`, `disabledBy`). The bake carries `snareGreenZone` (`pulseGreenZoneCheckRange`, 30,000 m) and `dampenGreenZone` (`jammerGreenZoneCheckRange`, 4,000 m) per device, the same on every player device, and the HUD has "Q SNARE DEACTIVATED (GREEN ZONE)". That the range switches it off is read from those names; whether it counts from the zone's edge or centre is not in the files, and the planner takes the edge. Unlike the stand-off this is not a preference: a snare's corridor never starts closer than `armistice + 30 km` to its destination (`snareArrival`), the spot panel shows a "Switched off" line whatever the armistice setting, and the scout drops a spot that is switched off. The corridor does not avoid a neighbour's zone, so a plan can still land in one: a lone ship there reads 0%, with no fly-in, no hold time and no cover in the route table, and the verdict says whether moving along the corridor clears it (`clearElsewhere`). The position check tests the pasted position itself against the cut-off. With the default 30 km stand-off no plan moves; with none, Grim HEX goes from 38 to 42 km. Every Stanton zone ends 6 km or more inside its arrival sphere, so the drop points themselves are outside a dampener's cut-off, and the dampener is placed outside it too (Dampen mode above). With Big places only on, the scout drops no target for this in any of the three systems, in either mode (checked at one turn of the clock). Each fleet ship uses its own device's baked cut-off, 30 km and 4 km when the bake has none. `snareHits` does not check the pasted spot against the cut-off; `usePlanner` does (`hitsOff`).
+
+A run can also be too short with no zone involved (Stanton's Nyx and Terra gateways to their jump points, whose stations have no armistice zone in the bake): the snare would reach into the area the ships leave from. The routes may all cross it, but the plan is not feasible, and the verdict names those runs (`tooShort`).
 
 A jammer (`jammer` on a body, metres) is a dead zone: `monitoredAt` returns nothing inside one, and `jammedAt` names it. The data comes from `MonitorZoneJammer` entities in a station's container, a monitored zone of negative strength.
 
@@ -137,6 +145,8 @@ Left is what you set, right is what you get. A rail picks one setup panel (Scout
 
 The same three blocks (`setupContent`, `verdictHead`, `resultContent`) are arranged by each mode, so no content is written twice.
 
+The Route panel folds the turning-body cards away while the clock sets them, and opens them when the destination itself turns. Every `/showlocation` paste box on the page shares one text, kept in memory only.
+
 ## Design language
 
 Tokens and conventions follow SC-ORG-BOT (Deep Space surfaces, Orbitron labels, JetBrains Mono numerics, glow, tactical grid, chamfered primary action, status colours for status only) and rsi-plus (cyan accent, hairline borders, dense 13px controls). Fonts are self-hosted through `@fontsource`. See the comment at the top of `src/styles.css`.
@@ -146,6 +156,8 @@ Tokens and conventions follow SC-ORG-BOT (Deep Space surfaces, Orbitron labels, 
 Canvas 2D rather than WebGL: the scene spans 20 km to 60 Gm, which doubles handle and 32-bit GPU floats do not. The camera is orthographic with yaw and pitch, so top-down is the 2D view and rotating gives 3D.
 
 Depth without a 3D renderer: the view is orthographic, so a body is a disc and a line stays straight. Lines that matter (the active routes, marker hops, turn paths, equators) are drawn under the bodies and collected as strokes; after the bodies, `frontSpan` gives the part of each stroke that lies over a disc and nearer the viewer than its centre, and that part is drawn again on top. `Tilt` sets a fixed lean; cues that only make sense leaned (equators, drop lines to the equator plane) are off in the top-down view.
+
+Labels and picks share one order (`placeRank`): a place the game hides, such as a bare Lagrange point or a jump point, comes after the station beside it. Adoption rings are drawn only on places some jump stops at (`hostsOf`). The map key (`MapKey.tsx`) lists the marks; a red dashed route is one a star, planet or moon blocks, not one the snare misses.
 
 ## Decisions
 

@@ -42,8 +42,8 @@ export function SpotTab({ p }: { p: Ready }) {
         <dt className="text-muted">From {leg.dest.name}</dt>
         <dd className="m-0 text-right font-mono tabular-nums text-fg">{formatDistance(leg.distance)}</dd>
         <dt className="text-muted">Room for error</dt>
-        <dd className={cn("m-0 text-right font-mono tabular-nums", leg.evaluation.margin < 0 ? INK.critical : "text-fg")}>
-          {leg.evaluation.margin >= 0 ? `±${formatDistance(leg.evaluation.margin)}` : "none"}
+        <dd className={cn("m-0 text-right font-mono tabular-nums", leg.evaluation.margin < 0 || leg.security.disabledBy ? INK.critical : "text-fg")}>
+          {leg.evaluation.margin >= 0 && !leg.security.disabledBy ? `±${formatDistance(leg.evaluation.margin)}` : "none"}
         </dd>
         <dt className="text-muted">Coordinates</dt>
         <dd className="m-0 text-right">
@@ -166,7 +166,7 @@ export function SpotTab({ p }: { p: Ready }) {
             <span>{formatDistance(leg.corridor.maxDistance)}</span>
           </div>
           <Note>
-            Anywhere on this stretch catches every route. Closer to {leg.dest.name} leaves more room for error; farther
+            Anywhere on this stretch {leg.security.disabledBy ? "every route passes, but the snare only works clear of the armistice zone" : "catches every route"}. Closer to {leg.dest.name} leaves more room for error; farther
             out catches targets earlier.
           </Note>
         </div>
@@ -188,6 +188,8 @@ export function SpotTab({ p }: { p: Ready }) {
           <TBody>
             {leg.routes.map((route, index) => {
               const r = leg.evaluation.routes[index];
+              // A device that is switched off covers nothing, whatever passes it.
+              const cover = leg.security.disabledBy ? 0 : r.coverage;
               const blocks = blockedBy.get(route.id);
               return (
                 <TR key={route.id}>
@@ -228,7 +230,7 @@ export function SpotTab({ p }: { p: Ready }) {
                   </TD>
                   <TD>{formatDistance(r.offset)}</TD>
                   <TD>±{formatDistance(r.coneRadius)}</TD>
-                  <TD className={r.coverage >= 1 ? undefined : INK.warning}>{formatPercent(r.coverage)}</TD>
+                  <TD className={cover >= 1 ? undefined : INK.warning}>{formatPercent(cover)}</TD>
                 </TR>
               );
             })}
@@ -331,13 +333,16 @@ export function FlyTab({ p }: { p: Ready }) {
 export function VerifyTab({ p }: { p: Ready }) {
   const { leg, playerCheck, spotDampening } = p;
   if (!leg) return null;
+  const good = !!playerCheck && !playerCheck.off && playerCheck.evaluation.margin >= 0;
   return (
     <PanelSection title="Check your position">
       <PositionHere p={p} />
       {playerCheck && (
-        <div className={cn("mt-2.5 grid gap-1 rounded-lg border px-3 py-2.5 text-[13px]", playerCheck.evaluation.margin >= 0 ? "border-nominal/50 bg-nominal/10" : "border-critical/50 bg-critical/10")}>
-          <strong className={playerCheck.evaluation.margin >= 0 ? INK.nominal : INK.critical}>
-            {playerCheck.evaluation.margin >= 0
+        <div className={cn("mt-2.5 grid gap-1 rounded-lg border px-3 py-2.5 text-[13px]", good ? "border-nominal/50 bg-nominal/10" : "border-critical/50 bg-critical/10")}>
+          <strong className={good ? INK.nominal : INK.critical}>
+            {playerCheck.off
+              ? `Switched off here — too close to ${playerCheck.off.name}'s armistice zone (game files). The ${spotDampening ? "dampener" : "snare"} does nothing.`
+              : playerCheck.evaluation.margin >= 0
               ? `In position — every ${spotDampening ? "arrival held" : "route covered"}, ${formatDistance(playerCheck.evaluation.margin)} to spare.`
               : `Out of position — ${spotDampening ? "holding" : "covering"} ${formatPercent(playerCheck.evaluation.coverage)} from here.`}
           </strong>
@@ -347,7 +352,7 @@ export function VerifyTab({ p }: { p: Ready }) {
               ? "."
               : `: ${formatDistance(Math.abs(playerCheck.along))} ${playerCheck.along > 0 ? "too far out from" : "too close to"} ${leg.dest.name}, ${formatDistance(playerCheck.lateral)} off the corridor line.`}
           </span>
-          {playerCheck.evaluation.margin < 0 && (
+          {!playerCheck.off && playerCheck.evaluation.margin < 0 && (
             <ul className="m-0 list-disc pl-4 text-xs text-muted">
               {leg.routes.map((route, index) => {
                 const r = playerCheck.evaluation.routes[index];

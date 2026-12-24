@@ -13,12 +13,13 @@ import {
   bestCatches,
   catchDest,
   catchElsewhere,
+  clearElsewhere,
+  countsAsBig,
   easeFactor,
   evaluateFor,
   evaluateLeg,
   describeApproach,
   groupOf,
-  isBig,
   monitoredAt,
   scanTargets,
   servedWeight,
@@ -275,13 +276,16 @@ export function usePlanner() {
     if (!player || !leg) return undefined;
     const rel = sub(player, leg.dest.pos);
     const along = dot(rel, leg.direction);
+    const green = leg.mode === "dampen" ? focusShip?.device.dampenGreenZone : focusShip?.device.snareGreenZone;
     return {
+      /** The armistice zone that switches the device off at the pasted position, if any. */
+      off: disabledBy(player, bodies, green ?? GREEN_ZONE[leg.mode]),
       evaluation: evaluateLeg(leg, player),
       toSnare: distance(player, leg.snare),
       along: along - leg.distance,
       lateral: Math.sqrt(Math.max(0, length(rel) ** 2 - along ** 2)),
     };
-  }, [player, leg]);
+  }, [player, leg, bodies, focusShip]);
 
   const update = (patch: Partial<PlanState>) => setState((s) => ({ ...s, ...patch }));
   const catchThere = () => {
@@ -313,7 +317,7 @@ export function usePlanner() {
     const role = focusShip?.role;
     // A ship at rest inside any body's rotating zone turns with it, whether or not a picked place does.
     const host = hostOf(leg?.snare ?? [0, 0, 0], bodies);
-    if (!leg || !system || (movers.length === 0 && !host) || leg.routes.length === 0 || leg.evaluation.coverage <= 0) return undefined;
+    if (!leg || !system || (movers.length === 0 && !host) || leg.routes.length === 0 || leg.evaluation.coverage <= 0 || leg.security.disabledBy) return undefined;
     if (role === "hold" || role === "backstop") return undefined;
     const picked = new Set(pickedKey.split(/[|,]/));
     // Enough of the system to plot routes: what can block a jump, what a jump stops
@@ -380,10 +384,10 @@ export function usePlanner() {
   );
   const skipKey = `${skipGroups.join()}|${bigOnly}`;
   const easeHalf = EASE[ease]?.half ?? 0;
-  const counted = (b: Body) => !skipGroups.includes(groupOf(b)) && (!bigOnly || isBig(b, bodies) || (state.weights[b.id] ?? 0) >= 1);
+  const counted = (b: Body) => !skipGroups.includes(groupOf(b)) && (!bigOnly || countsAsBig(b, bodies, weights));
   const deviceKey = `${system?.name}|${state.radius}|${state.spread}|${state.mode}|${state.dampen}|${weightsKey}|${standoff}|${state.careComms}|${skipKey}|${easeHalf}|${greenZone}`;
   const catchKey = `${deviceKey}|${state.destIds[0] ?? ""}`;
-  const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, greenZone, include: counted };
+  const catchOptions = { radius: state.radius, spread: state.spread, mode: state.mode, dampenRange: state.dampen, weights, standoff, greenZone, placement: state.placement, include: counted };
 
   // A scan belongs to one system and one device; a change to either stops it.
   useEffect(() => () => void scanRun.current++, [deviceKey]);
@@ -612,18 +616,21 @@ export function usePlanner() {
   for (const b of leg?.blocked ?? []) blockedBy.set(b.routeId, [...(blockedBy.get(b.routeId) ?? []), b.by.name]);
   // With a fleet the verdict is the fleet's: each route counts its best net.
   // A lone ship at a spot where the game switches its device off (see `disabledBy`) catches nothing, whatever
-  // the geometry says: the only spot the routes leave is inside the cut-off.
+  // the geometry says. `planFleet` leaves such a net out of its coverage the same way.
   const switchedOff = fleetOn ? undefined : leg?.security.disabledBy;
+  // The slider can still fix it when another part of the corridor is clear.
+  const slideClear = !!switchedOff && !!leg && clearElsewhere(leg, bodies, greenZone);
+  const shipsOff = fleetOn ? ships.map((sh, i) => ({ ship: i + 1, by: sh.idle ? undefined : sh.leg.security.disabledBy })).filter((x) => x.by) : [];
   const coverage = switchedOff ? 0 : ((fleetOn ? fleetPlan?.coverage : leg?.evaluation.coverage) ?? 0);
   const covered = fleetOn ? coverage >= 0.999 : !switchedOff && !!leg?.corridor.feasible;
   const status: "none" | "full" | "partial" | "miss" = !baseLeg || baseLeg.routes.length === 0 ? "none" : covered ? "full" : coverage > 0 ? "partial" : "miss";
-  const nets = ships.filter((sh) => !sh.idle && sh.role !== "hold").length;
+  const nets = ships.filter((sh) => !sh.idle && sh.role !== "hold" && !sh.leg.security.disabledBy).length;
   const missed = fleetOn ? (fleetPlan?.routes.filter((r) => r.coverage < 0.999) ?? []) : [];
   // What this view is about: the focused ship's own mode, which for a holder is dampening.
   const spotDampening = leg?.mode === "dampen";
-  const own = leg && leg.mode === "snare" && focusShip && leg.routes.length > 0 ? ownHold(leg, focusShip.device.dampen) : undefined;
+  const own = leg && leg.mode === "snare" && !leg.security.disabledBy && focusShip && leg.routes.length > 0 ? ownHold(leg, focusShip.device.dampen) : undefined;
   // The no-timing line out of the destination, or, when that passes outside the device's reach, the closest line from anywhere.
-  const wayOut = useMemo(() => (leg ? wayToSpot(leg.snare, leg.dest, bodies, leg.reach) : {}), [leg, bodies]);
+  const wayOut = useMemo(() => (leg && !leg.security.disabledBy ? wayToSpot(leg.snare, leg.dest, bodies, leg.reach) : {}), [leg, bodies]);
   const outFromDest = wayOut.out;
   const approachOut = wayOut.approach;
   const addShip = (role: FleetRole) => {
@@ -640,7 +647,7 @@ export function usePlanner() {
     allChips, setAllChips, menu, setMenu, copied, copy, armed, resetAll,
     plans, planName, setPlanName, planNote, defaultPlanName, savePlan, openPlan, deletePlan, exportAll, importFile,
     pickSystem, pickChannel, map,
-    blockedBy, coverage, status, switchedOff, nets, missed, spotDampening, own, outFromDest, approachOut, addShip, hasResult,
+    blockedBy, coverage, status, switchedOff, slideClear, shipsOff, nets, missed, spotDampening, own, outFromDest, approachOut, addShip, hasResult,
     catchAt, catchThere,
   };
 }

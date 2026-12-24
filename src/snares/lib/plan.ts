@@ -12,12 +12,13 @@ import {
   bestPartialDirection,
   corridor,
   dampenPosition,
-  enclosingBall,
   evaluate,
   evaluateDampen,
+  holdAll,
   type Corridor,
   type DropPoint,
   type Evaluation,
+  type KeepOut,
   type Route,
 } from "./solver";
 import { MARKER_ARRIVAL } from "./markers";
@@ -110,6 +111,55 @@ export function disabledBy(point: Vec3, bodies: Body[], range: number): Body | u
     }
   }
   return best;
+}
+
+/**
+ * The balls a dampener bound for `dest` has to stay out of: every armistice
+ * zone near enough to matter, widened by the cut-off `greenZone`. A metre is
+ * added so a spot on the surface is not flagged by rounding.
+ */
+export function greenZones(dest: Body, reach: number, bodies: Body[], greenZone = GREEN_ZONE.dampen): KeepOut[] {
+  return bodies
+    .filter((b) => b.armistice && !b.on && distance(b.pos, dest.pos) < b.armistice + greenZone + arrivalOf(dest) + reach)
+    .map((b) => ({ centre: b.pos, radius: b.armistice! + greenZone + 1 }));
+}
+
+/** How far from the destination a snare sits in corridor `c`: `placement` 0 is its near end, 1 its far end. */
+export function placeIn(c: Corridor, placement: number): number {
+  if (!c.feasible) return c.minDistance;
+  // Geometric interpolation: the corridor spans orders of magnitude.
+  return c.minDistance * Math.pow(c.maxDistance / c.minDistance, Math.min(1, Math.max(0, placement)));
+}
+
+/**
+ * The armistice zone that switches a snare in corridor `c` off at `placement`.
+ * The corridor itself only keeps clear of the destination's own zone
+ * (`snareArrival`); this finds a neighbour's, such as a gateway's beside its
+ * jump point.
+ */
+export function corridorDisabledBy(c: Corridor, dest: Body, placement: number, bodies: Body[], greenZone = GREEN_ZONE.snare): Body | undefined {
+  return disabledBy(add(dest.pos, scale(c.direction, placeIn(c, placement))), bodies, greenZone);
+}
+
+/** Whether a switched-off snare leg has a spot elsewhere in its corridor where the device works. */
+export function clearElsewhere(leg: Leg, bodies: Body[], greenZone = GREEN_ZONE.snare): boolean {
+  if (leg.mode !== "snare" || !leg.corridor.feasible) return false;
+  for (let i = 0; i <= 40; i++) if (!corridorDisabledBy(leg.corridor, leg.dest, i / 40, bodies, greenZone)) return true;
+  return false;
+}
+
+/**
+ * The routes of an infeasible snare leg that are too short for it: the snare
+ * reaches into the area their ships leave from, so some have not jumped yet
+ * when they are already inside it. The other way to fail is routes that lie too
+ * far apart.
+ */
+export function tooShort(leg: Leg): Route[] {
+  if (leg.mode !== "snare" || leg.corridor.feasible) return [];
+  return leg.routes.filter((r, i) => {
+    const along = leg.evaluation.routes[i].along;
+    return along > 0 && along > distance(r.origin, leg.dest.pos) - r.spread - leg.reach;
+  });
 }
 
 /** Places whose monitor zone jammer covers `point`: a comm dead zone. Nearest first. */
@@ -395,7 +445,7 @@ export function solveLeg(
   }
 
   if (mode === "dampen") {
-    const position = routes.length > 0 ? dampenPosition(drops, dampenRange) : dest.pos;
+    const position = routes.length > 0 ? dampenPosition(drops, dampenRange, greenZones(dest, dampenRange, bodies, greenZone)) : dest.pos;
     const evaluation = evaluateDampen(drops, position, dampenRange);
     const dist = distance(position, dest.pos);
     const direction = normalize(sub(position, dest.pos));
@@ -430,14 +480,9 @@ export function solveLeg(
 
   // Never inside the destination's own green-zone cut-off, whatever the stand-off.
   const c = corridor(dest.pos, routes, { radius, arrival: snareArrival(dest, standoff, radius, greenZone) });
-  const t = Math.min(1, Math.max(0, placement));
-
-  let dist = c.minDistance;
+  const dist = placeIn(c, placement);
   let direction = c.direction;
-  if (c.feasible) {
-    // Geometric interpolation: the corridor spans orders of magnitude.
-    dist = c.minDistance * Math.pow(c.maxDistance / c.minDistance, t);
-  } else if (routes.length > 0) {
+  if (!c.feasible && routes.length > 0) {
     direction = bestPartialDirection(dest.pos, routes, radius, dist, c.direction);
   }
 
@@ -743,7 +788,8 @@ export interface Catch {
  * straight line to the destination is blocked. Covering the most of them is a
  * maximum-coverage problem; this grows a group greedily from each candidate in
  * turn, always adding the route nearest the group's centre line and keeping it
- * only while one position still covers the whole group.
+ * only while one position still covers the whole group and the device works
+ * there: a spot a neighbouring armistice zone switches off is no catch.
  */
 export function bestCatches(
   bodies: Body[],
@@ -758,8 +804,10 @@ export function bestCatches(
     weights?: Weights;
     /** Distance to keep between the snare sphere and an armistice zone, metres. */
     standoff?: number;
-    /** How close to an armistice zone a snare still works, metres; `GREEN_ZONE.snare` when unset. */
+    /** How close to an armistice zone the device still works, metres; `GREEN_ZONE` for the mode when unset. */
     greenZone?: number;
+    /** Where in the corridor the plan will sit (see `PlanInput`); its near end when unset. */
+    placement?: number;
     /** Which places count as origins; all of them when unset. */
     include?: (body: Body) => boolean;
   },
@@ -767,10 +815,12 @@ export function bestCatches(
   const weigh = (b: Body) => weightOf(b, options.weights);
   const include = options.include ?? (() => true);
   if (options.mode === "dampen") {
-    return bestHolds(bodies, dest, options.dampenRange ?? 0, options.spread, weigh, include, options.limit);
+    return bestHolds(bodies, dest, options.dampenRange ?? 0, options.spread, weigh, include, options.limit, options.greenZone);
   }
   const corridorOptions = { radius: options.radius, arrival: snareArrival(dest, options.standoff ?? 0, options.radius, options.greenZone) };
   const ignore = new Set([anchorOf(dest)]);
+  const zones = bodies.filter((b) => b.armistice && !b.on);
+  const works = (c: Corridor) => c.feasible && !corridorDisabledBy(c, dest, options.placement ?? 0, zones, options.greenZone);
 
   // Surface locations stand for their body, which is already a candidate.
   const candidates = bodies
@@ -806,6 +856,7 @@ export function bestCatches(
     if (grouped.has(seed.route.id)) continue;
     let group = [seed];
     let fit = corridor(dest.pos, [seed.route], corridorOptions);
+    if (!works(fit)) continue;
     const rest = candidates.filter((c) => c !== seed);
 
     for (let misses = 0; rest.length > 0 && misses < 4; ) {
@@ -818,7 +869,7 @@ export function bestCatches(
       if (dot(rest[pick].dir, fit.direction) < outOfReach) break;
       const [next] = rest.splice(pick, 1);
       const trial = corridor(dest.pos, [...group, next].map((c) => c.route), corridorOptions);
-      if (trial.feasible) {
+      if (works(trial)) {
         group = [...group, next];
         fit = trial;
         misses = 0;
@@ -919,7 +970,9 @@ function bestHolds(
   weigh: (body: Body) => number,
   include: (body: Body) => boolean,
   limit?: number,
+  greenZone?: number,
 ): Catch[] {
+  const keepOut = greenZones(dest, range, bodies, greenZone);
   const ignore = new Set([anchorOf(dest)]);
   const plottedRoutes = bodies
     .filter((b) => b.kind !== "star" && b.kind !== "marker" && !b.hidden && !b.on && anchorOf(b) !== anchorOf(dest) && include(b))
@@ -943,14 +996,15 @@ function bestHolds(
   for (const seed of candidates) {
     if (grouped.has(seed.drop.id)) continue;
     let group = [seed];
-    let ball = enclosingBall([seed.drop], 60);
+    let hold = holdAll([seed.drop], range, keepOut, 60);
+    if (!hold) continue;
     const rest = candidates.filter((c) => c !== seed);
 
     for (let misses = 0; rest.length > 0 && misses < 4; ) {
       let pick = 0;
       let nearest = Infinity;
       for (let i = 0; i < rest.length; i++) {
-        const d = distance(rest[i].drop.point, ball.centre);
+        const d = distance(rest[i].drop.point, hold.position);
         if (d < nearest) {
           nearest = d;
           pick = i;
@@ -960,10 +1014,10 @@ function bestHolds(
       // more than twice that from the group's centre can never join.
       if (nearest > 2 * range) break;
       const [next] = rest.splice(pick, 1);
-      const trial = enclosingBall([...group, next].map((c) => c.drop), 60);
-      if (trial.radius <= range) {
+      const trial = holdAll([...group, next].map((c) => c.drop), range, keepOut, 60);
+      if (trial) {
         group = [...group, next];
-        ball = trial;
+        hold = trial;
         misses = 0;
       } else {
         misses++;
@@ -979,7 +1033,7 @@ function bestHolds(
         major: group.filter((c) => c.major).length,
         score: group.reduce((sum, c) => sum + c.weight, 0),
         maxDistance: 0,
-        margin: range - ball.radius,
+        margin: range - hold.reach,
       });
     }
     for (const id of ids) grouped.add(id);
@@ -1090,6 +1144,12 @@ export function isBig(body: Body, bodies: Body[]): boolean {
   }
   return big.has(body.on ?? body.id);
 }
+
+/**
+ * Whether "Big places only" keeps a place in the searches: a big one, or one given a priority of 1 or more by
+ * hand. `weights` are the folded ones (`anchorWeights`), so a priority set on an outpost keeps its moon in.
+ */
+export const countsAsBig = (body: Body, bodies: Body[], weights: Weights): boolean => isBig(body, bodies) || (weights[anchorOf(body)] ?? 0) >= 1;
 
 /** The group a place falls in. Platforms and other oddments count as stations. */
 export function groupOf(body: Body): PlaceGroup {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { formatDistance } from "../lib/format";
-import { mapRank, pickNearest } from "../lib/pick";
+import { pickNearest, placeRank } from "../lib/pick";
 import { arrivalOf, type Approach, type Leg } from "../lib/plan";
 import { KIND_COLOR } from "../kinds";
 import type { Body } from "../lib/types";
@@ -538,8 +538,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
         y: p[1],
         text: body.name,
         color: isPicked || body === hover.current ? "#fff" : color,
-        // A place the game hides (a bare Lagrange point) gives way to the station beside it.
-        rank: isPicked || body === hover.current ? -1 : mapRank(body.kind, body.weight) + (body.hidden ? 0.25 : 0),
+        rank: isPicked || body === hover.current ? -1 : placeRank(body),
         bold: isPicked,
       });
       // Under a turning place's name, once its path shows: how high it sits and at what latitude.
@@ -552,7 +551,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
           y: p[1] + 17,
           text: body.on ? `on the ground · ${side}` : `${formatDistance(perch.height)} up · ${side}`,
           color: MUTED,
-          rank: isPicked || body === hover.current ? -0.5 : mapRank(body.kind, body.weight) + 0.5,
+          rank: isPicked || body === hover.current ? -0.5 : placeRank(body) + 0.5,
           bold: false,
         });
       }
@@ -916,7 +915,7 @@ export function MapView({ ref, bodies, legs, activeLeg, dampen, others, focusLab
         .map((body) => {
           const [px, py] = project(body.pos);
           // Same order the labels are placed in, so the pick is the name already on screen.
-          return { item: body, distance: Math.hypot(px - x, py - y), rank: picked.has(body.id) ? -1 : mapRank(body.kind, body.weight) };
+          return { item: body, distance: Math.hypot(px - x, py - y), rank: picked.has(body.id) ? -1 : placeRank(body) };
         }),
       hover.current,
     );

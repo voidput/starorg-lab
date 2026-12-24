@@ -39,3 +39,6 @@ export function mapRank(kind: string, weight = 0): number {
   if (kind === "marker") return 20;
   return 2 + Math.max(0, 10 - weight);
 }
+
+/** `mapRank` of a place on the map: one the game hides gives way to the station beside it. */
+export const placeRank = (body: { kind: string; weight?: number; hidden?: boolean }): number => mapRank(body.kind, body.weight) + (body.hidden ? 0.25 : 0);

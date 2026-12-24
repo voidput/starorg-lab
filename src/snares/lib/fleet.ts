@@ -13,8 +13,8 @@
  * facts, the approach lines, the position check, the map) works for any ship in the fleet.
  */
 
-import { disabledBy, GREEN_ZONE, jammedAt, monitoredAt, nearestArmistice, snareArrival, solveLeg, type Leg } from "./plan";
-import { corridor, dampenPosition, evaluate, evaluateDampen, type DropPoint, type Route } from "./solver";
+import { corridorDisabledBy, disabledBy, GREEN_ZONE, greenZones, jammedAt, monitoredAt, nearestArmistice, snareArrival, solveLeg, type Leg } from "./plan";
+import { corridor, dampenPosition, evaluate, evaluateDampen, holdAll, type DropPoint, type Route } from "./solver";
 import type { Body } from "./types";
 import { add, distance, dot, normalize, scale, sub } from "./vec";
 
@@ -165,9 +165,11 @@ export function planFleet(base: Leg, lead: Device, members: FleetMember[], ctx: 
     if (dampening) {
       const ids = new Set(group.map((r) => r.id));
       const drops = base.drops.filter((d) => ids.has(d.id));
-      return evaluateDampen(drops, dampenPosition(drops, device.dampen), device.dampen).margin >= 0;
+      return holdAll(drops, device.dampen, greenZones(base.dest, device.dampen, ctx.bodies, greenZoneOf(device, "dampen"))) !== undefined;
     }
-    return corridor(base.dest.pos, group, { radius: device.radius, arrival: snareArrival(base.dest, ctx.standoff, device.radius, greenZoneOf(device, "snare")) }).feasible;
+    const greenZone = greenZoneOf(device, "snare");
+    const c = corridor(base.dest.pos, group, { radius: device.radius, arrival: snareArrival(base.dest, ctx.standoff, device.radius, greenZone) });
+    return c.feasible && !corridorDisabledBy(c, base.dest, ctx.placement, ctx.bodies, greenZone);
   };
 
   // Ships keep the order they were added in: the lead, then member 1 as ship 2, and so on.
@@ -177,7 +179,7 @@ export function planFleet(base: Leg, lead: Device, members: FleetMember[], ctx: 
   const nets = members.map((m, i) => ({ m, slot: i + 1 })).filter(({ m }) => dampening || m.role === "split");
 
   if (nets.length > 0 && base.routes.length > 0) {
-    if (base.corridor.feasible) {
+    if (base.corridor.feasible && !base.security.disabledBy) {
       for (const { m, slot } of nets) ships[slot] = { role: m.role, device: m.device, leg: base, idle: true, note: "One ship already covers every route." };
     } else {
       let remaining = base.routes;
@@ -246,21 +248,23 @@ export function planFleet(base: Leg, lead: Device, members: FleetMember[], ctx: 
       .filter(({ m }) => m.role === "hold")
       .forEach(({ m, slot }, n) => {
         const target = coverers[n % coverers.length];
-        const leg = holdLeg(target.s.leg, m.device, ctx.bodies);
+        const off = target.s.leg.security.disabledBy;
+        const leg = off ? undefined : holdLeg(target.s.leg, m.device, ctx.bodies);
         ships[slot] = leg
           ? { role: "hold", device: m.device, leg, supports: target.i }
-          : { role: "hold", device: m.device, leg: target.s.leg, supports: target.i, idle: true, note: "The net it pairs with catches nothing to hold." };
+          : { role: "hold", device: m.device, leg: target.s.leg, supports: target.i, idle: true, note: off ? "The net it pairs with is switched off." : "The net it pairs with catches nothing to hold." };
       });
   }
 
   const placed = ships.filter((s): s is FleetShip => !!s);
 
-  // What the fleet's nets catch between them: each route counts its best net.
+  // What the fleet's nets catch between them: each route counts its best net. A net the game switches off
+  // where it sits (see `disabledBy`) catches nothing.
   const routes = base.routes.map((route) => {
     let coverage = 0;
     let by: number | undefined;
     placed.forEach((ship, i) => {
-      if (ship.idle || ship.role === "hold") return;
+      if (ship.idle || ship.role === "hold" || ship.leg.security.disabledBy) return;
       const value = dampening
         ? evaluateDampen(base.drops.filter((d) => d.id === route.id), ship.leg.snare, ship.leg.reach).coverage
         : evaluate(base.dest.pos, [route], ship.leg.snare, ship.leg.reach).coverage;
