@@ -1072,14 +1072,16 @@ const bigIn = new WeakMap<Body[], Set<string>>();
 /**
  * The places worth a snare by themselves: planets, Lagrange points, gateways and jump points, and anything that
  * trades commodities or refines. A moon counts when a place on its surface does, since that traffic flies the
- * moon's line. Comm arrays, bare asteroid and mining bases and empty moons do not. Data baked before the trade
+ * moon's line, and so do the Wikelo Emporium stations. Comm arrays, bare asteroid and mining bases and empty moons do not. Data baked before the trade
  * flag falls back to "has any service".
  */
 export function isBig(body: Body, bodies: Body[]): boolean {
   let big = bigIn.get(bodies);
   if (!big) {
     const flagged = bodies.some((b) => b.trade);
-    const shop = (b: Body) => !!b.refinery || (flagged ? !!b.trade : !!b.services);
+    // The Wikelo Emporium stations (TheCollectorAsteroid_*) list no amenity in the files, but players haul
+    // collected goods to them: counted by name.
+    const shop = (b: Body) => !!b.refinery || (flagged ? !!b.trade : !!b.services) || b.id.startsWith("TheCollectorAsteroid_");
     big = new Set<string>();
     for (const b of bodies) {
       if (b.kind === "planet" || b.kind === "lagrange" || b.kind === "jump" || shop(b)) big.add(b.on ?? b.id);

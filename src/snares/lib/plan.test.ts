@@ -657,7 +657,7 @@ describe("evaluateFor: a fleet ship's device against a re-solved plan", () => {
 describe("isBig", () => {
   const big = (name: string) => isBig(named(name), stanton.bodies);
   it("counts planets, Lagrange points, gateways and anywhere that trades or refines", () => {
-    for (const name of ["Hurston", "CRU L2", "Pyro Gateway", "Terra Gateway", "Everus Harbor", "HUR-L1 Green Glade Station", "Grim HEX"]) expect(big(name), name).toBe(true);
+    for (const name of ["Hurston", "CRU L2", "Pyro Gateway", "Terra Gateway", "Everus Harbor", "HUR-L1 Green Glade Station", "Grim HEX", "Wikelo Emporium Dasi Station", "Wikelo Emporium Kinga Station", "Wikelo Emporium Selo Station"]) expect(big(name), name).toBe(true);
   });
   it("counts a moon for the trading outposts on it, and leaves an empty one out", () => {
     expect(big("Daymar")).toBe(true);
