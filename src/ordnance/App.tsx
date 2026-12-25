@@ -1,3 +1,5 @@
+import { linkMiss, missText, type LinkMiss } from "../shared/linkMiss.ts";
+import { Alert } from "../ui/Alert.tsx";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { engagement, lockBreak, lockCheck, pullAmp, salvo, shipSignal, type Model, type Pose, type SalvoOpts, type SalvoCM } from "../cm.ts";
@@ -61,6 +63,8 @@ export function App() {
   /** channel whose data is on screen (differs from `chan` while a switch loads, or after one fails) */
   const [loadedChan, setLoadedChan] = useState<Channel | null>(null);
   const shown = loadedChan ?? chan;
+  /** the link names a ship this data lacks (`id`: the ship shown instead) */
+  const [miss, setMiss] = useState<LinkMiss & { id: string }>();
   const [switchErr, setSwitchErr] = useState<{ id: string; label: string; msg: string } | null>(null);
 
   const [ix, setIx] = useState<Index | null>(null);
@@ -100,6 +104,8 @@ export function App() {
             atk: q.atk ?? (sv.atk !== undefined ? sv.atk : null), atkName: nameFor(q.atk, sv.atk, sv.atkName),
             mis: q.mis ?? sv.mis,
           }, sview.mode);
+          const lost = linkMiss(q.ship, !!q.ship && nix.ship.has(q.ship), nix.ship.get(ns.ship)?.name ?? ns.ship);
+          setMiss(lost && { ...lost, id: ns.ship });
           applyRebase(rebase);
           const vals: Partial<Record<SliderKey, number>> = {};
           const put = (key: SliderKey, x: unknown) => { const n = savedNum(x); if (n !== undefined) vals[key] = n; };
@@ -342,16 +348,17 @@ export function App() {
     <TooltipProvider>
       {appBar(summary)}
       <PageShell
-        banner={switchErr && (
-          <div role="alert" className="card flex flex-wrap items-center gap-x-3 gap-y-2 border-critical/40 px-4 py-2.5">
+        banner={(switchErr || miss?.id === sel.ship) && (<div className="flex flex-col gap-2">
+          {miss && miss.id === sel.ship && <Alert tone="warning" title="Ship not found">{missText(miss, shown.label)}</Alert>}
+          {switchErr && <div role="alert" className="card flex flex-wrap items-center gap-x-3 gap-y-2 border-critical/40 px-4 py-2.5">
             <p className="m-0 min-w-0 flex-1 text-sm text-fg/90">
               <b className="font-semibold text-critical-ink">Couldn't load {switchErr.label} data</b>; still showing {shown.label} {ix.D.build}.{" "}
               <span className="font-mono text-xs text-muted">{switchErr.msg}</span>
             </p>
             <Button onClick={() => { const id = switchErr.id; setSwitchErr(null); setWantChannel(id); }}>Retry {switchErr.label}</Button>
             <Button variant="ghost" onClick={() => setSwitchErr(null)}>Dismiss</Button>
-          </div>
-        )}
+          </div>}
+        </div>)}
         rail={
           <Controls
             ix={ix} sel={sel} s={s} t={t} m={m} md={md} p={p} lock={lock} r={r}

@@ -25,6 +25,7 @@ import { loadGrid, oreGeology, parseZones, wetHarvest, type ZoneGrid, type Zones
 import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
+import { linkMiss, missText, type LinkMiss } from "../shared/linkMiss.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
 import { locate } from "../shared/position/locate.ts";
 import { adoptLinkPosition, PositionButton } from "../shared/position/PositionControl.tsx";
@@ -59,6 +60,8 @@ export function App() {
   const ix = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw, loot) : baseIx), [baseIx, sitesRaw, loot]);
   const [err, setErr] = useState("");
   const [switchErr, setSwitchErr] = useState("");
+  /** the link names an ore this data lacks */
+  const [oreMiss, setOreMiss] = useState<LinkMiss>();
   const [loading, setLoading] = useState(false);
   const [nonce, setNonce] = useState(0);
   const cur = useRef<{ ix: Index | null; loaded: Channel | null }>({ ix: null, loaded: null });
@@ -77,6 +80,7 @@ export function App() {
       .then((raw: unknown) => {
         const nix = indexMap(raw);
         if (!nix.D.locations.length) throw new Error(`${file}: no locations`);
+        if (!cur.current.ix) { const asked = parseState(location.search).ore; setOreMiss(linkMiss(asked, !!asked && !!nix.D.mining.ores[asked], "")); }
         // keep what still exists in this bake
         setSt((s) => {
           // a surface site is not in this file: keep it until map-sites.json says whether it exists
@@ -503,6 +507,7 @@ export function App() {
               {legendHeat && <Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })} title={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}>Only matches</Button>}
             </div>
           )}
+          {oreMiss && !st.ore && <div role="status" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-warning/50 px-3 py-1.5 text-sm`}><span className="min-w-0 break-words">{missText(oreMiss, shownChan.label)}</span><Button size="xs" variant="ghost" onClick={() => setOreMiss(undefined)}>Dismiss</Button></div>}
           {switchErr && <div role="alert" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-critical/50 px-3 py-1.5 text-sm`}><span>{switchErr}</span><Button size="xs" variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button></div>}
           {surfBody && reliefErr && <div role="alert" className={`${PANEL} pointer-events-auto px-3 py-2 text-xs text-warning`}>Couldn't load the relief of {surfBody.n} ({reliefErr}).</div>}
           {meOver && meOver.lon === undefined && (

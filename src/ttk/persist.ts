@@ -1,5 +1,6 @@
 // Time to kill: saved settings (localStorage mcsim:ttk:v2, same shape as before the UI pass), the share
 // link (?s=, base64url JSON) and the ?ship= / ?channel= URL sync.
+import { linkMiss, type LinkMiss } from "../shared/linkMiss.ts";
 import { b64u, readB64uJson } from "../shared/b64u.ts";
 import { cancelSave, loadJson, removeJson, saveJsonDebounced } from "../shared/persist.ts";
 import { readBuilds } from "../build/codec.ts";
@@ -62,7 +63,7 @@ export function resetAll() {
 /** First page state once the data is in: a shared link (?s=) wins over what this browser saved; ?ship= and ?channel= win over both.
  *  Shared builds (?b=, repeatable, src/build/) replace the builds: with ?s= beside them, ?s= gives the settings and b the
  *  builds. `LD` = loadout data per channel, needed only for builds that change guns. */
-export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | undefined>): { st: St; shared: boolean; dropped: number; notes: string[] } {
+export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | undefined>): { st: St; shared: boolean; dropped: number; notes: string[]; miss?: LinkMiss } {
   const q = new URLSearchParams(location.search);
   const shared = readShare(q.get("s"));
   const bs = readBuilds(q, MAXB);
@@ -78,7 +79,8 @@ export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | und
   // saved names belong to the saved channel's data: a ship renamed since (or between versions) is found by id
   const savedCh = saved.channel && DS[saved.channel] ? saved.channel : channel;
   const byName = (n?: string | null) => (n ? shipNameIn(DS, savedCh, n, channel) : undefined);
-  const ship = byId(q.get("ship")) ?? byName(q.get("ship")) ?? byName(saved.ship) ?? byName("Aegis Gladius") ?? D.ships[0].name;
+  const linked = byId(q.get("ship")) ?? byName(q.get("ship"));
+  const ship = linked ?? byName(saved.ship) ?? byName("Aegis Gladius") ?? D.ships[0].name;
   const st: St = { ...ST_DEFAULT, hull: {}, sort: { ...ST_DEFAULT.sort }, channel, ship, builds: [] };
   for (const [n, hp] of Object.entries(saved.hull ?? {})) if (typeof hp === "number" && hp >= 0) st.hull[n] = hp;
   const sb = Array.isArray(saved.builds) ? saved.builds.filter((b) => validBuild(DS, b)).slice(0, MAXB) : [];
@@ -125,5 +127,5 @@ export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | und
   for (const id of ["guns", "ships"] as const) { const v = saved.sort?.[id]; if (v && typeof v.k === "string" && (v.dir === 1 || v.dir === -1)) st.sort[id] = { k: v.k, dir: v.dir }; }
   if (saved.gSize != null) st.gSize = String(saved.gSize);
   if (saved.sSize != null) st.sSize = String(saved.sSize);
-  return { st, shared: !!shared || bs.length > 0, dropped: q.getAll("b").length - fromB.length, notes };
+  return { st, shared: !!shared || bs.length > 0, dropped: q.getAll("b").length - fromB.length, notes, miss: linkMiss(q.get("ship"), !!linked, ship) };
 }

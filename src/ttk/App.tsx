@@ -20,6 +20,7 @@ import { exportImage } from "./exportImage.ts";
 import { gunBaseOf, GunsTable } from "./GunsTable.tsx";
 import { HowCounted } from "./HowCounted.tsx";
 import { MissilesTable, SIZES } from "./MissilesTable.tsx";
+import { missText, type LinkMiss } from "../shared/linkMiss.ts";
 import { initialState, resetAll, saveSoon, setUrl, shareUrl, toSaved } from "./persist.ts";
 import { ShipsTable } from "./ShipsTable.tsx";
 import { BUILD_COLORS, chLabel, MAXB, NAMES, setBuildChannel, shipNameIn, sizeOrAll, sizesOf, type DataSets, type St } from "./state.ts";
@@ -35,6 +36,8 @@ export function App() {
   const [st, setSt] = useState<St | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** the link names a ship this data lacks */
+  const [miss, setMiss] = useState<LinkMiss>();
   const [droppedB, setDroppedB] = useState(0);
   const [bNotes, setBNotes] = useState<string[]>([]);
 
@@ -69,6 +72,7 @@ export function App() {
       const init = initialState(ds, ld);
       setDS(ds);
       setSt(init.st);
+      setMiss(init.miss);
       setDroppedB(init.dropped);
       setBNotes(Array.isArray(init.notes) ? init.notes : []);
       if (init.shared) setUrl(init.st.ship, init.st.channel);
@@ -146,6 +150,8 @@ export function App() {
     </span>
   ) : null;
 
+  // gone once another ship is picked
+  const missed = miss && miss.shown === st?.ship ? miss : undefined;
   return (
     <TooltipProvider>
       <AppBar
@@ -165,12 +171,13 @@ export function App() {
       />
       {ok ? (
         <PageShell rail={<TargetPanel DS={DS} chans={chans} st={st} set={set} setShip={setShip} setHull={setHull} />}
-          banner={droppedB > 0 || bNotes.length > 0 ? (
-            <Alert tone="warning" title={droppedB > 0 ? "Some shared builds were left out" : "Some gun changes in the shared builds were not applied"}>
+          banner={missed || droppedB > 0 || bNotes.length > 0 ? (<div className="flex flex-col gap-2">
+            {missed && <Alert tone="warning" title="Ship not found">{missText(missed, chLabel(chans, st.channel))}</Alert>}
+            {(droppedB > 0 || bNotes.length > 0) && <Alert tone="warning" title={droppedB > 0 ? "Some shared builds were left out" : "Some gun changes in the shared builds were not applied"}>
               {droppedB > 0 && <>{droppedB} of the link's builds could not be read or name a ship this game data lacks (at most {MAXB} builds).</>}
               {bNotes.length > 0 && <ul className="mt-1 list-disc pl-5">{bNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-            </Alert>
-          ) : undefined}>
+            </Alert>}
+          </div>) : undefined}>
           <BuildsSection DS={DS} chans={chans} st={st} results={results} set={set} act={act} addBuild={newBuild} />
           <GunsTable DS={DS} chans={chans} st={st} tst={tst} set={set} />
           <ComponentsTable DS={DS} chans={chans} st={st} tst={tst} set={set} />

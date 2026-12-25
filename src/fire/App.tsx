@@ -4,6 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "rea
 import { mainType, plan, type DmgType, type FireData, type FireShip, type Gun, type Part, type Priority } from "../firemodel.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
+import { linkMiss, missText, type LinkMiss } from "../shared/linkMiss.ts";
 import { Badge } from "../ui/Badge.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Card, Note } from "../ui/Card.tsx";
@@ -75,6 +76,8 @@ export function App() {
   const [D, setD] = useState<FireData | null>(null);
   const [err, setErr] = useState("");
   const [st, setSt] = useState<FireSettings | null>(null);
+  /** the link names a ship this data lacks (`id`: the ship shown instead) */
+  const [miss, setMiss] = useState<LinkMiss & { id: string }>();
   const set = useCallback((p: Partial<FireSettings>) => setSt((s) => (s ? { ...s, ...p } : s)), []);
 
   // ---- load this game version's data ----
@@ -87,7 +90,10 @@ export function App() {
       .then((d: FireData) => {
         if (!d || !Array.isArray(d.ships) || !d.ships.length || !d.rules) throw new Error("bad fire.json");
         for (const s of d.ships) if (!Array.isArray(s.parts)) s.parts = [];
-        setSt(initial(d, loadSaved()));
+        const first = initial(d, loadSaved()), asked = readUrl().ship;
+        const lost = linkMiss(asked, d.ships.some((s) => s.id === asked), d.ships.find((s) => s.id === first.ship)?.name ?? first.ship);
+        setMiss(lost && { ...lost, id: first.ship });
+        setSt(first);
         setD(d);
       })
       .catch((e: Error) => { if (e.name !== "AbortError") setErr(String(e)); });
@@ -164,7 +170,8 @@ export function App() {
         actions={<ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Clear saved settings" onClick={() => resetAll(channel)} />}
       />
       <PageShell
-        banner={err && <Alert tone="critical" title="Couldn't load game data">Failed to load: {err}</Alert>}
+        banner={err ? <Alert tone="critical" title="Couldn't load game data">Failed to load: {err}</Alert>
+          : miss && miss.id === st?.ship ? <Alert tone="warning" title="Ship not found">{missText(miss, chan?.label ?? "LIVE")}</Alert> : undefined}
         rail={D && st && ship ? (
           <Controls
             D={D} s={ship} st={st} set={set} onShip={onShip} onGun={onGun} gun={gun} dtype={dtype} vec={vec}
