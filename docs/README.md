@@ -1,6 +1,7 @@
 # StarOrg Lab docs
 
 - [Daylight and contested zone timers](daylight-and-cz-timers.md)
+- [Open in Codex](open-in-codex.md)
 - [Hauling route](hauling-route.md)
 - [Quick wheel](quick-wheel.md)
 - [Mining and resources](mining-and-resources.md)

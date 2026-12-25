@@ -27,7 +27,7 @@ export function rowOf(s: Spot, sun: Sun, rot: number): Row {
 }
 
 /** lit places first, the most light left at the top; then dark ones, the first to get light at the top */
-export function sortRows(rows: Row[]): { light: Row[]; dark: Row[] } {
+export function sortRows<R extends Row>(rows: R[]): { light: R[]; dark: R[] } {
   const far = (r: Row) => r.left ?? Infinity;
   return {
     light: rows.filter((r) => r.light).sort((a, b) => far(b) - far(a) || a.name.localeCompare(b.name)),

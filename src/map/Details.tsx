@@ -13,7 +13,10 @@ import { snapDate, termLabel } from "./trade.ts";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tag } from "../ui/Tag.tsx";
+import { CodexLink } from "../ui/CodexLink.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
+import { CODEX_NEEDS } from "../shared/codexLink.ts";
+import { inOrbit } from "./scene.ts";
 
 export const KIND_LABEL: Record<Loc["k"], string> = {
   star: "Star", planet: "Planet", moon: "Moon", station: "Station", comm: "Comm array", lz: "Landing zone", outpost: "Outpost", poi: "Point of interest",
@@ -73,6 +76,9 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   const region = site ? regionOf(ix, l) : undefined, cluster = site ? clusterOf(ix, l) : undefined;
   const mates = site ? clusterMates(ix, l) : [];
   const ll = site && l.loc && l.tw ? latLon(l.loc, ix.byId.get(l.tw)?.body?.radius ?? ix.byId.get(l.tw)?.r ?? 0) : undefined;
+  // a spot on the ground can be handed to StarOrg Codex
+  const twR = l.tw ? ix.byId.get(l.tw)?.body?.radius ?? ix.byId.get(l.tw)?.r ?? 0 : 0;
+  const ground = l.tw && l.loc && !inOrbit(l.k, latLon(l.loc, twR).alt) ? { body: l.tw, loc: l.loc } : undefined;
   // a body that has such sites: its regions and guild halls, summed up
   const sb = isBody ? siteBody(ix, id) : undefined;
   const onBody = sb ? sitesOn(ix, id) : [];
@@ -107,7 +113,9 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
           {placed && <Button size="xs" icon={<LocateFixed aria-hidden className="h-3.5 w-3.5" />} onClick={() => onFly(id)}>Show on map</Button>}
           {isBody && placed && (surfaceKids > 0 || hasRelief?.(id)) && inSurface !== id && <Button size="xs" variant="primary" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(id)}>{surfaceKids > 0 ? `Surface (${surfaceKids})` : "Surface relief"}</Button>}
           {l.tw && l.loc && inSurface !== l.tw && <Button size="xs" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(l.tw!, id)}>On the surface</Button>}
+          {ground && <CodexLink key={id} body={ground.body} loc={ground.loc} name={l.n} ch={ix.D.channel} sel={id} />}
         </div>
+        {ground && <p className="mt-1 mb-0 text-xs text-muted">{CODEX_NEEDS} If nothing opens, copy the link and paste it on its Navigation page.</p>}
       </div>
       {desc && <p className="m-0 text-[13px] leading-relaxed whitespace-pre-line text-fg/85">{desc}</p>}
       <dl className="m-0 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-3 gap-y-1">
@@ -202,6 +210,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
                   <td className="py-1 pr-2">{r.n}</td>
                   <td className="py-1 pr-2 text-muted">{r.b}</td>
                   <td className="py-1 text-right font-mono tabular-nums">{onBody.filter((x) => x.site!.reg === i).length} sites</td>
+                  <td className="w-0 py-0.5 pl-2"><CodexLink compact body={id} loc={r.loc} name={r.n} ch={ix.D.channel} /></td>
                 </tr>
               ))}
             </tbody>

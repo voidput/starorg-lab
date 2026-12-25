@@ -3,11 +3,12 @@
 import { ChevronDown, ChevronRight, Moon, Sun as SunIcon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { CHECKED, rowOf, sortRows, ticks, type Row, type Spot } from "./model.ts";
-import { indexMap, SYSTEMS, type Index, type Loc } from "../map/data.ts";
+import { indexMap, SYSTEMS, type Index, type Loc, type Vec3 } from "../map/data.ts";
 import { surfaceSites } from "../map/scene.ts";
 import { catOf, DEFAULT_SITE_CATS, siteBody, withSites } from "../map/sites.ts";
 import { fmtClock, fmtHours, sunOver, type Sun } from "../map/sky.ts";
 import { latLon } from "../map/geo.ts";
+import { CODEX_NEEDS, type CodexPlace } from "../shared/codexLink.ts";
 import { loadJson, saveJson } from "../shared/persist.ts";
 import { turnAt } from "../shared/position/locate.ts";
 import { useNow, usePosition } from "../shared/position/usePosition.ts";
@@ -16,6 +17,7 @@ import { Alert } from "../ui/Alert.tsx";
 import { AppBar } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, Note } from "../ui/Card.tsx";
+import { CodexLink } from "../ui/CodexLink.tsx";
 import { PageShell } from "../ui/PageShell.tsx";
 import { SearchBox } from "../ui/SearchBox.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
@@ -27,7 +29,7 @@ const PAGE = 60;
 const KIND: Partial<Record<Loc["k"], string>> = { lz: "Landing zone", outpost: "Outpost", poi: "Point of interest" };
 const TABS = { regions: "Regions", halls: "Guild halls", towns: "Landing zones", outposts: "Outposts", caves: "Caves", all: "All" } as const;
 type Tab = keyof typeof TABS;
-interface SiteSpot extends Spot { l?: Loc; reg?: number }
+interface SiteSpot extends Spot { loc: Vec3; l?: Loc; reg?: number }
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const CATS = new Set(DEFAULT_SITE_CATS);
@@ -36,8 +38,8 @@ const CATS = new Set(DEFAULT_SITE_CATS);
 function spotsOf(ix: Index, body: Loc): Record<Tab, SiteSpot[]> {
   const R = body.body?.radius ?? body.r;
   const all = surfaceSites(ix, body.id).filter((s) => !s.orbit && (!s.l.site || CATS.has(s.l.site.c)))
-    .map((s): SiteSpot => ({ id: s.l.id, name: s.l.n, lat: s.ll.lat, lon: s.ll.lon, kind: s.l.site ? catOf(s.l.site.c).one : KIND[s.l.k], l: s.l, reg: s.l.site?.reg }));
-  const regions = (siteBody(ix, body.id)?.regions ?? []).map((r, i): SiteSpot => { const ll = latLon(r.loc, R); return { id: `r${i}`, name: r.n, lat: ll.lat, lon: ll.lon, kind: r.b, reg: i }; });
+    .map((s): SiteSpot => ({ id: s.l.id, loc: s.l.loc!, name: s.l.n, lat: s.ll.lat, lon: s.ll.lon, kind: s.l.site ? catOf(s.l.site.c).one : KIND[s.l.k], l: s.l, reg: s.l.site?.reg }));
+  const regions = (siteBody(ix, body.id)?.regions ?? []).map((r, i): SiteSpot => { const ll = latLon(r.loc, R); return { id: `r${i}`, loc: r.loc, name: r.n, lat: ll.lat, lon: ll.lon, kind: r.b, reg: i }; });
   const cave = (s: SiteSpot) => s.l?.site?.c === "cave";
   return { regions, halls: all.filter((s) => s.l?.site?.gh), towns: all.filter((s) => s.l?.k === "lz"), outposts: all.filter((s) => s.l?.k === "outpost"), caves: all.filter(cave), all };
 }
@@ -52,16 +54,17 @@ function Bar({ row, marks }: { row: Row; marks: { at: number; t: number }[] }) {
   );
 }
 
-function Line({ row, now, marks, href, children, sub }: { row: Row; now: number; marks: { at: number; t: number }[]; href?: string; children?: React.ReactNode; sub?: boolean }) {
+function Line({ row, now, marks, href, codex, children, sub }: { codex: CodexPlace; row: Row; now: number; marks: { at: number; t: number }[]; href?: string; children?: React.ReactNode; sub?: boolean }) {
   const Icon = row.light ? SunIcon : Moon;
   return (
     <li className={cn("grid items-center gap-x-6 gap-y-1 border-b border-line-soft py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]")}>
       <div className={cn("flex min-w-0 items-start gap-2.5", sub && "pl-7")}>
         <Icon aria-hidden className={cn("mt-0.5 h-5 w-5 shrink-0", row.light ? "text-warning" : "text-muted")} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className={cn("m-0 truncate font-semibold", sub ? "text-sm" : "text-base")}>{href ? <a href={href} className="hover:text-accent-300 hover:underline" title="Show on the map">{row.name}</a> : row.name}</p>
           <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted">{row.kind && <span className="first-letter:uppercase">{row.kind}</span>}<span>local <b className="font-mono font-medium text-fg tabular-nums">{fmtClock(row.hour)}</b></span>{children}</div>
         </div>
+        <CodexLink compact {...codex} />
       </div>
       <div className="min-w-0">
         <p className="m-0 flex items-baseline justify-between gap-3 text-sm">
@@ -142,6 +145,7 @@ export function App() {
   const hits = useMemo(() => (find ? everything.filter(({ x }) => x.name.toLowerCase().includes(find)) : []), [everything, find]);
 
   const link = (b: Loc, s: SiteSpot) => `./map.html?sys=${b.s}&surf=${b.id}${s.l ? `&sel=${encodeURIComponent(s.id)}` : ""}&day=1`;
+  const codexOf = (b: Loc, s: SiteSpot): CodexPlace => ({ body: b.id, loc: s.loc, name: s.name, ch: ix?.D.channel, sel: s.l?.id });
   const sun = body && sunFor(body), rot = body?.body?.rot ?? 0;
   const rows = sun && spots && tab ? spots[tab].map((s) => ({ ...s, ...rowOf(s, sun, rot) })) : [];
   const { light, dark } = sortRows(rows), marks = rot ? ticks(now, rot) : [];
@@ -151,12 +155,12 @@ export function App() {
     const isOpen = inside.length > 0 && open === s.reg;
     return (
       <Fragment key={r.id}>
-      <Line row={r} now={now} marks={marks} href={link(body!, s)}>
+      <Line row={r} now={now} marks={marks} href={link(body!, s)} codex={codexOf(body!, s)}>
         {inside.length > 0 && <button type="button" aria-expanded={open === s.reg} onClick={() => setOpen(open === s.reg ? -1 : s.reg!)} className="inline-flex items-center gap-0.5 rounded text-accent-300 hover:underline focus-visible:outline-2 focus-visible:outline-accent-400">{inside.length} places{open === s.reg ? <ChevronDown aria-hidden className="h-3 w-3" /> : <ChevronRight aria-hidden className="h-3 w-3" />}</button>}
       </Line>
       {isOpen && sun && (
         <li className="border-b border-line-soft">
-          <ul aria-label={`Places in ${r.name}`} tabIndex={0} className="m-0 max-h-[28rem] list-none overflow-y-auto p-0">{(({ light: a, dark: b }) => [...a, ...b])(sortRows(inside.map((x) => ({ ...x, ...rowOf(x, sun, rot) })))).map((x) => <Line key={x.id} row={x} now={now} marks={marks} href={link(body!, x as Row & SiteSpot)} sub />)}</ul>
+          <ul aria-label={`Places in ${r.name}`} tabIndex={0} className="m-0 max-h-[28rem] list-none overflow-y-auto p-0">{(({ light: a, dark: b }) => [...a, ...b])(sortRows(inside.map((x) => ({ ...x, ...rowOf(x, sun, rot) })))).map((x) => <Line key={x.id} row={x} now={now} marks={marks} href={link(body!, x)} codex={codexOf(body!, x)} sub />)}</ul>
         </li>
       )}
       </Fragment>
@@ -192,8 +196,9 @@ export function App() {
         {find ? (
           <Card id="found" title={`${hits.length} ${hits.length === 1 ? "place" : "places"} found`}>
             <ul className="m-0 list-none p-0">
-              {hits.slice(0, max).map(({ b, x }) => { const s = sunFor(b); return s && <Line key={b.id + x.id} row={{ ...rowOf(x, s, b.body!.rot!), kind: `${b.n}${x.kind ? ` · ${x.kind}` : ""}` }} now={now} marks={ticks(now, b.body!.rot!)} href={link(b, x)} />; })}
+              {hits.slice(0, max).map(({ b, x }) => { const s = sunFor(b); return s && <Line key={b.id + x.id} row={{ ...rowOf(x, s, b.body!.rot!), kind: `${b.n}${x.kind ? ` · ${x.kind}` : ""}` }} now={now} marks={ticks(now, b.body!.rot!)} href={link(b, x)} codex={codexOf(b, x)} />; })}
             </ul>
+            <Note>The two buttons on a row open the place in StarOrg Codex or copy its link. {CODEX_NEEDS}</Note>
             {hits.length > max && <Button className="mt-3" onClick={() => setMax(max + PAGE)}>Show more</Button>}
           </Card>
         ) : body && sun && tab ? (
@@ -204,6 +209,7 @@ export function App() {
             {group("In light", "the most light left first", light, max)}
             {group("Dark", "the first to get light first", dark, max - light.length)}
             {rows.length > max && <Button className="mt-3" onClick={() => setMax(max + PAGE)}>Show more ({rows.length - max} left)</Button>}
+            <Note>The two buttons on a row open the place in StarOrg Codex, or copy its link to paste on its Navigation page. {CODEX_NEEDS}</Note>
             <Note>
               The game files give how fast a body turns; where it is in its turn comes from a clock fitted from outside the files. Only Hurston, Crusader, Arial and Aberdeen were checked against logged jumps, and no sunset has been timed yet.
               Sunrise and sunset are for a level horizon: height and mountains shift them by minutes{tab === "regions" ? ", and a region's times are for its middle" : ""}.

@@ -40,6 +40,9 @@ export const ORBIT_ALT = 100_000;
 /** stations / comm arrays / rocks this high are orbital even under ORBIT_ALT */
 const ORBIT_ALT_STATION = 20_000;
 
+/** too high over its body to be a place on the surface */
+export const inOrbit = (k: Kind, alt: number) => alt > ORBIT_ALT || ((k === "station" || k === "comm" || k === "asteroid" || k === "gateway") && alt > ORBIT_ALT_STATION);
+
 /** places turning with a body (its `local` frame), as lat / long; orbit = too high to be on the surface */
 export function surfaceSites(ix: Index, bodyId: string): Site[] {
   const b = ix.byId.get(bodyId);
@@ -49,8 +52,7 @@ export function surfaceSites(ix: Index, bodyId: string): Site[] {
   for (const l of ix.D.locations) {
     if (l.tw !== bodyId || !l.loc) continue;
     const ll = latLon(l.loc, R);
-    const orbital = l.k === "station" || l.k === "comm" || l.k === "asteroid" || l.k === "gateway";
-    out.push({ l, ll, orbit: ll.alt > ORBIT_ALT || (orbital && ll.alt > ORBIT_ALT_STATION) });
+    out.push({ l, ll, orbit: inOrbit(l.k, ll.alt) });
   }
   return out.sort((a, b2) => a.l.n.localeCompare(b2.l.n));
 }
