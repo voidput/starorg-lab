@@ -41,6 +41,8 @@ export interface MissionsState {
   maxrep: number;
   /** all must hold */
   has: HasKind[];
+  /** only contracts where an ace pilot flies in a hostile group (needs a file baked with spawn data) */
+  ace: boolean;
   src: MissionFilter["src"];
   dev: boolean;
   /** blueprint id: contracts whose pools hold it (link-only) */
@@ -64,7 +66,7 @@ export interface MissionsState {
 
 export const DEFAULT: MissionsState = {
   channel: "live", q: "", giver: "", faction: "", guild: "", added: "", type: [], sys: [], law: "", pay: 0, paid: false, norep: false, maxrep: 0,
-  has: [], src: "c", dev: false, bp: "", m: "", sort: "giver", dir: "asc", group: "giver", view: "table", vars: true,
+  has: [], ace: false, src: "c", dev: false, bp: "", m: "", sort: "giver", dir: "asc", group: "giver", view: "table", vars: true,
   ver: "", vb: "", vfrom: "", vto: "",
 };
 export const LS_KEY = "lab:missions:v1";
@@ -129,6 +131,7 @@ export function parseQuery(search: string): Partial<MissionsState> {
   if (q.has("maxrep")) set("maxrep", num(q.get("maxrep")));
   if (q.has("paid")) out.paid = q.get("paid") === "1";
   if (q.has("norep")) out.norep = q.get("norep") === "1";
+  if (q.has("ace")) out.ace = q.get("ace") === "1";
   if (q.has("dev")) out.dev = q.get("dev") === "1";
   if (q.has("vars")) out.vars = q.get("vars") !== "0";
   // one blueprint id, or several joined by a comma (a link from the FPS kit: any of them); bad ids are left out
@@ -160,7 +163,7 @@ export function cleanSaved(s: unknown): Saved {
   set("src", src(o.src));
   set("pay", num(o.pay));
   set("maxrep", num(o.maxrep));
-  for (const k of ["paid", "norep", "dev", "vars"] as const) if (typeof o[k] === "boolean") out[k] = o[k];
+  for (const k of ["paid", "norep", "ace", "dev", "vars"] as const) if (typeof o[k] === "boolean") out[k] = o[k];
   set("sort", sortKey(o.sort));
   set("dir", dir(o.dir));
   set("group", groupKey(o.group));
@@ -204,6 +207,7 @@ export function toQuery(st: MissionsState): string {
   if (st.maxrep > 0) q.set("maxrep", String(Math.floor(st.maxrep)));
   if (st.paid) q.set("paid", "1");
   if (st.norep) q.set("norep", "1");
+  if (st.ace) q.set("ace", "1");
   const has = HAS.filter((h) => st.has.includes(h));
   if (has.length) q.set("has", has.join(","));
   if (st.src !== DEFAULT.src) q.set("src", st.src);
@@ -245,7 +249,7 @@ export function moreCount(st: MissionsState): number {
 /** filters that narrow the default view and that Clear filters clears (chips, More filters, blueprint link): not the
  *  search, which has its own clear (Escape or the X), as on the Blueprints page */
 export function activeFilters(st: MissionsState): number {
-  return [st.type.length > 0, st.sys.length > 0, !!st.law, st.paid, st.has.length > 0, !!st.bp, st.ver === "new"].filter(Boolean).length + moreCount(st);
+  return [st.type.length > 0, st.sys.length > 0, !!st.law, st.paid, st.has.length > 0, st.ace, !!st.bp, st.ver === "new"].filter(Boolean).length + moreCount(st);
 }
 
 /** Clear filters: every filter back to its default; the search, channel, sort, grouping, view, variant folding and

@@ -99,7 +99,7 @@ export function App() {
   // (Clear filters with a search set would otherwise look, for one render, like a filter change hiding the open contract)
   const fs = useDeferredValue(st);
   const q = fs.q;
-  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.guild, fs.added, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.src, fs.dev, fs.bp, fs.ver, fs.vb]);
+  const filterKey = JSON.stringify([fs.q, fs.giver, fs.faction, fs.guild, fs.added, fs.type, fs.sys, fs.law, fs.pay, fs.paid, fs.norep, fs.maxrep, fs.has, fs.ace, fs.src, fs.dev, fs.bp, fs.ver, fs.vb]);
   const filtered = useMemo(() => (ix ? filterViews(ix, views, fs) : null), [ix, views, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = filtered?.rows ?? [];
   const sorted = useMemo(() => sortViews(rows, st.sort, st.dir), [rows, st.sort, st.dir]);
