@@ -1,7 +1,7 @@
 ---
 title: "List kit: shared UI for long filtered lists"
 tags: [docs, ui, missions, blueprints]
-updated: 2026-12-19
+updated: 2026-12-25
 ---
 
 # List kit: shared UI for long filtered lists
@@ -41,6 +41,13 @@ Render `items` with `GroupedTable` (table view) or `WindowedList` (cards / plan 
 - `src/contracts/extras.ts`: `contractExtras(missionsData, only?)` gives per contract id the faction names,
   the standing needed and the type label (to join the missions file onto blueprint sources); `standingNeeded`,
   `factionLabel`.
+
+## Top bar menus
+
+`AppBar` shows the pages as five menus (Combat, Ships, Missions, Navigation, More) from 640 px, and as one menu button with
+a side sheet on a phone (`src/ui/PageNav.tsx`). A page lands in the menu of its `group` (`NAV_SECTIONS` in
+`src/ui/pages.ts`), so a new page needs no change here; a new group must be added to a section (`tests/pages.test.ts`
+fails otherwise).
 
 ## Components and hooks
 

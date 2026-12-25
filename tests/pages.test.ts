@@ -1,7 +1,7 @@
 // Page registry (src/ui/pages.ts): ids unique, every local page has its html file and vite input, home groups.
 // Run: node --no-warnings tests/pages.test.ts
 import { existsSync, readFileSync } from "node:fs";
-import { GROUPS, MARK_ICONS, NAV_PAGES, PAGES, homeGroups } from "../src/ui/pages.ts";
+import { GROUPS, MARK_ICONS, NAV_SECTIONS, PAGES, homeGroups } from "../src/ui/pages.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } else console.log("ok  ", m); };
@@ -26,10 +26,11 @@ ok(groups.every((g, i) => i === 0 || GROUPS.indexOf(g.group) > GROUPS.indexOf(gr
 ok(cards.length === PAGES.length - 1, "every page but home has one home card");
 ok(cards.every((c) => c.title.length > 0 && c.blurb.length > 0), "every card has a title and a blurb");
 ok(cards.find((c) => c.id === "ordnance")?.title === "Missiles & countermeasures", "card title overrides the nav label");
-ok(NAV_PAGES.every((p) => !("nav" in p)) && NAV_PAGES.length < PAGES.length, "nav row leaves out home-only entries");
-ok(groups.at(-1)?.group === "Apps and extensions" && ["bot", "codex", "rsiplus"].every((id) => groups.at(-1)!.cards.some((c) => c.id === id) && !NAV_PAGES.some((p) => p.id === id)),
-  "app store links are home cards in the last group, off the nav row");
-ok(NAV_PAGES.some((p) => p.id === "home") && NAV_PAGES.some((p) => p.id === "sim"), "nav row keeps home and the sim link");
+const inNav = NAV_SECTIONS.flatMap((s) => s.pages);
+ok(inNav.length === PAGES.length - 1 && new Set(inNav.map((p) => p.id)).size === inNav.length, "every page but home is in exactly one menu of the top bar");
+ok(NAV_SECTIONS.length <= 5 && NAV_SECTIONS.every((s) => s.pages.length > 0 && s.pages.length <= 9), "at most five menus, none empty or too long");
+ok(groups.at(-1)?.group === "Apps and extensions" && ["bot", "codex", "rsiplus"].every((id) => groups.at(-1)!.cards.some((c) => c.id === id)),
+  "app store links are home cards in the last group");
 // registry table of docs/plans/specs/unified-lab.md: loadout = loadout.html, "Loadout", Ships and builds, after the combat pages
 const lo = PAGES.find((p) => p.id === "loadout");
 ok(!!lo && lo.href === "./loadout.html" && lo.label === "Loadout" && "group" in lo && lo.group === "Ships and builds", "loadout: id, file, label and group as the registry table");
@@ -41,14 +42,14 @@ ok(!!mc && mc.cards.map((c) => c.id).join() === "missions,blueprints,resources",
 ok(GROUPS.indexOf("Missions and crafting") === GROUPS.indexOf("On foot") + 1, "Missions and crafting follows On foot");
 ok(PAGES.findIndex((p) => p.id === "missions") === PAGES.findIndex((p) => p.id === "kit") + 1
   && PAGES.findIndex((p) => p.id === "blueprints") === PAGES.findIndex((p) => p.id === "kit") + 2, "missions and blueprints follow kit in nav order");
-ok(["missions", "blueprints"].every((id) => NAV_PAGES.some((p) => p.id === id)), "missions and blueprints are on the nav row");
+ok(["missions", "blueprints"].every((id) => NAV_SECTIONS.find((x) => x.label === "Missions")!.pages.some((p) => p.id === id)), "missions and blueprints are in the Missions menu");
 ok(PAGES.find((p) => p.id === "missions")?.href === "./missions.html" && PAGES.find((p) => p.id === "blueprints")?.href === "./blueprints.html",
   "missions and blueprints link their html files");
 // docs/quick-wheel.md: the quick wheel in its own group, after Navigation and before the training and app links; on the nav row after the map
 const oe = groups.find((g) => g.group === "Org events");
 ok(!!oe && oe.cards.map((c) => c.id).join() === "wheel" && oe.cards[0].title === "Quick wheel", "Org events holds the quick wheel");
 ok(GROUPS.indexOf("Org events") === GROUPS.indexOf("Navigation") + 1 && GROUPS.indexOf("Org events") < GROUPS.indexOf("Apps and extensions"), "Org events follows Navigation, before the apps");
-ok(NAV_PAGES.some((p) => p.id === "wheel") && PAGES.findIndex((p) => p.id === "wheel") === PAGES.findIndex((p) => p.id === "map") + 1, "wheel is on the nav row, after the map");
+ok(PAGES.findIndex((p) => p.id === "wheel") === PAGES.findIndex((p) => p.id === "map") + 1, "wheel comes after the map");
 // home card marks and previews (scripts/capture_previews.mjs writes public/previews/<id>.webp)
 const pub = (path: string) => new URL(`public/${path.replace(/^\.?\//, "")}`, root);
 ok(cards.every((c) => (MARK_ICONS as readonly string[]).includes(c.icon) && c.tint >= 1 && c.tint <= 10), "every card has a mark: a known icon and a chart tint");
