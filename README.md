@@ -89,7 +89,7 @@ CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, loadout, sna
 - `src/firemodel.ts`: fire kill-order model; page in `src/fire/`.
 - `src/cm.ts`: missile lock / decoy model; page in `src/ordnance/`.
 - `src/snares/`: snare planner (`lib/` solver and planner, `usePlanner.ts` state, `panels/`); `scripts/snares/build-data.mjs`: its baker.
-- `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker; `scripts/build_terrain.py` (`npm run bake:terrain`): the relief height maps in `public/terrain/`, read from the game install.
+- `src/map/`: game map (system and surface canvases, mining, trade); `scripts/build_map.py`: its baker; `scripts/build_terrain.py` (`npm run bake:terrain`): the relief height maps in `public/terrain/`, `scripts/build_globe.py` (`npm run bake:globe`): the planet pictures, cloud maps and weather settings in `public/globe/`; both read from the game install.
 - `src/kitmodel.ts`: FPS kit model (protection by zone, environment, mass); page in `src/kit/` (kit object and `?k=` codec in `schema.ts`); `scripts/build_kit.py`: its baker.
 - `src/contracts/data.ts`: missions and blueprints schema, filters, award odds and the cross-links; pages in `src/missions/` and `src/blueprints/`; `scripts/build_contracts.py`: their baker. Pipeline and files: [docs/missions-and-blueprints.md](docs/missions-and-blueprints.md).
 - `src/hauling/`: hauling route page; contract parser and saved state in `model.ts`, the route in `route.ts` ([docs/hauling-route.md](docs/hauling-route.md)); `scripts/build_hauling.py`: its baker.

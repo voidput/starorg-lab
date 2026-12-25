@@ -1,6 +1,6 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
-import { Crosshair, Filter, Info, Link2, Maximize2, Minus, Mountain, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, SlidersHorizontal, Triangle, X } from "lucide-react";
+import { CloudSun, Crosshair, Filter, Image, Info, Link2, Maximize2, Minus, Mountain, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, SlidersHorizontal, SunMoon, Triangle, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
@@ -19,6 +19,9 @@ import { isSiteId, SITE_EAGER, SITE_FINDS, SITE_SYSTEMS, siteBody, siteFinds, si
 import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, type ZoneId } from "./state.ts";
 // the globe, its relief drawing and the site tiles load when a surface is first opened
 const SurfaceCanvas = lazy(() => import("./SurfaceCanvas.tsx").then((m) => ({ default: m.SurfaceCanvas })));
+import { useGlobeImage, useGlobeIndex } from "./globeLoad.ts";
+import { sunOver } from "./sky.ts";
+import { DaylightBox, WeatherBox, type Spot } from "./SkyPanel.tsx";
 import { fmtAlt, fmtTexel } from "./terrain.ts";
 import { useTerrain, useTerrainIndex } from "./terrainLoad.ts";
 import { loadGrid, oreGeology, parseZones, wetHarvest, type ZoneGrid, type ZonesMeta } from "./zones.ts";
@@ -26,10 +29,11 @@ import { SystemCanvas, type CanvasHandle } from "./SystemCanvas.tsx";
 import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
-import { locate } from "../shared/position/locate.ts";
+import { locate, turnAt } from "../shared/position/locate.ts";
 import { adoptLinkPosition, PositionButton } from "../shared/position/PositionControl.tsx";
 import { fmtAge } from "../shared/position/store.ts";
 import { useNow, usePosition } from "../shared/position/usePosition.ts";
+import { clockTurn } from "../snares/lib/spin.ts";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { useAppBarSlot } from "../ui/appBarSlot.ts";
 import { Button } from "../ui/Button.tsx";
@@ -178,7 +182,7 @@ export function App() {
 
   // ---- your position (shared with the snare planner) ----
   const { fix, turns } = usePosition();
-  const now = useNow(!!fix);
+  const now = useNow(!!fix || (st.day && !!st.surf));
   // rotating-zone radii are not in map.json: read them from the snare planner's file of the same channel
   const gridFile = fix ? gridFileOf(shownChan.id) : "";
   const [grids, setGrids] = useState<{ file: string; m: Map<string, number> }>({ file: "", m: new Map() });
@@ -255,6 +259,23 @@ export function App() {
   const { terrain, err: reliefErr, loadingFull } = useTerrain(reliefIx, surfId, surfBody?.body?.radius ?? surfBody?.r ?? 0, detailFor === surfId);
   const hasRelief = useCallback((id: string) => !!reliefIx?.bodies[id], [reliefIx]);
   const reliefOn = st.zn.includes("relief");
+  // colour picture, clouds and weather settings of the body (public/globe)
+  const globeIx = useGlobeIndex();
+  const globeMeta = surfId ? globeIx?.bodies[surfId] : undefined;
+  const photo = useGlobeImage((st.photo && globeMeta?.img) || "", globeIx?.build);
+  const clouds = useGlobeImage((st.wx && globeMeta?.clouds) || "", globeIx?.build);
+  // day and night: the star's place over the body, now or `ahead` hours on
+  const [ahead, setAhead] = useState(0);
+  useEffect(() => setAhead(0), [surfId, st.day]);
+  const sunAt = now + ahead * 3_600_000;
+  const ownTurn = !!surfId && !!turns[surfId];
+  const sun = useMemo(() => {
+    const pos = surfBody && ix?.world.get(surfBody.id), star = surfBody && ix?.bySystem.get(surfBody.s)?.find((l) => l.k === "star");
+    const at = star && ix?.world.get(star.id), rot = surfBody?.body?.rot;
+    if (!st.day || !surfBody || !pos || !at || !rot) return undefined;
+    const turn = turnAt(turns, { id: surfBody.id, name: surfBody.n, kind: surfBody.k, spin: rot }, sunAt) ?? clockTurn({ id: surfBody.id, spin: rot }, sunAt);
+    return turn === undefined ? undefined : sunOver(pos, at, turn);
+  }, [st.day, surfBody, ix, turns, sunAt]);
   const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid, cats))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only, cats]);
   // the body's own site data (Nyx I): regions for the globe, every site for the category counts
   const bodySites = useMemo(() => (ix && surfBody ? sitesOn(ix, surfBody.id) : []), [ix, surfBody]);
@@ -416,7 +437,8 @@ export function App() {
   );
 
   // the map fills the window under the header; search / layers, the tools and the selected place float over it
-  const PANEL = "rounded-lg border border-line/80 bg-void/80 shadow-[0_10px_32px_rgb(0_0_0/0.45)] backdrop-blur-md";
+  // no backdrop blur over the globe: it would be blurred anew with every frame the globe moves
+  const PANEL = `rounded-lg border border-line/80 shadow-[0_10px_32px_rgb(0_0_0/0.45)] ${surfBody ? "bg-void/90" : "bg-void/80 backdrop-blur-md"}`;
   const hasPanel = !!selL || !!fromYou;
   const dock = wide && railShown, floatDetails = roomy && hasPanel && !panelShut;
   const about = (
@@ -432,6 +454,12 @@ export function App() {
           </p>
         )}
         {surfBody && terrain === undefined && reliefIx && <p className="m-0">No height map for {surfBody.n} in the game files (gas giant or city planet).</p>}
+        {surfBody && globeIx?.build && (
+          <p className="m-0">
+            {globeMeta?.img ? `Picture: the in-game star map's own colours of ${surfBody.n}. ` : `No colour picture of ${surfBody.n} in the game files: colours show altitude. `}
+            Weather settings and clouds: LIVE {globeIx.build}. Ground is shaded, not raised. Drag moves, right drag turns and tilts, double click flies in.
+          </p>
+        )}
         <p className="m-0">Star map, bodies and mining spawns from the game files. Places that turn with a planet are drawn where the files put them; in game they move as it turns.</p>
         {bodySites.length > 0 && ix.sites && <p className="m-0">Surface sites of {surfBody!.n}: from the planet's object container, {ix.sites.channel.toUpperCase()} build {ix.sites.build}{ix.sites.build !== ix.D.build ? " (not this build: the layout may have moved since)" : ""}. Zoom in on a site for its tiles; a tile is drawn as a square of its nominal size, the files give no outline.</p>}
         {surfBody && SITE_SYSTEMS.includes(st.sys) && sitesRaw?.err && <p className="m-0">Surface sites could not be loaded ({sitesRaw.err}).</p>}
@@ -455,6 +483,8 @@ export function App() {
     <Tooltip content={label} side="left"><Button size="icon" variant="ghost" aria-label={label} aria-pressed={opts.active} active={opts.active} disabled={opts.disabled} onClick={onClick}>{icon}</Button></Tooltip>
   );
   const ic = "h-4 w-4";
+  const spotSite = sites.find((s) => s.l.id === st.sel && !s.orbit);
+  const spot: Spot | undefined = spotSite && { name: spotSite.l.n, lat: spotSite.ll.lat, lon: spotSite.ll.lon };
   const siteChips = bodySites.some((l) => l.site?.gh || l.site?.az);
   return (
     <TooltipProvider>
@@ -472,7 +502,7 @@ export function App() {
             <Suspense fallback={<p className="absolute inset-0 m-0 grid place-items-center font-mono text-sm text-muted">Loading the surface view…</p>}>
             <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="h-full w-full"
               regions={regions} tilesOf={bodySites.length ? tilesFor : undefined} ground={ground}
-              terrain={reliefErr ? undefined : terrain} relief={reliefOn} peaks={st.peaks} padLeft={dock ? 344 : 0} onDetail={wantDetail} loadingFull={loadingFull}
+              terrain={reliefErr ? undefined : terrain} relief={reliefOn} peaks={st.peaks} meta={globeMeta} photo={st.photo && globeMeta?.img ? photo : undefined} clouds={st.wx && globeMeta?.clouds ? clouds : undefined} sun={sun} padLeft={dock ? 344 : 0} onDetail={wantDetail} loadingFull={loadingFull}
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
             </Suspense>
           ) : (
@@ -505,6 +535,12 @@ export function App() {
           )}
           {switchErr && <div role="alert" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-critical/50 px-3 py-1.5 text-sm`}><span>{switchErr}</span><Button size="xs" variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button></div>}
           {surfBody && reliefErr && <div role="alert" className={`${PANEL} pointer-events-auto px-3 py-2 text-xs text-warning`}>Couldn't load the relief of {surfBody.n} ({reliefErr}).</div>}
+          {surfBody && (st.day || st.wx) && <div className="flex w-full">
+            <div className={`${PANEL} pointer-events-auto flex max-h-[60dvh] w-72 max-w-full flex-col gap-3 overflow-y-auto p-3 max-sm:max-h-[30dvh]`}>
+              {st.day && <DaylightBox body={surfBody.n} rot={surfBody.body?.rot} sun={sun} own={ownTurn} ahead={ahead} onAhead={setAhead} at={sunAt} spot={spot} />}
+              {st.wx && globeIx && <WeatherBox body={surfBody.n} wx={globeMeta?.wx} clouds={!!globeMeta?.clouds} spot={spot} />}
+            </div>
+          </div>}
           {meOver && meOver.lon === undefined && (
             <p className={`${PANEL} pointer-events-auto m-0 max-w-md px-3 py-2 text-xs text-chart-5`}>
               Dashed ring: your latitude ({Math.abs(meOver.lat).toFixed(1)}° {meOver.lat >= 0 ? "N" : "S"}). Where on it you are depends on {surfBody!.n}'s turn, which the game files do not give: set the turn by pasting while standing at a known place (From your position).
@@ -518,6 +554,13 @@ export function App() {
             <div role="group" aria-label="Relief" className={`${PANEL} flex flex-col gap-0.5 p-1`}>
               {tool(reliefOn ? "Hide the relief (plain globe)" : "Show the relief: altitude tint, hill shading, contour lines", <Mountain aria-hidden className={ic} />, () => set({ zn: reliefOn ? st.zn.filter((z) => z !== "relief") : [...st.zn, "relief"] }), { active: reliefOn })}
               {tool(st.peaks ? "Hide the high points" : "Mark the high points on screen with their altitude", <Triangle aria-hidden className={ic} />, () => set({ peaks: !st.peaks }), { active: st.peaks && reliefOn, disabled: !reliefOn })}
+            </div>
+          )}
+          {surfBody && (
+            <div role="group" aria-label="Picture, daylight and weather" className={`${PANEL} flex flex-col gap-0.5 p-1`}>
+              {tool(!globeMeta?.img ? `No colour picture of ${surfBody.n} in the game files` : st.photo ? "Show altitude colours instead of the picture" : "Show the colour picture", <Image aria-hidden className={ic} />, () => set({ photo: !st.photo }), { active: st.photo && !!globeMeta?.img, disabled: !globeMeta?.img })}
+              {tool(st.day ? "Hide daylight" : "Show daylight: day and night right now, sunrise and sunset", <SunMoon aria-hidden className={ic} />, () => set({ day: !st.day }), { active: st.day })}
+              {tool(st.wx ? "Hide weather" : "Show weather: clouds, wind, temperature, rain and snow", <CloudSun aria-hidden className={ic} />, () => set({ wx: !st.wx }), { active: st.wx })}
             </div>
           )}
           <div role="group" aria-label="Zoom" className={`${PANEL} flex flex-col gap-0.5 p-1`}>
