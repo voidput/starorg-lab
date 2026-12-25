@@ -1,6 +1,6 @@
 // Shared position store (src/shared/position/store.ts): round trip, remember, stale flag, share-link hash with
 // rounding, nothing in the query. Run: node --no-warnings tests/position_store.test.ts
-import { createStore, decodeMe, encodeMe, fmtAge, isStale, KEY, parseFix, REMEMBER_KEY, STALE_MS, TURNS_KEY, withMe, withoutMe, type Fix } from "../src/shared/position/store.ts";
+import { createStore, decodeMe, encodeMe, fmtAge, isStale, KEY, linkTime, LINK_MAX_AGE_MS, parseFix, REMEMBER_KEY, STALE_MS, TURNS_KEY, withMe, withoutMe, type Fix } from "../src/shared/position/store.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } else console.log("ok  ", m); };
@@ -88,6 +88,18 @@ ok(withMe(withMe("a.html#me=1,2,3", [5, 5, 5]), [7, 7, 7]).match(/me=/g)!.length
 ok(withMe("snares.html#s=Stanton&o=A", [0, 0, 0]) === "snares.html#s=Stanton&o=A&me=0,0,0", "appended to a Snares plan hash");
 ok(decodeMe("#me=1,2") === undefined && decodeMe("#me=a,b,c") === undefined && decodeMe("#me=1,,3") === undefined && decodeMe("") === undefined, "bad me= -> none");
 ok(withoutMe("#s=Stanton&me=1,2,3") === "#s=Stanton" && withoutMe("#me=1,2,3") === "", "withoutMe drops only me=");
+
+// met=: when the position was read (ms since epoch), so a point on a turning body is placed by the turn then
+const T = 1_798_226_000_000;
+const timed = withMe("https://lab.starorg.tools/map.html?channel=live&sys=Nyx", [1, 2, 3], "Nyx", T);
+ok(timed.endsWith("#me=0,0,0,Nyx&met=1798226000000"), "withMe adds met= after me=");
+ok(decodeMe(timed.slice(timed.indexOf("#")))?.t === T, "decodeMe reads met= back");
+ok(decodeMe("#me=1,2,3")?.t === undefined && decodeMe("#me=1,2,3&met=soon")?.t === undefined && decodeMe("#me=1,2,3&met=12")?.t === undefined, "no or bad met= -> no time");
+ok(decodeMe("#met=1798226000000") === undefined, "met= alone is no position");
+ok(withoutMe("#s=Stanton&o=A&me=1,2,3&met=1798226000000") === "#s=Stanton&o=A", "withoutMe drops met= too, a Snares plan stays");
+ok(withMe(timed, [7, 7, 7]).match(/met=/g) === null, "a new me= without a time drops the old met=");
+ok(linkTime(T, T + 60_000) === T && linkTime(undefined, T) === T, "a believable time is kept; none -> now");
+ok(linkTime(T + 120_000, T) === T && linkTime(T - LINK_MAX_AGE_MS - 1, T) === T && linkTime(T + 30_000, T) === T, "ahead of the clock or too old -> now");
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("position store: all ok");

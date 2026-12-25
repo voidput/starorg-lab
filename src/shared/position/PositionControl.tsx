@@ -13,7 +13,7 @@ import { Tag } from "../../ui/Tag.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 import { cn } from "../../ui/tokens.ts";
 import { parsePosition } from "./parse.ts";
-import { decodeMe, fmtAge, isStale, positionStore, SHARE_ROUND, STALE_MS, withMe, withoutMe, type Fix } from "./store.ts";
+import { decodeMe, fmtAge, isStale, linkTime, positionStore, SHARE_ROUND, STALE_MS, withMe, withoutMe, type Fix } from "./store.ts";
 import { useNow, usePosition } from "./usePosition.ts";
 
 export interface PositionProps {
@@ -40,7 +40,8 @@ export function adoptLinkPosition(sys: string, channel: string, systems: readonl
   try {
     const me = decodeMe(location.hash);
     if (!me) return false;
-    positionStore().setFix({ sys: me.sys && systems.includes(me.sys) ? me.sys : sys, pos: me.pos, t: Date.now(), src: "link", channel });
+    // the link's reading time (met=) when it has one: a point on a turning body was there then, not now
+    positionStore().setFix({ sys: me.sys && systems.includes(me.sys) ? me.sys : sys, pos: me.pos, t: linkTime(me.t, Date.now()), src: "link", channel });
     history.replaceState(history.state, "", `${location.pathname}${location.search}${withoutMe(location.hash)}`);
     return true;
   } catch { return false; }

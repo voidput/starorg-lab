@@ -103,7 +103,7 @@ function Over({ over, fix, ix, places, turns }: { over: NonNullable<Located["ove
   return (
     <div className="grid gap-1 rounded-lg border border-line bg-void/40 px-2.5 py-2 text-xs">
       <p className="m-0 text-fg/90">
-        Over <b className="font-medium">{body.name}</b>: {over.alt >= 0 ? `${fmtDist(over.alt)} up` : `${fmtDist(-over.alt)} under the surface radius`} · {over.lon !== undefined ? fmtLatLon(over.lat, over.lon) : `${Math.abs(over.lat).toFixed(1)}° ${over.lat >= 0 ? "N" : "S"}, longitude needs the turn`}
+        Over <b className="font-medium">{body.name}</b>: {over.alt >= 0 ? `${fmtDist(over.alt)} up` : `${fmtDist(-over.alt)} under the surface radius`} · {over.lon !== undefined ? `${fmtLatLon(over.lat, over.lon)}${over.lonFrom === "clock" ? " (longitude from the turn clock: worked out)" : ""}` : `${Math.abs(over.lat).toFixed(1)}° ${over.lat >= 0 ? "N" : "S"}, longitude needs the turn`}
       </p>
       {turns[body.id] ? (
         <p className="m-0 text-muted">

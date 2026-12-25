@@ -1,6 +1,7 @@
 // The player's position, shared by map.html and snares.html: one fix in sessionStorage (`lab:me:v1`, gone when the tab
 // closes), copied to localStorage only when the player ticks "remember". Never in the query string; an opt-in share
-// link carries it in the hash (`#me=x,y,z,<system>`, rounded to 100 m). Pure parts are node-tested (tests/position_store.test.ts);
+// link carries it in the hash (`#me=x,y,z,<system>`, rounded to 100 m), optionally with the moment it was read
+// (`&met=<ms since epoch>`: a point on a turning body is placed by the turn at that moment, not at the click). Pure parts are node-tested (tests/position_store.test.ts);
 // `positionStore` is the page singleton (subscribe / get / set), with no DOM access at import time.
 import type { Vec3 } from "./parse.ts";
 
@@ -13,6 +14,8 @@ export const REMEMBER_KEY = "lab:me-remember:v1";
 export const STALE_MS = 10 * 60 * 1000;
 /** share links round the position to this many metres (model choice) */
 export const SHARE_ROUND = 100;
+/** a link's reading time (`met=`) is believed only this far back; older, or ahead of the clock, it is the open time */
+export const LINK_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Source = "pasted" | "link";
 export interface Fix {
@@ -69,31 +72,42 @@ const round = (v: number) => Math.round(v / SHARE_ROUND) * SHARE_ROUND;
 const SYS_RE = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/;
 export const encodeMe = (pos: Vec3, sys?: string) => pos.map((v) => String(round(v) || 0)).join(",") + (sys && SYS_RE.test(sys) ? `,${sys}` : "");
 
-/** the `me=` position (and its system, when the link names one) in a hash ("#a=1&me=1,2,3,Stanton"), or undefined */
-export function decodeMe(hash: string): { pos: Vec3; sys?: string } | undefined {
-  const v = new URLSearchParams(hash.replace(/^#/, "")).get("me");
+/** the `me=` position (and its system, when the link names one, and the `met=` reading time, when given) in a hash
+ * ("#a=1&me=1,2,3,Stanton&met=1798226000000"), or undefined */
+export function decodeMe(hash: string): { pos: Vec3; sys?: string; t?: number } | undefined {
+  const q = new URLSearchParams(hash.replace(/^#/, ""));
+  const v = q.get("me");
   if (!v || v.length > 120) return undefined;
   const parts = v.split(",");
   const sys = parts.length === 4 && SYS_RE.test(parts[3]) ? parts[3] : undefined;
   if (parts.length !== 3 && !sys) return undefined;
   const n = parts.slice(0, 3).map((x) => (x.trim() ? Number(x) : NaN));
-  return n.every(Number.isFinite) ? { pos: [n[0], n[1], n[2]], ...(sys ? { sys } : {}) } : undefined;
+  const met = q.get("met");
+  const t = met && /^\d{10,16}$/.test(met) ? Number(met) : undefined;
+  return n.every(Number.isFinite) ? { pos: [n[0], n[1], n[2]], ...(sys ? { sys } : {}), ...(t !== undefined ? { t } : {}) } : undefined;
 }
 
-/** the hash with `me=` removed ("" when nothing is left) */
+/** the fix time for a link: its reading time when it has a believable one, else `now` */
+export const linkTime = (t: number | undefined, now: number) =>
+  t !== undefined && Number.isFinite(t) && t <= now + 60_000 && now - t <= LINK_MAX_AGE_MS ? Math.min(t, now) : now;
+
+/** the hash with `me=` (and its `met=`) removed ("" when nothing is left) */
 export function withoutMe(hash: string): string {
   const q = new URLSearchParams(hash.replace(/^#/, ""));
   q.delete("me");
+  q.delete("met");
   const s = q.toString();
   return s ? `#${s}` : "";
 }
 
-/** `href` with `me=` set in its hash (query untouched: the query is sent to the host, the hash is not) */
-export function withMe(href: string, pos: Vec3, sys?: string): string {
+/** `href` with `me=` (and `met=` when `t` is given) set in its hash (query untouched: the query is sent to the host,
+ * the hash is not) */
+export function withMe(href: string, pos: Vec3, sys?: string, t?: number): string {
   const i = href.indexOf("#");
   const base = i < 0 ? href : href.slice(0, i);
   const hash = withoutMe(i < 0 ? "" : href.slice(i)).replace(/^#/, "");
-  return `${base}#${hash ? `${hash}&` : ""}me=${encodeMe(pos, sys)}`;
+  const met = t !== undefined && Number.isFinite(t) && t > 0 ? `&met=${Math.round(t)}` : "";
+  return `${base}#${hash ? `${hash}&` : ""}me=${encodeMe(pos, sys)}${met}`;
 }
 
 // ---- storage ----

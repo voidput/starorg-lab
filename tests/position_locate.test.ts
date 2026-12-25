@@ -41,6 +41,24 @@ r = locate(at, t0, t0, places, {});
 const ll = latLon(local, 1e6);
 ok(r.over?.body.id === "pl" && near(r.over.alt, 3e5) && near(r.over.lat, ll.lat), "height and latitude of a known offset");
 ok(r.over?.lon === undefined, "no longitude without the turn");
+
+// a body with a turn clock (its id has an offset): longitude from the clock at the fix's time, marked as such
+{
+  const H: Vec3 = [12850457093, 0, 0];
+  const hurston: Place = { id: "Stanton1", name: "Hurston", kind: "planet", pos: H, radius: 1e6, spin: 2.48, grid: 2e6 };
+  const t1 = 1_798_200_000_000;
+  const rel: Vec3 = [3e5, 9e5, 4e5];
+  const fix: Vec3 = [H[0] + rel[0], H[1] + rel[1], H[2] + rel[2]];
+  // a stand-in clock: 30° at t1, 360° per 2.48 h; it must be asked at the fix's time, not at `now`
+  const asked: number[] = [];
+  const clock = (b: { id: string; spin: number }, at: number) => { asked.push(at); return b.id === "Stanton1" ? 30 + (360 * (at - t1)) / (b.spin * 3_600_000) : undefined; };
+  const c = locate(fix, t1, t1 + 600_000, [places[0], hurston], {}, 5, clock);
+  ok(asked.length === 1 && asked[0] === t1, "the clock is read at the fix's time");
+  ok(c.over?.lonFrom === "clock" && near(c.over.lon!, latLon(rotateZ(rel, -30), 1e6).lon, 1e-9), "longitude from the turn clock at the fix's time");
+  ok(locate(fix, t1, t1, [places[0], hurston], {}).over?.lon === undefined, "no clock passed: no longitude, as before");
+  const mine = locate(fix, t1, t1, [places[0], hurston], { Stanton1: { deg: 10, t: t1 } }, 5, clock);
+  ok(mine.over?.lonFrom === "turn" && near(mine.over.lon!, latLon(rotateZ(rel, -10), 1e6).lon, 1e-9), "the player's own turn wins over the clock");
+}
 ok(r.unturned === 2, "the planet's two turning places are counted, not placed");
 ok(r.zones.some((z) => z.kind === "grid" && z.place.id === "pl"), "inside the rotating zone");
 ok(r.zones.some((z) => z.kind === "arm" && z.place.id === "orb" && !z.sure) === false, "orbital armistice far off the circle: not even maybe");

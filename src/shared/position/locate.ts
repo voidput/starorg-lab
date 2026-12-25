@@ -91,7 +91,13 @@ export function placeAt(place: Place, byId: Map<string, Place>, turns: Turns, no
 export type ZoneKind = "arm" | "mon" | "jam" | "q" | "grid";
 export interface Zone { kind: ZoneKind; place: Place; r: number; /** false: a turning place whose turn is unknown might put the point inside */ sure: boolean }
 export interface Near { place: Place; d: number }
-export interface Over { body: Place; alt: number; lat: number; lon?: number; /** degrees the point was advanced by the turn since the fix */ advanced: number }
+export interface Over {
+  body: Place; alt: number; lat: number; lon?: number;
+  /** degrees the point was advanced by the turn since the fix */
+  advanced: number;
+  /** where `lon` comes from: the player's own calibration, or the turn clock (worked out, checked at few bodies) */
+  lonFrom?: "turn" | "clock";
+}
 export interface Located {
   /** the point now (advanced when inside a rotating zone) */
   at: Vec3;
@@ -108,8 +114,12 @@ export const ZONE_KINDS: ZoneKind[] = ["arm", "mon", "jam", "q", "grid"];
 /** sanity margin on the system's extent (model choice) */
 export const FAR_OUT = 1.5;
 
-/** everything about a fix at `pos`, taken at `t`, seen at `now` */
-export function locate(pos: Vec3, t: number, now: number, places: Place[], turns: Turns, limit = 5): Located {
+/** a body's turn by the clock at `at` (src/snares/lib/spin.ts clockTurn), undefined when it has none. Passed in, so
+ * this file stays free of the JSON import node tests cannot load. */
+export type Clock = (body: { id: string; spin: number }, at: number) => number | undefined;
+
+/** everything about a fix at `pos`, taken at `t`, seen at `now`; `clock` gives a longitude without a calibration */
+export function locate(pos: Vec3, t: number, now: number, places: Place[], turns: Turns, limit = 5, clock?: Clock): Located {
   const byId = new Map(places.map((p) => [p.id, p]));
   const { at, host, deg } = advance(pos, t, now, places);
   const nearest: Near[] = [];
@@ -149,8 +159,11 @@ export function locate(pos: Vec3, t: number, now: number, places: Place[], turns
     // height and latitude from the fix itself (a turn about z changes neither); longitude only with a known turn
     const rel = sub(pos, host.pos);
     const ll = latLon(rel, host.radius ?? 0);
-    const turnThen = turnAt(turns, host, t);
-    over = { body: host, alt: ll.alt, lat: ll.lat, advanced: deg, ...(turnThen === undefined ? {} : { lon: latLon(rotateZ(rel, -turnThen), host.radius ?? 0).lon }) };
+    // the player's own calibration first, else the turn clock at the moment of the fix (as the map and daylight pages)
+    const own = turnAt(turns, host, t);
+    const turnThen = own ?? clock?.({ id: host.id, spin: host.spin ?? 0 }, t);
+    over = { body: host, alt: ll.alt, lat: ll.lat, advanced: deg,
+      ...(turnThen === undefined ? {} : { lon: latLon(rotateZ(rel, -turnThen), host.radius ?? 0).lon, lonFrom: own === undefined ? "clock" as const : "turn" as const }) };
   }
   return { at, nearest: nearest.slice(0, limit), zones, over, unturned, farOut: reach > 0 && dist(at, star) > reach * FAR_OUT };
 }

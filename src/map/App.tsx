@@ -200,7 +200,7 @@ export function App() {
     return () => ctl.abort();
   }, [gridFile, grids.file]);
   const mePlaces = useMemo(() => (ix && fix ? placesOf(ix, fix.sys, grids.m) : []), [ix, fix?.sys, grids.m]); // eslint-disable-line react-hooks/exhaustive-deps
-  const located = useMemo(() => (fix && mePlaces.length ? locate(fix.pos, fix.t, now, mePlaces, turns) : undefined), [fix, mePlaces, now, turns]);
+  const located = useMemo(() => (fix && mePlaces.length ? locate(fix.pos, fix.t, now, mePlaces, turns, 5, clockTurn) : undefined), [fix, mePlaces, now, turns]);
   const meHere = fix && located && fix.sys === st.sys ? located : undefined;
   const meLabel = fix ? `You · ${fmtAge(now - fix.t)}` : "";
   const meFly = useRef(false);
