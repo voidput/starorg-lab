@@ -8,7 +8,7 @@ export type Group = (typeof GROUPS)[number];
 /** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
  * theme's chart colours (1..10). */
 export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
-  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel"] as const;
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound"] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -45,6 +45,10 @@ export const PAGES = [
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
   { id: "hauling", label: "Hauling", href: "./hauling.html", group: "Navigation", icon: "Map", tint: 7, preview: "./previews/hauling.webp", title: "Hauling route",
     blurb: "Read hauling contracts off your screenshots in the browser and get the pickup and drop-off order that fits your hold." },
+  { id: "daylight", label: "Daylight", href: "./daylight.html", group: "Navigation", icon: "SunMoon", tint: 10, preview: "./previews/daylight.webp",
+    blurb: "Which towns, outposts and regions are in light right now, how long it lasts, and the next sunrise and sunset, for every planet and moon that turns." },
+  { id: "cz", label: "CZ timer", href: "./cz.html", group: "Navigation", icon: "KeyRound", tint: 3, preview: "./previews/cz.webp", title: "Contested zone timers",
+    blurb: "When Pyro's executive hangars open and close, with their five lights, keycard printer countdowns and the Ruin Station vault door." },
   { id: "map", label: "Map", href: "./map.html", group: "Navigation", icon: "Map", tint: 4, preview: "./previews/map.webp",
     blurb: "Interactive map of Stanton, Pyro and Nyx: locations by type, mining resources, armistice and monitored zones, trade terminals." },
   { id: "wheel", label: "Wheel", href: "./wheel.html", group: "Org events", icon: "LoaderPinwheel", tint: 2, preview: "./previews/wheel.webp", title: "Quick wheel",

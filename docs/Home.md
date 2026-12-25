@@ -6,6 +6,7 @@ updated: 2026-12-25
 
 # StarOrg Lab docs
 
+- [[daylight-and-cz-timers]] — [Daylight and contested zone timers](daylight-and-cz-timers.md)
 - [[hauling-route]] — [Hauling route](hauling-route.md)
 - [[quick-wheel]] — [Quick wheel](quick-wheel.md)
 - [[mining-and-resources]] — [Mining and resources](mining-and-resources.md)

@@ -35,6 +35,8 @@ const SHOTS = {
   blueprints: { url: "/blueprints.html?kind=ship-weapon", act: async (p) => { await tap(p, p.locator("table tbody tr").nth(1), 1200); } },
   resources: { url: "/resources.html?m=Raw_Quantainium" },
   snares: { url: "/snares.html#s=Stanton&o=Stanton1%2CRR_HUR_L1%2CRR_HUR_L2&d=RR_ARC_L1" },
+  daylight: { url: "/daylight.html?body=Nyx1&tab=regions" },
+  cz: { url: "/cz.html" },
   hauling: { url: "/hauling.html", act: async (p) => {
     // a few contracts in this browser's storage (the page keeps none in the URL), then the route card in view
     const c = (id, reward, ds) => ({ id, reward, deliveries: ds.map(([pickup, dropoff, resource, scu], i) => ({ id: `${id}d${i}`, pickup, dropoff, resource, scu })) });

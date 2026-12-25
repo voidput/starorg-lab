@@ -1,11 +1,11 @@
 // Home page card marks: each page's lucide icon on a tile tinted with its chart colour (src/ui/pages.ts icon + tint),
 // or the app's own logo for the installable apps. Decorative: the card title names the page.
-import { BookOpenText, Bot, Crosshair, Flame, Gamepad2, Hammer, ListOrdered, LoaderPinwheel, Map as MapIcon, Pickaxe, Puzzle, Radar, Rocket, ScanEye, ScrollText, Shield, Timer, Wrench, type LucideIcon } from "lucide-react";
+import { BookOpenText, Bot, Crosshair, Flame, Gamepad2, Hammer, KeyRound, ListOrdered, LoaderPinwheel, Map as MapIcon, Pickaxe, Puzzle, Radar, Rocket, ScanEye, ScrollText, Shield, SunMoon, Timer, Wrench, type LucideIcon } from "lucide-react";
 import type { MarkIcon, Tint } from "../ui/pages.ts";
 import { cn } from "../ui/tokens.ts";
 
 export const ICONS: Record<MarkIcon, LucideIcon> = {
-  Timer, Flame, Rocket, Wrench, ListOrdered, Shield, ScrollText, Hammer, Radar, Map: MapIcon, ScanEye, Crosshair, Gamepad2, BookOpenText, Puzzle, Bot, Pickaxe, LoaderPinwheel,
+  Timer, Flame, Rocket, Wrench, ListOrdered, Shield, ScrollText, Hammer, Radar, Map: MapIcon, ScanEye, Crosshair, Gamepad2, BookOpenText, Puzzle, Bot, Pickaxe, LoaderPinwheel, SunMoon, KeyRound,
 };
 
 // full class names so Tailwind sees them
