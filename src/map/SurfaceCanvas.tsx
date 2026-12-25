@@ -1,9 +1,13 @@
-// Surface view of a planet or moon: orthographic globe (drag turns it, wheel / pinch zoom), the places that turn
-// with the body at their latitude / longitude in the body's frame (z = spin axis), labels decluttered. Under them,
-// when the body has one, the relief (terrain.ts): altitude tint, hill shading, contour lines, high points.
+// Surface view of a planet or moon: a globe to fly over (drag moves the ground, wheel / pinch zooms at the pointer,
+// right drag / Shift drag turns and tilts, double click goes there), the places that turn with the body at their
+// latitude / longitude in the body's frame (z = spin axis), labels decluttered. The ground, air, clouds and night are
+// drawn by WebGL (globeGl.ts) on a canvas behind this one; without WebGL 2 the relief is drawn in 2D, straight down.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Loc } from "./data.ts";
-import { declutter, fmtDist, fmtLatLon, ortho, orthoInverse, type LabelBox } from "./geo.ts";
+import { declutter, fmtDist, fmtLatLon, type LabelBox } from "./geo.ts";
+import { dragView, flyView, globeCam, globeInverse, globeProject, HOME_ZOOM, TILT_MAX, unit, zoomView, type GlobeCam, type GlobeView } from "./globeCam.ts";
+import { globeGl, type GlobeGl } from "./globeGl.ts";
+import type { GlobeMeta, Sun } from "./sky.ts";
 import { globeStart, prioOf, type Site } from "./scene.ts";
 import { catOf, MINOR_TILES, siteExtent, tileColor, tileLabel, type Tile } from "./sites.ts";
 import { LAYER_OF, LAYERS } from "./state.ts";
@@ -35,6 +39,12 @@ interface Props {
   terrain?: Terrain | null;
   /** draw the relief */
   relief?: boolean;
+  /** picture settings of the body (public/globe), and its pictures once they are loaded and wanted */
+  meta?: GlobeMeta;
+  photo?: ImageBitmap;
+  clouds?: ImageBitmap;
+  /** where the star is overhead: draws day and night */
+  sun?: Sun;
   /** mark the relief's high points */
   peaks?: boolean;
   /** the view is close enough for the small relief copy to look soft: asked once per body, then the full map is fetched */
@@ -48,30 +58,32 @@ interface Props {
 
 /** how far around a selected place the "highest ground nearby" looks, metres */
 const REACH = 25_000;
-/** zoom from which the full relief map is asked for (0.42 = whole globe in view) */
-const DETAIL_ZOOM = 0.75;
-/** while the globe is being turned the relief is drawn at this share of the screen's pixels */
-const FAST = 0.4;
-/** most relief pixels in the sharp picture, and in the coarse one drawn while the globe turns */
-const SHARP_PX = 2_400_000, FAST_PX = 260_000;
-/** time a frame gives to the sharp relief, ms */
-const SLICE_MS = 7;
+/** zoom from which the full relief map is asked for (HOME_ZOOM = whole globe in view) */
+const DETAIL_ZOOM = 1;
+/** most relief pixels in a frame drawn without WebGL */
+const FLAT_PX = 260_000;
+/** most ground pixels the graphics card shades: standing still, and while the view moves (between the two, whatever keeps
+ *  up: the game is usually running beside the page and takes most of the card) */
+const STILL_PX = 3_000_000, MOVE_MAX_PX = 900_000, MOVE_MIN_PX = 160_000;
+/** the view counts as standing still after this long, ms */
+const SETTLE_MS = 160;
+/** a flight to a place, ms */
+const FLY_MS = 1100;
 
 /** CSS pixels a ground map cell covers on screen (drawn coarse, then smoothed up) */
 const GROUND_STEP = 3;
 
-/** zoom = globe radius as a share of the smaller view side: 0.42 is the whole globe, ZMAX about half a metre a pixel */
+/** zoom = globe radius as a share of the smaller view side; ZMAX is about half a metre a pixel */
 const ZMIN = 0.2, ZMAX = 3000;
 const clampZoom = (z: number) => Math.min(ZMAX, Math.max(ZMIN, z));
 /** pixels per metre from which tile footprints are drawn (an 80 m tile is then 5 px) */
 const TILE_PPM = 0.06;
 
-interface View { lat0: number; lon0: number; /** globe radius as a share of the smaller view side */ zoom: number }
 interface Drawn { id: string; x: number; y: number; prio: number }
 
 export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCanvas(props, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const view = useRef<View>({ lat0: 20, lon0: 0, zoom: 0.42 });
+  const view = useRef<GlobeView>({ lat0: 20, lon0: 0, zoom: HOME_ZOOM, head: 0, tilt: 0 });
   const size = useRef({ w: 1, h: 1 });
   const frame = useRef(0);
   const drawn = useRef<Drawn[]>([]);
@@ -87,15 +99,20 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   /** contour interval of the frame on screen, metres (the legend) */
   const [lines, setLines] = useState(0);
   const raster = useRef<HTMLCanvasElement | null>(null);
-  /** what the relief buffer holds (map, view, size, contour step): an unchanged frame is blitted, not shaded again */
+  /** what the 2D relief buffer holds (map and view): an unchanged frame is blitted, not shaded again */
   const rasterKey = useRef("");
-  /** the sharp picture of the view on screen, part done */
-  const sharp = useRef<{ key: string; img: ImageData; row: number; band: Int32Array } | null>(null);
-  /** a turn / zoom is under way: draw the relief coarse, then once more sharp when it stops */
-  const moving = useRef(false);
+  const glCanvas = useRef<HTMLCanvasElement>(null);
+  /** null = not tried yet, undefined = no WebGL 2 here */
+  const gl = useRef<GlobeGl | undefined | null>(null);
+  const flat = () => gl.current === undefined;
+  /** the view last drawn, when, the pixels a moving frame may cost, and the timer of the sharp picture after it */
+  const pace = useRef({ key: "", at: 0, px: MOVE_MAX_PX / 2, timer: 0 });
+  /** the running flight or glide */
+  const motion = useRef(0);
+  /** heading and tilt of the view on screen, for the compass button */
+  const [pose, setPose] = useState({ head: 0, tilt: 0 });
   /** the body whose full map has been asked for */
   const asked = useRef("");
-  const settle = useRef(0);
   const terrain = props.relief === false ? undefined : props.terrain ?? undefined;
   const tops = useMemo(() => (terrain && props.peaks ? findPeaks(terrain) : []), [terrain, props.peaks]);
   const topsRef = useRef(tops);
@@ -112,8 +129,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   const T = useRef(terrain);
   T.current = terrain;
 
-  /** the ground map on the visible half of the globe: one colour per GROUND_STEP cell, inverse orthographic per cell */
-  const drawGround = (ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, rad: number) => {
+  /** the ground map on the visible half of the globe: one colour per GROUND_STEP cell */
+  const drawGround = (ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cy: number, rad: number, cam: GlobeCam) => {
     const gr = P.current.ground;
     if (!gr) return;
     // the height-map relief is already under it: the zone map's own coarse relief is left out
@@ -128,18 +145,12 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     const img = octx.createImageData(cw, ch), px = img.data;
     const lo = cssRgb("--color-void"), hi = cssRgb("--color-fg");
     const cols = GEO_COLORS.map(cssRgb);
-    const k = Math.PI / 180, s0 = Math.sin(view.current.lat0 * k), c0 = Math.cos(view.current.lat0 * k), l0 = view.current.lon0 * k;
-    const twoPi = Math.PI * 2;
     for (let j = 0; j < ch; j++) {
       const y = -((j + 0.5) * GROUND_STEP - cy) / rad;
       for (let i = 0; i < cw; i++) {
-        const x = ((i + 0.5) * GROUND_STEP - cx) / rad, r2 = x * x + y * y;
-        if (r2 > 1) continue;
-        const cz = Math.sqrt(1 - r2);
-        const lat = Math.asin(cz * s0 + y * c0);
-        let lon = l0 + Math.atan2(x, cz * c0 - y * s0);
-        lon -= Math.floor(lon / twoPi) * twoPi;
-        const col = Math.min(gw - 1, Math.floor((lon / twoPi) * gw)), row = Math.min(gh - 1, Math.max(0, Math.floor((0.5 - lat / Math.PI) * gh)));
+        const ll = globeInverse(cam, ((i + 0.5) * GROUND_STEP - cx) / rad, y);
+        if (!ll) continue;
+        const col = Math.min(gw - 1, Math.floor((((ll.lon + 360) % 360) / 360) * gw)), row = Math.min(gh - 1, Math.max(0, Math.floor((0.5 - ll.lat / 180) * gh)));
         const gi = row * gw + col, o = (j * cw + i) * 4;
         let r = 0, g = 0, b = 0, a = 0;
         if (relief) {
@@ -170,7 +181,6 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     }
     octx.putImageData(img, 0, 0);
     ctx.save();
-    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, twoPi); ctx.clip();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(off, 0, 0, cw * GROUND_STEP, ch * GROUND_STEP);
     ctx.restore();
@@ -181,12 +191,27 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     frame.current = requestAnimationFrame(() => draw());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const moved = () => {
-    if (!T.current) return;
-    moving.current = true;
-    clearTimeout(settle.current);
-    settle.current = window.setTimeout(() => { moving.current = false; invalidate(); }, 160);
+  const stop = () => cancelAnimationFrame(motion.current);
+  /** run `step` every frame with the milliseconds since the start and since the last frame, until it returns false */
+  const animate = (step: (t: number, dt: number) => boolean) => {
+    stop();
+    let t0 = 0, last = 0;
+    const tick = (now: number) => {
+      if (!t0) t0 = last = now;
+      const more = step(now - t0, now - last);
+      last = now;
+      draw();
+      if (more) motion.current = requestAnimationFrame(tick);
+    };
+    motion.current = requestAnimationFrame(tick);
   };
+  const flyTo = (to: Partial<GlobeView>) => {
+    const from = view.current, end = { ...from, ...to };
+    dropHover();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { stop(); view.current = end; invalidate(); return; }
+    animate((t) => { view.current = flyView(from, end, t / FLY_MS); return t < FLY_MS; });
+  };
+  const zoomBy = (f: number, px = 0, py = 0) => { view.current = zoomView(view.current, clampZoom(view.current.zoom * f), px, py, Math.min(size.current.w, size.current.h), flat()); };
   const R = () => Math.min(size.current.w, size.current.h) * view.current.zoom;
   const bodyR = () => P.current.body.body?.radius ?? P.current.body.r;
 
@@ -204,65 +229,57 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     const fg = cssColor("--color-fg"), accent = cssColor("--color-accent-300");
     const layerColor = new Map(LAYERS.map((l) => [l.id, cssColor(l.color)]));
 
-    // disc
-    ctx.save();
-    const g = ctx.createRadialGradient(cx - rad * 0.3, cy - rad * 0.3, rad * 0.1, cx, cy, rad);
-    g.addColorStop(0, cssColor("--color-elevated"));
-    g.addColorStop(1, cssColor("--color-card"));
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = fg; ctx.globalAlpha = 0.35; ctx.stroke();
-    ctx.restore();
-    // relief: only the part of the globe that is on screen, at screen resolution (coarser while it turns)
-    const t = T.current;
-    if (t?.m.hi && v.zoom >= DETAIL_ZOOM && asked.current !== P.current.body.id) { asked.current = P.current.body.id; P.current.onDetail?.(); }
-    if (t) {
+    const cam = globeCam(v, flat()), t = T.current, { meta, photo, clouds, sun, body } = P.current;
+    if (t?.m.hi && v.zoom >= DETAIL_ZOOM && asked.current !== body.id) { asked.current = body.id; P.current.onDetail?.(); }
+    // contour lines belong to the altitude colours; closer in there are more: the interval halves about every 4x of zoom
+    const step = t && !photo ? contourStep(t.hi - t.lo, 8 * Math.max(1, Math.sqrt(v.zoom / HOME_ZOOM))) : 0;
+    setLines((was) => (was === step ? was : step));
+    setPose((was) => (was.head === v.head && was.tilt === v.tilt ? was : { head: v.head, tilt: v.tilt }));
+    const gc = glCanvas.current;
+    if (gc && gl.current) {
+      const pc = pace.current, key = `${v.lat0},${v.lon0},${v.zoom},${v.head},${v.tilt}`, at = performance.now(), gap = at - pc.at;
+      const moving = pc.key !== "" && pc.key !== key;
+      if (moving) {
+        // frames that come late cost too much: fewer pixels, more again when they are on time
+        if (gap > 26 && gap < 250) pc.px = Math.max(MOVE_MIN_PX, pc.px * 0.85);
+        else if (gap < 18) pc.px = Math.min(MOVE_MAX_PX, pc.px * 1.03);
+        clearTimeout(pc.timer);
+        pc.timer = window.setTimeout(invalidate, SETTLE_MS);
+      }
+      pc.key = key; pc.at = at;
+      // steps of an eighth, so that the buffer is not made anew every frame
+      const top = Math.min(dpr, 2), fit = Math.min(top, Math.sqrt((moving ? pc.px : STILL_PX) / Math.max(1, w * h)));
+      const pr = fit < top ? Math.min(top, Math.ceil(fit * 8) / 8) : top, gw = Math.round(w * pr), gh = Math.round(h * pr);
+      if (gc.width !== gw || gc.height !== gh) { gc.width = gw; gc.height = gh; }
+      const c = cssRgb("--color-elevated");
+      gl.current.draw({ cam, w: gw, h: gh, rad: rad * pr, terrain: t, img: photo, clouds, yaw: meta?.yaw ?? t?.m.yaw ?? 0, step, sun: sun && unit(sun.lat, sun.lon),
+        air: meta?.air ?? [0.4, 0.6, 1], airH: (0.25 * (body.body?.atmo?.h ?? 0)) / bodyR(), plain: [c[0] / 255, c[1] / 255, c[2] / 255] });
+    } else {
+      ctx.save();
+      const g = ctx.createRadialGradient(cx - rad * 0.3, cy - rad * 0.3, rad * 0.1, cx, cy, rad);
+      g.addColorStop(0, cssColor("--color-elevated"));
+      g.addColorStop(1, cssColor("--color-card"));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = fg; ctx.globalAlpha = 0.35; ctx.stroke();
+      ctx.restore();
       const x0 = Math.max(0, Math.floor(cx - rad)), y0 = Math.max(0, Math.floor(cy - rad));
-      const x1 = Math.min(w, Math.ceil(cx + rad)), y1 = Math.min(h, Math.ceil(cy + rad));
-      const area = Math.max(1, (x1 - x0) * (y1 - y0)), bw = x1 - x0, bh = y1 - y0;
-      const sizeAt = (most: number, cap: number) => { const k = Math.min(most, Math.sqrt(cap / area)); return [Math.round(bw * k), Math.round(bh * k)] as const; };
-      const [cw, ch] = sizeAt(FAST, FAST_PX), [sw, sh] = sizeAt(Math.min(dpr, 2), SHARP_PX);
-      if (cw > 1 && ch > 1) {
+      const bw = Math.min(w, Math.ceil(cx + rad)) - x0, bh = Math.min(h, Math.ceil(cy + rad)) - y0;
+      const k = Math.min(1, Math.sqrt(FLAT_PX / Math.max(1, bw * bh))), pw = Math.round(bw * k), ph = Math.round(bh * k);
+      if (t && pw > 1 && ph > 1) {
         const off = (raster.current ??= document.createElement("canvas"));
-        // more lines as the view closes in: the interval halves about every 4× of zoom
-        const step = contourStep(t.hi - t.lo, 8 * Math.max(1, Math.sqrt(v.zoom / 0.42)));
-        if (!moving.current) setLines((was) => (was === step ? was : step));
-        // a redraw for a hover, a selection or a layer switch leaves the ground as it is: the buffer is reused
-        const key = [P.current.body.id, t.w, t.h, x0, y0, x1, y1, cx, cy, rad, v.lat0, v.lon0, step].join(",");
-        const gv = (pw: number) => ({ x0, y0, scale: pw / bw, cx, cy, rad, lat0: v.lat0, lon0: v.lon0, step });
-        const put = (img: ImageData, mark: string) => {
-          if (off.width !== img.width || off.height !== img.height) { off.width = img.width; off.height = img.height; }
+        const key = [body.id, t.w, x0, y0, bw, bh, rad, v.lat0, v.lon0, step].join(",");
+        if (rasterKey.current !== key) {
+          const img = new ImageData(pw, ph);
+          renderGlobe(t, img.data, pw, ph, { x0, y0, scale: pw / bw, cx, cy, rad, lat0: v.lat0, lon0: v.lon0, step });
+          off.width = pw; off.height = ph;
           off.getContext("2d")?.putImageData(img, 0, 0);
-          rasterKey.current = key + mark;
-        };
-        // the coarse picture at once (while it turns, and as the first look at a new view) ...
-        if (moving.current ? rasterKey.current !== key + "c" : rasterKey.current !== key + "c" && rasterKey.current !== key + "s") {
-          const img = new ImageData(cw, ch);
-          renderGlobe(t, img.data, cw, ch, gv(cw));
-          put(img, "c");
+          rasterKey.current = key;
         }
-        // ... then the sharp one a few rows a frame, so no frame is held up; a new view drops the unfinished one
-        if (moving.current || rasterKey.current === key + "s") sharp.current = null;
-        else {
-          let job = sharp.current;
-          if (!job || job.key !== key || job.img.width !== sw || job.img.height !== sh) job = sharp.current = { key, img: new ImageData(sw, sh), row: 0, band: new Int32Array(sw).fill(-2147483648) };
-          const until = performance.now() + SLICE_MS;
-          do {
-            const to = Math.min(sh, job.row + 24);
-            renderGlobe(t, job.img.data, sw, sh, gv(sw), { from: job.row, to, band: job.band });
-            job.row = to;
-          } while (job.row < sh && performance.now() < until);
-          if (job.row >= sh) { put(job.img, "s"); sharp.current = null; }
-          else invalidate();
-        }
-        ctx.save();
-        ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
-        ctx.imageSmoothingEnabled = true;
         ctx.drawImage(off, x0, y0, bw, bh);
-        ctx.restore();
       }
     }
-    drawGround(ctx, w, h, cx, cy, rad);
+    drawGround(ctx, w, h, cx, cy, rad, cam);
 
     // graticule every 30°, equator and prime meridian stronger
     const line = (pts: { x: number; y: number; front: boolean }[], alpha: number) => {
@@ -278,18 +295,18 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       ctx.stroke(); ctx.restore();
     };
     // far in, 3° steps are chords tens of kilometres long: the lines would no longer sit where they belong
-    if (v.zoom <= 40) for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 121 }, (_, i) => ortho(lat, -180 + i * 3, v.lat0, v.lon0)), (lat === 0 ? 0.3 : 0.12) * (t ? 0.6 : 1));
-    if (v.zoom <= 40) for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 61 }, (_, i) => ortho(-90 + i * 3, lon, v.lat0, v.lon0)), (lon === 0 ? 0.3 : 0.12) * (t ? 0.6 : 1));
+    if (v.zoom <= 40) for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 121 }, (_, i) => globeProject(cam, lat, -180 + i * 3)), (lat === 0 ? 0.3 : 0.12) * (t ? 0.6 : 1));
+    if (v.zoom <= 40) for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 61 }, (_, i) => globeProject(cam, -90 + i * 3, lon)), (lon === 0 ? 0.3 : 0.12) * (t ? 0.6 : 1));
 
     // high points: the ones on screen, the most prominent first, as open triangles with their altitude
     const tri = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y + r * 0.8); ctx.lineTo(x - r, y + r * 0.8); ctx.closePath(); };
     const peakAt: { id: string; x: number; y: number; text: string }[] = [];
     for (const pk of topsRef.current) {
       if (peakAt.length >= 18) break;
-      const p = ortho(pk.lat, pk.lon, v.lat0, v.lon0);
+      const p = globeProject(cam, pk.lat, pk.lon);
       if (!p.front) continue;
       const x = cx + p.x * rad, y = cy - p.y * rad;
-      if (x < 8 || y < 8 || x > w - 8 || y > h - 8 || (rad < Math.max(w, h) && p.x * p.x + p.y * p.y > 0.9)) continue;
+      if (x < 8 || y < 8 || x > w - 8 || y > h - 8 || (v.zoom < 1.2 && p.x * p.x + p.y * p.y > 0.5)) continue;
       peakAt.push({ id: `\u0000pk${peakAt.length}`, x, y, text: fmtAlt(pk.alt) });
     }
     ctx.save(); ctx.strokeStyle = fg; ctx.lineWidth = 1.25; ctx.globalAlpha = 0.85;
@@ -298,7 +315,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     // the highest ground near the selected place
     const hg = nearbyRef.current?.high;
     if (hg) {
-      const p = ortho(hg.lat, hg.lon, v.lat0, v.lon0);
+      const p = globeProject(cam, hg.lat, hg.lon);
       if (p.front) {
         const x = cx + p.x * rad, y = cy - p.y * rad;
         ctx.save(); ctx.fillStyle = accent; ctx.strokeStyle = cssColor("--color-void"); ctx.lineWidth = 1;
@@ -314,20 +331,42 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       ctx.font = "600 11px Orbitron, Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillStyle = fg; ctx.globalAlpha = 0.32;
       for (const rg of regions) {
-        const p = ortho(rg.lat, rg.lon, v.lat0, v.lon0);
+        const p = globeProject(cam, rg.lat, rg.lon);
         if (p.front) ctx.fillText(rg.n.toUpperCase(), cx + p.x * rad, cy - p.y * rad);
       }
       ctx.restore();
     }
 
     // sites
+    // where the star is overhead, and the edge of night
+    if (sun) {
+      line(Array.from({ length: 121 }, (_, i) => {
+        // the great circle 90 degrees from the point under the star
+        const a = (i * Math.PI) / 60, [ux, uy, uz] = unit(sun.lat, sun.lon), q = Math.hypot(ux, uy);
+        const e = [-uy / q, ux / q, 0], n = [(-uz * ux) / q, (-uz * uy) / q, q], c = Math.cos(a), z = Math.sin(a);
+        const px = c * e[0] + z * n[0], py = c * e[1] + z * n[1], pz = z * n[2];
+        return globeProject(cam, (Math.asin(pz) * 180) / Math.PI, (Math.atan2(py, px) * 180) / Math.PI);
+      }), 0.35);
+      const p = globeProject(cam, sun.lat, sun.lon);
+      if (p.front) {
+        const x = cx + p.x * rad, y = cy - p.y * rad;
+        ctx.save(); ctx.strokeStyle = cssColor("--color-warning"); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+        for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, c = Math.cos(a), z = Math.sin(a); ctx.moveTo(x + c * 7, y + z * 7); ctx.lineTo(x + c * 10, y + z * 10); }
+        ctx.stroke(); ctx.restore();
+      }
+    }
+
     const out: Drawn[] = [];
     const dimmed = !!heat && heat.size > 0;
     const colorOf = (l: Loc) => (l.site ? cssColor(catOf(l.site.c).color) : layerColor.get(LAYER_OF[l.k]) ?? fg);
     const zoomedIn = ppm >= TILE_PPM;
+    // where a metre east and a metre south of the point looked at go on screen (turned and foreshortened with the view)
+    const hd = flat() ? 0 : (v.head * Math.PI) / 180, ch = Math.cos(hd), sh = Math.sin(hd);
+    const ax = { ex: ch, ey: -sh * cam.ct, nx: sh, ny: ch * cam.ct };
     for (const s of sites) {
       if (s.orbit) continue;
-      const p = ortho(s.ll.lat, s.ll.lon, v.lat0, v.lon0);
+      const p = globeProject(cam, s.ll.lat, s.ll.lon);
       if (!p.front) continue;
       const x = cx + p.x * rad, y = cy - p.y * rad;
       const l = s.l, hot = heat?.get(l.id);
@@ -339,9 +378,10 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
         for (const t of tilesOf(l)) {
           const half = (t.size * ppm) / 2;
           if (half < 0.7) continue;
+          const tx = x + (t.e * ax.ex - t.n * ax.nx) * ppm, ty = y + (t.e * ax.ey - t.n * ax.ny) * ppm;
           const minor = MINOR_TILES.has(t.kind), tc = minor ? muted : cssColor(tileColor(t.kind));
           ctx.save();
-          ctx.translate(x + t.e * ppm, y - t.n * ppm);
+          ctx.transform(ax.ex, ax.ey, ax.nx, ax.ny, tx, ty);
           ctx.rotate((-t.yaw * Math.PI) / 180);
           ctx.globalAlpha = (faded ? 0.35 : 1) * (minor ? 0.45 : 0.9);
           ctx.strokeStyle = tc; ctx.lineWidth = t.kind === "guildhall" ? 2 : 1;
@@ -354,8 +394,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
             ctx.font = "11px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
             ctx.globalAlpha = faded ? 0.4 : 0.95;
             ctx.lineWidth = 3; ctx.strokeStyle = cssColor("--color-void"); ctx.lineJoin = "round";
-            ctx.strokeText(text, x + t.e * ppm, y - t.n * ppm);
-            ctx.fillStyle = tc; ctx.fillText(text, x + t.e * ppm, y - t.n * ppm);
+            ctx.strokeText(text, tx, ty);
+            ctx.fillStyle = tc; ctx.fillText(text, tx, ty);
             ctx.restore();
           }
         }
@@ -442,7 +482,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
         ctx.beginPath();
         let pen = false;
         for (let i = 0; i <= 180; i++) {
-          const q = ortho(me.lat, -180 + i * 2, v.lat0, v.lon0);
+          const q = globeProject(cam, me.lat, -180 + i * 2);
           if (!q.front) { pen = false; continue; }
           const x = cx + q.x * rad, y = cy - q.y * rad;
           if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
@@ -450,7 +490,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
         }
         ctx.stroke();
       } else {
-        const q = ortho(me.lat, me.lon, v.lat0, v.lon0);
+        const q = globeProject(cam, me.lat, me.lon);
         if (q.front) {
           const x = cx + q.x * rad, y = cy - q.y * rad;
           ctx.lineWidth = 2; ctx.strokeStyle = fg;
@@ -473,27 +513,32 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     const tiles = s.l.site ? P.current.tilesOf?.(s.l) ?? [] : [];
     const ext = s.l.site ? Math.max(60, siteExtent(tiles)) : 0;
     const zoom = ext ? clampZoom((0.38 * bodyR()) / ext) : Math.max(view.current.zoom, 0.9);
-    view.current = { ...view.current, lat0: Math.max(-89, Math.min(89, s.ll.lat)), lon0: s.ll.lon, zoom };
-    invalidate();
+    flyTo({ lat0: Math.max(-89, Math.min(89, s.ll.lat)), lon0: s.ll.lon, zoom });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invalidate]);
 
   const showMe = useCallback(() => {
     const me = P.current.me;
     if (!me) return;
-    view.current = { ...view.current, lat0: Math.max(-89, Math.min(89, me.lat)), lon0: me.lon ?? view.current.lon0, zoom: me.lon === undefined ? view.current.zoom : Math.max(view.current.zoom, 0.9) };
-    invalidate();
+    flyTo({ lat0: Math.max(-89, Math.min(89, me.lat)), lon0: me.lon ?? view.current.lon0, zoom: me.lon === undefined ? view.current.zoom : Math.max(view.current.zoom, 0.9) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invalidate]);
 
   useImperativeHandle(ref, () => ({
     showMe,
-    fit: () => { view.current = { ...view.current, zoom: 0.42 }; invalidate(); },
-    zoom: (f: number) => { view.current = { ...view.current, zoom: clampZoom(view.current.zoom * f) }; invalidate(); },
+    fit: () => flyTo({ zoom: HOME_ZOOM, head: 0, tilt: 0 }),
+    zoom: (f: number) => { stop(); zoomBy(f); invalidate(); },
     flyTo: centreOn,
   }), [centreOn, invalidate, showMe]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (gl.current === null && glCanvas.current) gl.current = globeGl(glCanvas.current);
+    const gc = glCanvas.current;
+    // the browser may drop the graphics context (sleep, driver reset): build it again when it comes back
+    const lost = (e: Event) => e.preventDefault(), back = () => { if (gc) gl.current = globeGl(gc); invalidate(); };
+    gc?.addEventListener("webglcontextlost", lost); gc?.addEventListener("webglcontextrestored", back);
     const ro = new ResizeObserver(() => {
       const r = canvas.getBoundingClientRect();
       size.current = { w: Math.max(1, r.width), h: Math.max(1, r.height) };
@@ -503,7 +548,12 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       invalidate();
     });
     ro.observe(canvas);
-    return () => { ro.disconnect(); cancelAnimationFrame(frame.current); clearTimeout(settle.current); };
+    return () => {
+      ro.disconnect(); cancelAnimationFrame(frame.current); cancelAnimationFrame(motion.current);
+      gc?.removeEventListener("webglcontextlost", lost); gc?.removeEventListener("webglcontextrestored", back);
+      clearTimeout(pace.current.timer);
+      gl.current?.dispose(); gl.current = null;
+    };
   }, [invalidate]);
 
   // a new body: open over the selected site, else its landing zone, else where its sites are
@@ -511,7 +561,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
   const awaited = useRef("");
   useEffect(() => {
     const g = globeStart(P.current.sites, P.current.sel);
-    view.current = { lat0: g.lat, lon0: g.lon, zoom: 0.42 };
+    stop();
+    view.current = { lat0: g.lat, lon0: g.lon, zoom: HOME_ZOOM, head: 0, tilt: 0 };
     const here = P.current.sites.some((s) => s.l.id === P.current.sel && !s.orbit);
     awaited.current = here || P.current.sel === P.current.body.id ? "" : P.current.sel;
     if (here) centreOn(P.current.sel);
@@ -532,8 +583,9 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       e.preventDefault();
       dropHover();
       awaited.current = "";
-      view.current = { ...view.current, zoom: clampZoom(view.current.zoom * Math.exp(-e.deltaY * 0.0015)) };
-      moved();
+      stop();
+      const r = canvas.getBoundingClientRect();
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left - r.width / 2, r.height / 2 - (e.clientY - r.top));
       invalidate();
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -547,44 +599,57 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     return best;
   };
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ moved: boolean; pinch?: number } | null>(null);
-  const rotate = (dx: number, dy: number) => {
-    const k = 180 / (Math.PI * R());
+  const drag = useRef<{ moved: boolean; pinch?: number; angle?: number; turn?: boolean; vx: number; vy: number; at: number } | null>(null);
+  const rotate = (dx: number, dy: number) => { view.current = dragView(view.current, dx, dy, R()); invalidate(); };
+  const turn = (dHead: number, dTilt: number) => {
+    if (flat()) return;
     const v = view.current;
-    view.current = { ...v, lon0: ((v.lon0 - dx * k + 540) % 360) - 180, lat0: Math.max(-89, Math.min(89, v.lat0 + dy * k)) };
-    moved();
+    view.current = { ...v, head: ((v.head + dHead + 540) % 360) - 180, tilt: Math.max(0, Math.min(TILT_MAX, v.tilt + dTilt)) };
     invalidate();
   };
 
   return (
     <div className={`relative min-h-0 overflow-hidden bg-void ${props.className ?? ""}`}>
+      <canvas ref={glCanvas} aria-hidden className="absolute inset-0 h-full w-full" />
       <canvas
         ref={canvasRef}
         tabIndex={0}
         role="application"
         aria-roledescription="globe"
-        aria-label={`${props.body.n} surface. Arrow keys turn the globe, plus and minus zoom, 0 resets, Escape clears the selection.`}
-        className="block h-full w-full touch-none outline-none focus-visible:ring-2 focus-visible:ring-accent-400"
+        aria-label={`${props.body.n} surface. Arrow keys move, Shift and arrow keys turn and tilt, plus and minus zoom, 0 resets, Escape clears the selection.`}
+        className="relative block h-full w-full touch-none outline-none focus-visible:ring-2 focus-visible:ring-accent-400"
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") rotate(-40, 0);
-          else if (e.key === "ArrowRight") rotate(40, 0);
+          stop();
+          if (e.shiftKey && e.key === "ArrowLeft") turn(-10, 0);
+          else if (e.shiftKey && e.key === "ArrowRight") turn(10, 0);
+          else if (e.shiftKey && e.key === "ArrowUp") turn(0, 10);
+          else if (e.shiftKey && e.key === "ArrowDown") turn(0, -10);
+          else if (e.key === "ArrowLeft") rotate(40, 0);
+          else if (e.key === "ArrowRight") rotate(-40, 0);
           else if (e.key === "ArrowUp") rotate(0, 40);
           else if (e.key === "ArrowDown") rotate(0, -40);
-          else if (e.key === "+" || e.key === "=") { view.current.zoom = clampZoom(view.current.zoom * 1.5); invalidate(); }
-          else if (e.key === "-" || e.key === "_") { view.current.zoom = clampZoom(view.current.zoom / 1.5); invalidate(); }
-          else if (e.key === "0") { view.current = { ...view.current, zoom: 0.42 }; invalidate(); }
+          else if (e.key === "+" || e.key === "=") { zoomBy(1.5); invalidate(); }
+          else if (e.key === "-" || e.key === "_") { zoomBy(1 / 1.5); invalidate(); }
+          else if (e.key === "0") flyTo({ zoom: HOME_ZOOM, head: 0, tilt: 0 });
           else if (e.key === "Escape") P.current.onPick("");
           else if (e.key === "Enter" && hover.current) P.current.onPick(hover.current);
           else return;
           e.preventDefault();
         }}
+        onContextMenu={(e) => e.preventDefault()}
+        onDoubleClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const ll = globeInverse(globeCam(view.current, flat()), (e.clientX - r.left - r.width / 2) / R(), (r.height / 2 - (e.clientY - r.top)) / R());
+          if (ll) flyTo({ lat0: Math.max(-89, Math.min(89, ll.lat)), lon0: ll.lon, zoom: clampZoom(view.current.zoom * 2.5) });
+        }}
         onPointerDown={(e) => {
+          stop();
           e.currentTarget.setPointerCapture(e.pointerId);
           ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
           dropHover();
           awaited.current = "";
-          if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; drag.current = { moved: true, pinch: Math.hypot(a.x - b.x, a.y - b.y) }; }
-          else drag.current = { moved: false };
+          if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; drag.current = { moved: true, pinch: Math.hypot(a.x - b.x, a.y - b.y), angle: Math.atan2(b.y - a.y, b.x - a.x), vx: 0, vy: 0, at: 0 }; }
+          else drag.current = { moved: false, turn: e.button === 2 || e.ctrlKey || e.shiftKey, vx: 0, vy: 0, at: e.timeStamp };
         }}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
@@ -595,14 +660,20 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
             if (d.pinch !== undefined && ptrs.current.size >= 2) {
               const [a, b] = [...ptrs.current.values()];
               const dist = Math.hypot(a.x - b.x, a.y - b.y);
-              view.current = { ...view.current, zoom: clampZoom(view.current.zoom * (dist / Math.max(1, d.pinch))) };
-              d.pinch = dist;
-              moved();
+              const angle = Math.atan2(b.y - a.y, b.x - a.x);
+              zoomBy(dist / Math.max(1, d.pinch), (a.x + b.x) / 2 - rect.left - rect.width / 2, rect.height / 2 - ((a.y + b.y) / 2 - rect.top));
+              turn((-(angle - (d.angle ?? angle)) * 180) / Math.PI, 0);
+              d.pinch = dist; d.angle = angle;
               invalidate();
               return;
             }
             if (!d.moved && Math.hypot(dx, dy) > 3) d.moved = true;
-            if (d.moved) rotate(dx, dy);
+            if (d.moved && d.turn) turn(dx * 0.4, -dy * 0.3);
+            else if (d.moved) {
+              const dt = Math.max(1, e.timeStamp - d.at), k = Math.min(1, dt / 60);
+              d.vx += (dx / dt - d.vx) * k; d.vy += (dy / dt - d.vy) * k; d.at = e.timeStamp;
+              rotate(dx, dy);
+            }
             return;
           }
           const x = e.clientX - rect.left, y = e.clientY - rect.top;
@@ -614,7 +685,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           hover.current = id;
           e.currentTarget.style.cursor = id ? "pointer" : "grab";
           const rad = R();
-          const ll = orthoInverse((x - size.current.w / 2) / rad, -(y - size.current.h / 2) / rad, view.current.lat0, view.current.lon0);
+          const ll = globeInverse(globeCam(view.current, flat()), (x - size.current.w / 2) / rad, -(y - size.current.h / 2) / rad);
           const name = id ? P.current.sites.find((s) => s.l.id === id)?.l.n : "";
           const gr = P.current.ground, z = ll && gr ? zoneAt(gr.grid, ll.lat, ll.lon) : undefined;
           const under = z ? `${z.geo >= 0 ? ` · ${geoName(gr!.grid.body.geo[z.geo].k)}` : ""}${z.wet ? " · wetland" : ""}${gr!.moist ? ` · wetness ${z.moist}` : ""}${z.alt !== undefined && !T.current ? ` · ${z.alt >= 0 ? "+" : "−"}${fmtDist(Math.abs(Math.round(z.alt / 100) * 100))}` : ""}` : "";
@@ -625,8 +696,16 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           const d = drag.current;
           ptrs.current.delete(e.pointerId);
           if (ptrs.current.size === 0) drag.current = null;
-          else if (d?.pinch !== undefined) { drag.current = { moved: true }; return; }
-          if (!d || d.moved) return;
+          else if (d?.pinch !== undefined) { drag.current = { moved: true, vx: 0, vy: 0, at: e.timeStamp }; return; }
+          // let go while moving: the globe glides on and slows down
+          if (d?.moved && !d.turn && d.pinch === undefined && e.timeStamp - d.at < 60 && Math.hypot(d.vx, d.vy) > 0.15 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            animate((t, dt) => {
+              const f = Math.exp(-t / 280);
+              view.current = dragView(view.current, d.vx * f * dt, d.vy * f * dt, R());
+              return f > 0.02;
+            });
+          }
+          if (!d || d.moved || e.button !== 0) return;
           const rect = e.currentTarget.getBoundingClientRect();
           const id = pick(e.clientX - rect.left, e.clientY - rect.top, e.pointerType !== "mouse");
           if (id) P.current.onPick(id);
@@ -636,8 +715,16 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       />
       {tipAt && props.tip && <div aria-hidden className="pointer-events-none absolute z-10" style={tipStyle(tipAt.x, tipAt.y, size.current.w, size.current.h)}>{props.tip(tipAt.id)}</div>}
       {props.terrain === null && props.relief !== false && <div className="pointer-events-none absolute right-[calc(var(--map-r,0px)+0.75rem)] bottom-3 rounded bg-void/80 px-2 py-0.5 font-mono text-[11px] text-muted">loading relief…</div>}
-      {props.terrain && props.relief !== false && (
-        <div className="pointer-events-none absolute right-[calc(var(--map-r,0px)+0.75rem)] bottom-3 rounded-lg border border-line/80 bg-void/80 px-2 py-1.5 font-mono text-[11px] leading-none text-fg/90 backdrop-blur-md max-sm:right-3 max-sm:bottom-[4.5rem]" role="img"
+      {(pose.head !== 0 || pose.tilt !== 0) && (
+        <button type="button" onClick={() => flyTo({ head: 0, tilt: 0 })} aria-label="North up, straight down" title="North up, straight down"
+          className="absolute right-[calc(var(--map-r,0px)+0.75rem)] bottom-24 grid h-10 w-10 place-items-center rounded-full border border-line/80 bg-void/90 hover:border-accent-400 focus-visible:outline-2 focus-visible:outline-accent-400 max-sm:right-3 max-sm:bottom-36">
+          <svg aria-hidden viewBox="0 0 24 24" className="h-7 w-7" style={{ transform: `rotateX(${pose.tilt * 0.8}deg) rotate(${-pose.head}deg)` }}>
+            <path d="M12 2l4 10H8z" className="fill-critical" /><path d="M12 22l4-10H8z" className="fill-fg/70" />
+          </svg>
+        </button>
+      )}
+      {props.terrain && props.relief !== false && !props.photo && (
+        <div className="pointer-events-none absolute right-[calc(var(--map-r,0px)+0.75rem)] bottom-3 rounded-lg border border-line/80 bg-void/90 px-2 py-1.5 font-mono text-[11px] leading-none text-fg/90  max-sm:right-3 max-sm:bottom-[4.5rem]" role="img"
           aria-label={`Altitude colours from ${fmtAlt(props.terrain.lo)} to ${fmtAlt(props.terrain.hi)}${lines ? `, a contour line every ${fmtAlt(lines)}` : ""}`}>
           <div className="flex items-center gap-1.5">
             {props.terrain.m.sea && <i aria-hidden className="h-2 w-3 rounded-[2px]" style={{ background: SEA_CSS }} />}
@@ -649,14 +736,14 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
         </div>
       )}
       {nearby && selSite && (
-        <div className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] bottom-9 max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-line/80 bg-void/80 px-2.5 py-1.5 font-mono text-[11px] leading-snug text-fg/90 backdrop-blur-md sm:max-w-[calc(100%-var(--map-l,0px)-var(--map-r,0px)-13rem)]">
+        <div className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] bottom-9 max-w-[min(34rem,calc(100%-1.5rem))] rounded-lg border border-line/80 bg-void/90 px-2.5 py-1.5 font-mono text-[11px] leading-snug text-fg/90  sm:max-w-[calc(100%-var(--map-l,0px)-var(--map-r,0px)-13rem)]">
           <span className="text-muted">{selSite.l.n}: ground </span>{fmtAlt(nearby.here)}
           {nearby.high
             ? <><span className="text-muted"> · highest within {fmtDist(REACH)}: </span><span className="text-accent-300">{fmtAlt(nearby.high.alt)}</span>, {fmtDist(nearby.high.dist)} {compass(nearby.high.brg)}</>
             : <span className="text-muted"> · nothing higher within {fmtDist(REACH)}</span>}
         </div>
       )}
-      {readout && <div aria-hidden className="pointer-events-none absolute left-[calc(var(--map-l,0px)+0.75rem)] top-16 max-w-[60%] truncate rounded-md bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85 max-sm:top-14">{readout}</div>}
+      {readout && <div aria-hidden className="pointer-events-none absolute bottom-10 left-[calc(var(--map-l,0px)+0.75rem)] max-w-[60%] truncate rounded-md bg-void/80 px-2 py-0.5 font-mono text-[11px] text-fg/85">{readout}</div>}
     </div>
   );
 });

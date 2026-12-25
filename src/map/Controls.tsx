@@ -83,7 +83,7 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts, ground 
             <Note>Radii from the star map records. Armistice and jammer zones are kilometres wide: zoom in to a station to see them.</Note>
             <div className="mt-2"><Switch label="Tilt the view" checked={st.tilt} onCheckedChange={(tilt) => set({ tilt })} /></div>
           </Fold>
-          <Note>Hover a place for what it has. Drag to pan, wheel or pinch to zoom, right-drag or shift-drag to turn. Double-click a planet or moon for its surface.</Note>
+          <Note>Hover a place for what it has. Drag to pan, wheel or pinch to zoom, right-drag or shift-drag to turn. Double-click a planet or moon for its surface; there it flies in.</Note>
         </>
       )}
 

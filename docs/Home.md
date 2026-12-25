@@ -1,7 +1,7 @@
 ---
 title: Home
 tags: [index]
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # StarOrg Lab docs
@@ -10,6 +10,7 @@ updated: 2026-12-22
 - [[quick-wheel]] — [Quick wheel](quick-wheel.md)
 - [[mining-and-resources]] — [Mining and resources](mining-and-resources.md)
 - [[missions-and-blueprints]] — [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)
+- [[map-globe-daylight-weather]] — [Map globe: camera, daylight and weather](map-globe-daylight-weather.md)
 - [[map-surface-sites]] — [Map surface sites](map-surface-sites.md)
 - [[ui-kit]] — [List kit: shared UI for long filtered lists](ui-kit.md)
 - [[ttk-how-its-counted]] — [TTK: is "How it's counted" right?](research/ttk-how-its-counted.md)

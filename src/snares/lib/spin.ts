@@ -47,7 +47,7 @@ const OFFSETS: Record<string, number> = turnOffsets;
  * across a game patch is not known. Undefined for a body with no turn or no
  * offset.
  */
-export function clockTurn(body: Body, at: number): number | undefined {
+export function clockTurn(body: Pick<Body, "id" | "spin">, at: number): number | undefined {
   const offset = OFFSETS[body.id];
   if (!body.spin || offset === undefined) return undefined;
   const turns = (at - TURN_EPOCH) / (body.spin * 3_600_000);
