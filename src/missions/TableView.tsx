@@ -106,6 +106,7 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
           <span className="flex min-w-0 items-center gap-1.5">
             <span className={cn("min-w-0", phone ? "line-clamp-2 text-[13px] leading-4 whitespace-normal [overflow-wrap:anywhere]" : "truncate", v.untitled ? "font-sans italic text-fg/80" : "font-sans text-fg")}><Highlight text={v.title} q={q} /></span>
             {via && (() => { const x = via(v); return x ? <span className="min-w-0 shrink truncate font-sans text-[11px] text-muted max-sm:hidden">via <Highlight text={x} q={q} /></span> : null; })()}
+            {v.ace && <Tag tone="critical" title="An ace pilot flies in a hostile group this contract spawns">ace</Tag>}
             {v.unreleased && <Tag tone="warning">dev</Tag>}
             {v.s === "b" && <Tag tone="warning" dashed>broker</Tag>}
             <VersionTag ver={v.ver} />

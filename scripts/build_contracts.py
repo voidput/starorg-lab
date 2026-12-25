@@ -16,6 +16,8 @@ Sources: parsed sc-gamedata datasets only (no raw records), so CI can bake from 
 - data/game-starmap.json: system of a place.
 - data/game-item-obtain.json (optional): other sources of a crafted item (loot, worn, Wikelo, contract award).
 - data/game-manufacturers.json (optional): maker names for codes no item names.
+- data/game-mission-spawns.json (optional): the ship groups a contract spawns and whether an ace pilot flies in one
+  (see spawn_groups and docs/missions-and-blueprints.md, "Ace pilots"). Absent: rows carry no `sw`, the file no `spawns`.
 
 - $FIRST_SEEN, else $SC_GAMEDATA/first-seen.json (optional): sc-gamedata-dumps' first-seen index (main branch,
   repo root): the build each contract / blueprint was first seen in -> row `fs`, `pt` and the file's `seen`.
@@ -59,7 +61,7 @@ CHANNELS = {
 PAGES = ("missions", "blueprints")
 REQUIRED = ("game-contracts", "game-missions", "game-blueprints", "game-reputation", "game-strings-english",
             "game-item-tags", "game-commodities", "game-starmap", "game-ships")
-OPTIONAL = ("game-item-obtain", "game-manufacturers")
+OPTIONAL = ("game-item-obtain", "game-manufacturers", "game-mission-spawns")
 MAX_BYTES = 4 * 1024 * 1024
 SYSTEM_BIT = {"Stanton": 1, "Pyro": 2, "Nyx": 4}
 
@@ -79,6 +81,32 @@ TYPE_LABELS = {
 }
 ARMOR_CLASSES = {"Light", "Medium", "Heavy"}
 DIFFICULTY = ("mechanicalSkill", "mentalLoad", "riskOfLoss", "gameKnowledge")
+
+
+def spawn_groups(doc: dict | None) -> dict[str, list[list]]:
+    """game-mission-spawns.json -> contract id (lower case) -> [[role, wave, pilot skill | -1, ace 0 / 1], ...] in file
+    order. The file: {"_build": ..., "contracts": {"<contract id>": [{"role": "Hostile", "wave": 2, "skill": 50,
+    "ace": true, ...}]}}; other keys (ships, crewManifest, aceNpc) are not read. An ace is an NPC wearing the Ace
+    Interceptor Helmet with the Ace Interceptor flight suit or a Sol-III piece; the extractor decides, this only reads
+    its flag. A group without a role or with a non-whole wave is dropped."""
+    out: dict[str, list[list]] = {}
+    contracts = (doc or {}).get("contracts")
+    if not isinstance(contracts, dict):
+        return out
+    for cid, groups in contracts.items():
+        rows = []
+        for g in groups if isinstance(groups, list) else []:
+            if not isinstance(g, dict) or not isinstance(g.get("role"), str) or not g["role"].strip():
+                continue
+            wave = g.get("wave", 0)
+            if isinstance(wave, bool) or not isinstance(wave, int) or wave < 0:
+                continue
+            skill = g.get("skill")
+            skill = int(skill) if isinstance(skill, (int, float)) and not isinstance(skill, bool) and 0 <= skill <= 100 else -1
+            rows.append([g["role"].strip(), wave, skill, 1 if g.get("ace") is True else 0])
+        if rows:
+            out[str(cid).lower()] = rows
+    return out
 
 
 def load(p: Path):
@@ -353,6 +381,7 @@ def bake(data: Path, channel: str, history=None) -> tuple[dict, dict]:
     item_tags = {i["className"].lower(): i for i in docs["game-item-tags"].get("items") or [] if i.get("className")}
     vehicles = {short(v.get("recordName")).lower(): v for v in docs["game-ships"].get("vehicles") or []}
     resources = {r["name"]: r for r in docs["game-commodities"].get("resources") or []}
+    spawns = spawn_groups(docs.get("game-mission-spawns")) if "game-mission-spawns" in docs else None
     obtain = (docs.get("game-item-obtain") or {}).get("items")
     obtain = {k.lower(): v for k, v in obtain.items()} if isinstance(obtain, dict) else None
 
@@ -697,6 +726,8 @@ def bake(data: Path, channel: str, history=None) -> tuple[dict, dict]:
         for k in ("df", "dl", "ttc", "once", "cd", "cdv", "rs", "lt", "ra", "ab", "sh", "mp", "sub"):
             if k in r:
                 o[k] = r[k]
+        if spawns and r["s"] in ("c", "l") and r["id"] in spawns:
+            o["sw"] = spawns[r["id"]]
         rows.append(o)
 
     # broker chains: record short names -> row indices (a legacy contract row carries its broker entry's name too)
@@ -738,6 +769,10 @@ def bake(data: Path, channel: str, history=None) -> tuple[dict, dict]:
             "payout": sum(1 for r in released if max(r.get("rw") or 0, r.get("rwm") or 0) > 0), "calculated": sum(1 for r in released if r.get("calc")),
             "untitled": sum(1 for r in contracts_c if "t" not in r),
         },
+        # spawn groups were read (game-mission-spawns.json present): how many contracts have them, how many an ace
+        **({"spawns": {"contracts": sum(1 for r in rows if "sw" in r),
+                       "ace": sum(1 for r in rows if any(g[0] == "Hostile" and g[3] for g in r.get("sw") or []))}}
+           if spawns is not None else {}),
         "titles": titles.items, "descs": descs.items, "givers": givers_t.items, "types": types.items,
         "gens": gens.items, "factions": fac_rows, "scopes": scopes.items, "standings": standings.items,
         "places": places.table.items, "items": items.items, "pools": mpools, "tags": granters, "rows": rows,

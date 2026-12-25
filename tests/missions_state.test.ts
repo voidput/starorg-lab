@@ -372,5 +372,27 @@ for (const file of ["missions.json", "missions-ptu.json"]) {
 ok(timerText([5, 2]) === "5 ± 2" && timerText([240, 0]) === "240" && timerText([0, 0]) === "0" && timerText([2880, 1]) === "2,880 ± 1", "timerText: time ± variation, no ± when the variation is 0");
 ok(longSpan(45) === null && longSpan(120) === "2 h" && longSpan(440) === "7.3 h" && longSpan(2880) === "2 d" && longSpan(10080) === "7 d", "longSpan: hours from 120, whole days as days");
 
+// ---- ace pilots: a file baked with spawn data (two contracts given spawn groups by hand)
+{
+  const d0 = JSON.parse(readFileSync(new URL("../public/missions.json", import.meta.url), "utf8")) as MissionsData;
+  const live = d0.rows.map((r, i) => [r, i] as const).filter(([r]) => r.s !== "b" && !r.nr);
+  const [ai, ni] = [live[0][1], live[1][1]];
+  const d: MissionsData = { ...d0, spawns: { contracts: 2, ace: 1 }, rows: d0.rows.map((r, i) =>
+    i === ai ? { ...r, sw: [["Hostile", 1, 50, 0], ["Hostile", 2, 85, 1]] } : i === ni ? { ...r, sw: [["Target", 0, -1, 1], ["Hostile", 1, 40, 0]] } : r) };
+  const ix = indexMissions(d);
+  const { views } = buildModel(ix);
+  ok(views[ai].ace && !views[ni].ace, "ace: a hostile group with an ace marks the contract; an ace in a non-hostile group does not");
+  const F = (p: Partial<MissionsState>) => filterViews(ix, views, { ...DEFAULT, ...p });
+  ok(F({ ace: true }).rows.map((v) => v.i).join() === String(ai) && F({}).counts.ace === 1, "ace filter lists the one ace contract; its chip counts 1");
+  ok(F({ ace: true }).counts.law.get(views[ai].law === 1 ? "illegal" : "lawful") === 1, "with the ace chip on, other chip counts follow it");
+  ok(variantKey(views[ai]) !== variantKey({ ...views[ai], vsig: viewsNoAce(views[ai]) }), "ace is part of what must match to fold variants");
+  ok(toQuery({ ...DEFAULT, ace: true }) === "ace=1" && parseState("ace=1").ace && cleanSaved({ ace: true }).ace === true && cleanSaved({ ace: "1" }).ace === undefined,
+    "ace: URL ace=1 round trip; a save keeps only a boolean");
+  ok(activeFilters({ ...DEFAULT, ace: true }) === 1 && !clearFilters({ ...DEFAULT, ace: true }).ace, "ace counts as a filter and Clear filters clears it");
+  const plain = buildModel(indexMissions(d0)).views;
+  ok(d0.spawns || plain.every((v) => !v.ace), "a file without spawn data marks no contract ace");
+}
+function viewsNoAce(v: MissionView): string { const a = JSON.parse(v.vsig) as unknown[]; a[a.length - 1] = !a[a.length - 1]; return JSON.stringify(a); }
+
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("all ok");

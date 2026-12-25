@@ -4,7 +4,7 @@
 // rows. Index, odds and cross-links come from ../contracts/data.ts. No DOM, no React: tests/missions_state.test.ts
 // runs it in node.
 import {
-  addedOf, awardRank, factionSlug, fold, minRep, missionFactions, missionGiver, missionTitle, missionType, needsStanding, poolAwards,
+  addedOf, awardRank, factionSlug, hasAce, fold, minRep, missionFactions, missionGiver, missionTitle, missionType, needsStanding, poolAwards,
   repGain, rowVersion, standingLabel, systemMask, systemsOf, versionMatches, versionsOf, words, type Added, type AwardClass, type HasKind, type MissionIndex, type MissionRow,
   type MissionsData, type SortDir, type SystemName, type VersionFile,
 } from "../contracts/data.ts";
@@ -93,6 +93,8 @@ export interface MissionView {
   hay: string;
   /** first seen in ("new") or changed in ("changed") the build of the file; null otherwise or without a history */
   ver: "new" | "changed" | null;
+  /** an ace pilot flies in a hostile group it spawns (false also when the file has no spawn data: MissionsData.spawns) */
+  ace: boolean;
 }
 
 export const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -199,10 +201,11 @@ export function viewOf(ix: MissionIndex, i: number, chain?: Chains): MissionView
     vsig: JSON.stringify([
       rule ? `${rule[0]}|${rule[1]}` : null, minRep(d, r), standingNeeded(d, r), r.rep ?? null, r.crep ?? null,
       [...(ix.bpIds[i] ?? [])].sort(), (r.it ?? []).map((x) => `${x[0]}:${x[1]}:${x[2]}`).sort(), r.pre ?? null, r.ex ?? null,
-      chain?.id[i] ?? -1, chain?.step[i] ?? 0,
+      chain?.id[i] ?? -1, chain?.step[i] ?? 0, hasAce(r),
     ]),
     hay: ` ${fold([t.text, r.k, giver ?? "", ...factions, ty?.[1] ?? "", ...places, ...sys, ...poolNames(d, r), ...itemNames(d, r)].join(" "))} `,
     ver: rowVersion(d.seen, d.build, versionsOf(d), r),
+    ace: hasAce(r),
   };
 }
 
@@ -312,7 +315,7 @@ export function rewardsOf(v: MissionView): RewardKey[] {
 }
 
 export type ViewFilter = Pick<MissionsState, "q" | "giver" | "faction" | "guild" | "added" | "type" | "sys" | "law" | "pay" | "paid" | "norep" | "maxrep" | "has" | "src" | "dev" | "bp">
-  & Partial<Pick<MissionsState, "ver" | "vb">>;
+  & Partial<Pick<MissionsState, "ver" | "vb" | "ace">>;
 
 /** what the game-version filter reads from a file: its first-seen index, its build, its snapshot table */
 export const versionFile = (d: MissionsData): VersionFile => ({ seen: d.seen, build: d.build, v: versionsOf(d) });
@@ -320,6 +323,7 @@ export const versionFile = (d: MissionsData): VersionFile => ({ seen: d.seen, bu
 const passType = (v: MissionView, f: ViewFilter) => !f.type.length || (v.typeKey !== null && f.type.includes(v.typeKey));
 const passSys = (v: MissionView, m: number) => !m || (v.sysMask & m) !== 0;
 const passLaw = (v: MissionView, f: ViewFilter) => !f.law || (f.law === "lawful" ? v.law === 0 : v.law === 1);
+const passAce = (v: MissionView, f: ViewFilter) => !f.ace || v.ace;
 const passRew = (v: MissionView, f: ViewFilter) => {
   const has = rewardsOf(v);
   return f.has.every((h) => has.includes(h)) && (!f.paid || v.payTop !== null);
@@ -346,7 +350,9 @@ export interface Filtered {
   rows: MissionView[];
   /** chip counts: what each chip gives with the other chip groups applied (rewards: added to the picked ones; ver: the
    *  "New in this build" chip, with every other filter applied) */
-  counts: { type: Map<string, number>; sys: Map<string, number>; law: Map<string, number>; rew: Map<string, number>; ver: Map<string, number> };
+  counts: { type: Map<string, number>; sys: Map<string, number>; law: Map<string, number>; rew: Map<string, number>; ver: Map<string, number>;
+    /** the "Ace pilots" chip, with every other filter applied */
+    ace: number };
 }
 
 export function filterViews(ix: MissionIndex, views: readonly MissionView[], f: ViewFilter): Filtered {
@@ -356,15 +362,19 @@ export function filterViews(ix: MissionIndex, views: readonly MissionView[], f: 
   const vfile = versionFile(ix.d), vf = { ver: f.ver ?? "", vb: f.vb ?? "" };
   const T = (v: MissionView) => passType(v, f), S = (v: MissionView) => passSys(v, m), L = (v: MissionView) => passLaw(v, f), R = (v: MissionView) => passRew(v, f);
   const V = (v: MissionView) => !vf.ver || versionMatches(vfile, ix.d.rows[v.i], vf);
-  const rows = base.filter((v) => T(v) && S(v) && L(v) && R(v) && V(v));
+  const A = (v: MissionView) => passAce(v, f);
+  const all = base.filter((v) => T(v) && S(v) && L(v) && R(v) && V(v));
+  const rows = all.filter(A);
+  const notA = (p: (v: MissionView) => boolean) => (v: MissionView) => p(v) && A(v);
   return {
     rows,
     counts: {
-      type: countBy(base.filter((v) => S(v) && L(v) && R(v) && V(v)), (v) => v.typeKey),
-      sys: countBy(base.filter((v) => T(v) && L(v) && R(v) && V(v)), (v) => v.sys),
-      law: countBy(base.filter((v) => T(v) && S(v) && R(v) && V(v)), (v) => (v.law === 0 ? "lawful" : v.law === 1 ? "illegal" : null)),
+      type: countBy(base.filter(notA((v) => S(v) && L(v) && R(v) && V(v))), (v) => v.typeKey),
+      sys: countBy(base.filter(notA((v) => T(v) && L(v) && R(v) && V(v))), (v) => v.sys),
+      law: countBy(base.filter(notA((v) => T(v) && S(v) && R(v) && V(v))), (v) => (v.law === 0 ? "lawful" : v.law === 1 ? "illegal" : null)),
       rew: countBy(rows, rewardsOf),
-      ver: countBy(base.filter((v) => T(v) && S(v) && L(v) && R(v)), (v) => (v.ver === "new" ? "new" : null)),
+      ver: countBy(base.filter(notA((v) => T(v) && S(v) && L(v) && R(v))), (v) => (v.ver === "new" ? "new" : null)),
+      ace: all.filter((v) => v.ace).length,
     },
   };
 }

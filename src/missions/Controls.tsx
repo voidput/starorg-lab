@@ -92,6 +92,15 @@ export function FilterRow({ st, set, d, counts, wrap }: {
       {!wrap && <Divider />}
       <FacetChips label="Rewards" stack={wrap} className={chip} options={REWARDS.map((r) => ({ value: r.id, label: r.label, n: counts.rew.get(r.id) ?? 0, title: r.help }))}
         selected={rewSel} onChange={(v) => set({ has: v.filter((x): x is HasKind => x !== "pay"), paid: v.includes("pay") })} />
+      {(d.spawns || st.ace) && !wrap && <Divider />}
+      {(d.spawns || st.ace) && (
+        <FacetChips label="Pilots" stack={wrap} className={chip} multiple={false}
+          options={[{ value: "ace", label: "Ace pilots", n: counts.ace, tone: "critical",
+            title: d.spawns
+              ? "An ace flies in a hostile group the contract spawns: an NPC in the Ace Interceptor helmet with the Ace Interceptor flight suit or a Sol-III piece"
+              : `This file (${d.build}) has no spawn data, so no contract can be called ace or not` }]}
+          selected={st.ace ? ["ace"] : []} onChange={(v) => set({ ace: v[0] === "ace" })} />
+      )}
       {d.seen && !wrap && <Divider />}
       {d.seen && (
         <FacetChips label="Version" stack={wrap} className={chip} multiple={false}

@@ -16,6 +16,12 @@ export type PlaceEntry = [name: string, sys: number];
 /** [class name, display name | null] */
 export type ItemEntry = [cls: string, name: string | null];
 
+/** [role, wave, pilot skill | -1, ace]: see MissionRow.sw */
+export type SpawnGroup = [role: string, wave: number, skill: number, ace: 0 | 1];
+
+/** a hostile group flies an ace pilot (Ace Interceptor helmet with the Ace Interceptor suit or a Sol-III piece) */
+export const hasAce = (r: Pick<MissionRow, "sw">): boolean => !!r.sw?.some((g) => g[0] === "Hostile" && g[3] === 1);
+
 export interface MissionRow {
   /** record GUID, lower case; the URL key (`m`) */
   id: string;
@@ -85,6 +91,9 @@ export interface MissionRow {
   mp?: number;
   /** number of subcontracts */
   sub?: number;
+  /** ship groups it spawns: [role ("Hostile", "Target", …), wave, pilot skill | -1 none stated, 1 = an ace pilot flies in
+   *  it]; only when the file was baked with game-mission-spawns.json (MissionsData.spawns) */
+  sw?: SpawnGroup[];
   /** first seen in `seen.builds[fs]` (absent: broker entry, or newer than the first-seen index); 1 = no LIVE build has had it */
   fs?: number; pt?: 1;
   /** changes between snapshots: see Versioned */
@@ -149,6 +158,9 @@ export interface MissionsData {
   versions?: Versions;
   removed?: RemovedEntry[];
   counts: { contracts: number; legacy: number; broker: number; released: number; payout: number; calculated: number; untitled: number };
+  /** present when baked with spawn data: contracts with spawn groups, and with an ace in a hostile group. Absent = this
+   *  build's spawns were not read, so no row can be called ace or not */
+  spawns?: { contracts: number; ace: number };
   titles: string[]; descs: string[]; givers: string[];
   /** [key, label] */
   types: [key: string, label: string][];

@@ -387,3 +387,33 @@ these in its "How to read this" card, marked game data or inferred.
 ## See also
 
 - [List kit](ui-kit.md): the shared UI parts (facets, grouping, windowed table, sort, search, detail panel) both pages are built from.
+
+## Ace pilots
+
+A contract is marked **ace** when a hostile ship group it spawns carries an ace pilot: an NPC wearing the Ace
+Interceptor Helmet (`basl_combat_light_helmet_02*`) together with the Ace Interceptor Racing Flight Suit or any
+Sol-III piece. The Missions page then shows an `ace` tag on the row and card, a **Pilots → Ace pilots** chip
+(`?ace=1`), and a **Spawns** section in the details pane (one line per group: role, wave, ace or not, pilot skill).
+
+Nothing of this shows until the data exists. The baker (`scripts/build_contracts.py`) reads an optional dataset
+next to the others, `game-mission-spawns.json`, made by the extractor once the crew-manifest link is read from
+Data.p4k (spawn option → `AI/CrewManifest/...` → NPC records → their loadouts):
+
+```json
+{
+  "_build": "5.0.205.…",
+  "contracts": {
+    "<contract id, as game-contracts.json>": [
+      { "role": "Hostile", "wave": 2, "skill": 50, "ace": true,
+        "ships": ["…"], "crewManifest": "AI/CrewManifest/…", "aceNpc": ["PU_Human_…"] }
+    ]
+  }
+}
+```
+
+The baker reads `role`, `wave` (whole, default 0), `skill` (0 to 100, from `AI/SkillDefinitions/.../HumanPilotNN`)
+and `ace` (only `true` counts); the other keys are for StarOrg Codex and for checking. `_build` must match the
+other datasets. Rows get `sw: [[role, wave, skill | -1, ace 0/1], …]` and the file gets `spawns: {contracts, ace}`;
+without the dataset neither is written and the page hides the chip and the section. The ace rule lives in the
+extractor, so Codex (its SPAWNS line in the mission description) and Lab agree. Checks:
+`tests/build_contracts_spawns_test.py` (reader) and `tests/missions_state.test.ts` (filter, counts, link, folding).

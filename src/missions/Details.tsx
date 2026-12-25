@@ -264,6 +264,22 @@ export function Details({ ix, i, channel, onOpen, variants, hidden, onReveal, re
         </Section>
       )}
 
+      {d.spawns && r.s !== "b" && (
+        <Section title="Spawns" aside={v.ace ? <Tag tone="critical">ace pilots</Tag> : undefined}>
+          {r.sw?.length ? (
+            <Lines>
+              {r.sw.map(([role, wave, skill, ace], k) => (
+                <Line key={k} k={`${role}s${wave > 0 ? ` (wave ${wave})` : ""}`}>
+                  {ace ? <span className="font-semibold text-critical-ink">ace pilots</span> : <Muted>no ace</Muted>}
+                  {skill >= 0 && <Muted> · pilot skill {skill}</Muted>}
+                </Line>
+              ))}
+            </Lines>
+          ) : <p className="m-0 text-xs text-muted">The spawn data lists no ship groups for this contract.</p>}
+          <p className="m-0 mt-1.5 text-[11px] text-muted">An ace is an NPC in the Ace Interceptor helmet with the Ace Interceptor flight suit or a Sol-III piece, read from the crew the group's ships carry.</p>
+        </Section>
+      )}
+
       <Section title="Requirements">
         {!hasReq ? <p className="m-0 text-xs text-muted">The files state none.</p> : (
           <div className="flex flex-col gap-2">

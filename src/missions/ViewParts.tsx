@@ -92,6 +92,7 @@ export function ContractCard({ e, q, selected, tabIndex, onOpen, onKeyDown, via 
         <span className="min-w-0 truncate font-medium tracking-wide text-muted uppercase">{v.type ?? "no type stated"}</span>
         {v.law !== null && <span className={cn("inline-flex shrink-0 items-center gap-1", v.law ? "text-critical-ink" : "text-nominal-ink")}><span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", v.law ? "bg-critical" : "bg-nominal")} />{v.law ? "illegal" : "lawful"}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-1">
+          {v.ace && <span className="rounded border border-critical/60 px-1 text-[10px] font-semibold text-critical-ink" title="An ace pilot flies in a hostile group this contract spawns">ace</span>}
           <VersionTag ver={v.ver} />
           {v.added?.version && <span className="rounded border border-line px-1 font-mono text-[10px] text-fg/80">added {v.added.version}</span>}
           {sys.map((s) => <span key={s} className="rounded border border-info/40 px-1 text-[10px] font-semibold text-info-ink">{s}</span>)}
