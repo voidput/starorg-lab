@@ -151,8 +151,8 @@ export function PositionPanel({ sys, systems, channel, near, farOut, guessSys, o
       {children}
       <div className="flex flex-wrap items-center gap-1.5">
         <Button size="xs" disabled={!fix} onClick={() => { store.clear(); setText(""); }}>Clear</Button>
-        <Tooltip content={`Puts your position in the link's # part (rounded to ${SHARE_ROUND} m). Anyone with the link sees it.`}>
-          <Button size="xs" variant="ghost" disabled={!fix} onClick={() => fix && copy("link", withMe(location.href, fix.pos, fix.sys))}>
+        <Tooltip content={`Puts your position and when it was read in the link's # part (rounded to ${SHARE_ROUND} m). Anyone with the link sees it.`}>
+          <Button size="xs" variant="ghost" disabled={!fix} onClick={() => fix && copy("link", withMe(location.href, fix.pos, fix.sys, fix.t))}>
             {copied === "link" ? "Link copied" : "Copy link with my position"}
           </Button>
         </Tooltip>

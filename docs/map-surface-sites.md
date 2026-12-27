@@ -89,6 +89,13 @@ pole and longitude grows eastward; that this is what the in-game compass shows i
 heading needs your longitude, so it is only as good as the body's turn (the clock, or the turn you set). No heading
 is given in open space: there is no compass to read it against.
 
+**Standing at a site.** The clock's offset for a body can be wrong (Nyx I's was about 18 degrees out on 2026-12-27,
+read on foot at Liberated Stronghold Malachi). A turn does not change latitude, so the named sites within 1.5 km of
+your latitude are the only ones you can be standing at (`standingAt`, `src/shared/position/locate.ts`); the panel
+offers up to four as "Standing at X?" and one click sets the body's turn from that reading. Once set, the panel says
+how far the clock was off and "Copy the reading" copies `<body> turn <deg> at <ms>`: what is needed to refit
+`src/snares/lib/turnOffsets.json`. "Copy link with my position" carries the reading time (`met=`) too.
+
 ## Loot and missions
 
 The details panel of a Nyx I site lists its loot slots and the board contracts that can send you there. Both come from

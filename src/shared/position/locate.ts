@@ -51,6 +51,31 @@ export function turnFrom(position: Vec3, loc: Vec3, body: Vec3): number | undefi
   return norm(((Math.atan2(dy, dx) - Math.atan2(loc[1], loc[0])) * 180) / Math.PI);
 }
 
+/** how far north or south of a site (metres over the ground) a fix may be and still be offered as standing there, and
+ * how high over the body's radius it may be (the files give a site no ground height) (model choices) */
+export const STAND_TOL = 1500;
+export const STAND_ALT = 12_000;
+
+/** the sites of `body` a fix could be standing at: a turn about the axis does not change a point's latitude, so a site
+ * at the fix's latitude is on the fix's circle whatever the turn. Several sites can share a latitude: the caller asks.
+ * Each comes with the turn that puts it under the fix and how far off its latitude the fix is; nearest match first. */
+export function standingAt(pos: Vec3, body: Place, places: Place[], tol = STAND_TOL): { place: Place; deg: number; miss: number }[] {
+  if (!body.pos) return [];
+  const rel = sub(pos, body.pos), r = len(rel), R = body.radius ?? r, out: { place: Place; deg: number; miss: number }[] = [];
+  if (!(r > 0) || Math.abs(r - R) > STAND_ALT) return out;
+  const lat = Math.asin(rel[2] / r);
+  for (const p of places) {
+    if (p.tw !== body.id || !p.loc) continue;
+    const d = len(p.loc);
+    if (!(d > 0) || Math.abs(d - R) > STAND_ALT) continue;
+    const miss = Math.abs(Math.asin(p.loc[2] / d) - lat) * R;
+    if (miss > tol) continue;
+    const deg = turnFrom(pos, p.loc, body.pos);
+    if (deg !== undefined) out.push({ place: p, deg, miss });
+  }
+  return out.sort((a, b) => a.miss - b.miss);
+}
+
 /** a body's turn at `when` (ms), from a calibration advanced at its turn rate; undefined when never calibrated */
 export function turnAt(turns: Turns, body: Place, when: number): number | undefined {
   const tf = turns[body.id];

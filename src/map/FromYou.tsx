@@ -1,12 +1,12 @@
 // "From your position" block (map details panel): nearest places, zones the point is inside, height / latitude over a
 // turning body and its turn calibration, distance from the selected place, and the hand-off to the snare planner.
 import { Crosshair, Radar } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Index } from "./data.ts";
 import { KIND_LABEL } from "./Details.tsx";
 import { bearing, fmtBearing, fmtDist, fmtLatLon, groundDist, latLon } from "./geo.ts";
 import { fmtClock, fmtHours } from "./sky.ts";
-import { dist, placeAt, rotateZ, turnFrom, type Clock, type Located, type Place, type ZoneKind } from "../shared/position/locate.ts";
+import { dist, placeAt, rotateZ, standingAt, turnAt, turnFrom, type Clock, type Located, type Place, type ZoneKind } from "../shared/position/locate.ts";
 import { fmtAge, positionStore, type Fix, type Turns } from "../shared/position/store.ts";
 import { Button } from "../ui/Button.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
@@ -81,7 +81,7 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
         </ul>
       ) : <p className="m-0 text-xs text-muted">Inside no armistice, monitored, jammer, arrival or rotating zone.</p>}
       {noGrids && <p className="m-0 text-xs text-muted" title="gridRadius is read from the snare planner's universe file of the same channel">No rotating-zone sizes for {channel.toUpperCase()} data: height, latitude, turn and rotating zones are not shown.</p>}
-      {over && <Over over={over} fix={fix} ix={ix} places={places} turns={turns} sky={sky} />}
+      {over && <Over over={over} fix={fix} ix={ix} places={places} turns={turns} sky={sky} clock={clock} />}
       {selP && selWay && (
         <p className="m-0 rounded-lg border border-chart-5/50 bg-void/40 px-2.5 py-2 text-xs text-fg/90" title={`Shortest way over the ground from where you are to ${selP.name}. North is ${over!.body.name}'s pole; the heading changes a little as you go, so paste again on the way.${over!.lonFrom === "clock" ? " Your longitude is from the turn clock: if the marker is off, so is the heading." : ""}`}>
           Heading to {selP.name}: <b className="font-mono text-sm font-medium tabular-nums text-chart-5">{fmtBearing(selWay.deg)}</b> · {fmtDist(selWay.ground)} over the ground
@@ -108,7 +108,7 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
 }
 
 /** height / latitude over the host body; longitude once its turn is set from a paste taken at a known place */
-function Over({ over, fix, ix, places, turns, sky }: { over: NonNullable<Located["over"]>; fix: Fix; ix: Index; places: Place[]; turns: Turns; sky?: MeSky }) {
+function Over({ over, fix, ix, places, turns, sky, clock }: { over: NonNullable<Located["over"]>; fix: Fix; ix: Index; places: Place[]; turns: Turns; sky?: MeSky; clock?: Clock }) {
   const store = positionStore();
   const body = over.body;
   const sites = places.filter((p) => p.tw === body.id && p.loc && Math.hypot(p.loc[0], p.loc[1]) > 1);
@@ -118,6 +118,13 @@ function Over({ over, fix, ix, places, turns, sky }: { over: NonNullable<Located
   // what the calibration implies: how far the fix sits from the site at that turn (should be small)
   const turnedSite = site?.loc && body.pos && deg !== undefined ? rotateZ(site.loc, deg) : undefined;
   const off = turnedSite && body.pos ? dist(fix.pos, [body.pos[0] + turnedSite[0], body.pos[1] + turnedSite[1], body.pos[2] + turnedSite[2]]) : undefined;
+  // sites the fix could be standing at (same height and latitude): one click sets the turn
+  const here = useMemo(() => (turns[body.id] ? [] : standingAt(fix.pos, body, places).filter((h) => !ix.byId.get(h.place.id)?.site?.g).slice(0, 4)), [fix.pos, body, places, turns, ix]);
+  // the turn in use against the clock's, both at the moment of the fix: what to send to get the clock corrected
+  const own = turnAt(turns, body, fix.t), byClock = body.spin ? clock?.({ id: body.id, spin: body.spin }, fix.t) : undefined;
+  const clockOff = own !== undefined && byClock !== undefined ? ((own - byClock + 540) % 360) - 180 : undefined;
+  const report = own !== undefined ? `${body.id} turn ${own.toFixed(3)} at ${Math.round(fix.t)}${byClock !== undefined ? ` (clock ${byClock.toFixed(3)}, off ${clockOff!.toFixed(3)})` : ""}` : "";
+  const [copied, setCopied] = useState(false);
   return (
     <div className="grid gap-1 rounded-lg border border-line bg-void/40 px-2.5 py-2 text-xs">
       <p className="m-0 text-fg/90">
@@ -133,12 +140,26 @@ function Over({ over, fix, ix, places, turns, sky }: { over: NonNullable<Located
         <p className="m-0 text-muted">
           {body.name}'s turn is set (advanced at its {body.spin?.toFixed(2)} h day since).{" "}
           <button type="button" className="cursor-pointer text-accent-300 underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => store.setTurn(body.id, undefined)}>Forget it</button>
+          {clockOff !== undefined && <>
+            {" "}The clock was {Math.abs(clockOff).toFixed(1)}° {clockOff >= 0 ? "behind" : "ahead"} ({fmtDist((Math.abs(clockOff) * Math.PI / 180) * (body.radius ?? 0))} at the equator).{" "}
+            <button type="button" title={`Copies: ${report}. Send it to get the clock corrected for everyone.`} className="cursor-pointer text-accent-300 underline decoration-dotted underline-offset-2 hover:text-fg"
+              onClick={() => { void navigator.clipboard?.writeText(report).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }}>{copied ? "Copied" : "Copy the reading"}</button>
+          </>}
         </p>
       ) : sites.length > 0 ? (
         <>
           <p className="m-0 text-muted" title="The game files give the rate of the turn, not where it is now. One paste taken at a known place on this body fixes it.">
             {over.lonFrom === "clock" ? `${body.name}'s turn is taken from the clock. To correct it: paste while standing at a known place there, then pick it.` : `Set the turn: paste while standing at a known place on ${body.name}, then pick it.`}
           </p>
+          {here.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-fg/85" title="Named sites at your latitude: the ones you can be standing at, whatever the turn. Pick the one you see.">Standing at</span>
+              {here.map((h) => (
+                <Button key={h.place.id} size="xs" variant="primary" title={`Sets ${body.name}'s turn so that you are at ${h.place.name} (${fmtDist(h.miss)} north or south of it)`}
+                  onClick={() => store.setTurn(body.id, { deg: h.deg, t: fix.t })}>{h.place.name}?</Button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-1.5">
             <Combobox size="sm" className="w-52 max-w-full" aria-label={`Place on ${body.name} you are at`} placeholder="I am at…" value={pick} onValueChange={setPick}
               options={sites.map((s) => ({ value: s.id, label: s.name, group: KIND_LABEL[s.kind as keyof typeof KIND_LABEL] ?? s.kind }))} />

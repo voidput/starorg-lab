@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { indexMap } from "../src/map/data.ts";
 import { latLon } from "../src/map/geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "../src/map/me.ts";
-import { advance, guessSystem, hostOf, locate, placeAt, rotateZ, turnFrom, turnIn, type Place } from "../src/shared/position/locate.ts";
+import { advance, guessSystem, hostOf, locate, placeAt, rotateZ, standingAt, turnFrom, turnIn, type Place } from "../src/shared/position/locate.ts";
 import type { Vec3 } from "../src/shared/position/parse.ts";
 
 let fails = 0;
@@ -146,6 +146,19 @@ for (const ch of ["live", "ptu"]) {
     ok(at.over?.body.id === "Nyx1" && near(at.over.alt, 9131.6, 1e-4) && near(at.over.lat, 45.875, 1e-4) && at.over.lon !== undefined && at.over.lonFrom === "clock", `${ch}: over Nyx I, 9.1 km up, 45.9 N, longitude from the clock`);
     for (const l of ix.bySystem.get("Stanton")!.filter((x) => x.k === "planet" && x.pos)) ok(guessSystem([l.pos![0] + (l.body?.radius ?? l.r) + 5000, l.pos![1], l.pos![2]], by) === "Stanton", `${ch}: 5 km over ${l.n} is read in Stanton`);
   }
+}
+
+// ---- which site a fix is standing at, whatever the turn ----
+{
+  const sites = JSON.parse(readFileSync(new URL("../public/map-sites.json", import.meta.url), "utf8")).bodies.Nyx1.sites as { id: string; n: string; loc: Vec3 }[];
+  const nyx: Place = { id: "Nyx1", name: "Nyx I", kind: "planet", pos: [6469339220, -3794425469, 0], radius: 1e6, spin: 2.48, grid: 2e6 };
+  const pl: Place[] = [nyx, ...sites.map((s) => ({ id: s.id, name: s.n, kind: "outpost", loc: s.loc, tw: "Nyx1" }))];
+  // a /showlocation read on foot at Liberated Stronghold Malachi (2026-12-27)
+  const got = standingAt([6469982281.993533, -3794258418.150420, -747829.152376], nyx, pl);
+  const named = got.filter((g) => !/^(Unoccupied Territory|Meteorite site|Campsite|Probe|Cave)$/.test(g.place.name)).slice(0, 4), m = named.find((g) => g.place.name === "Liberated Stronghold Malachi");
+  ok(!!m && m.miss < 500, `standing at: a reading at Malachi's stronghold offers it among the first named sites (${named.map((g) => `${g.place.name} ${Math.round(g.miss)} m`).join(", ")})`);
+  ok(!!m && near(m.deg, 284.817, 1e-5), "standing at: with the turn that puts it under the fix");
+  ok(standingAt([nyx.pos![0] + 1.2e6, nyx.pos![1], 0], nyx, pl).length === 0, "standing at: 200 km up, nothing offered");
 }
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
