@@ -83,6 +83,12 @@ turn set by the player the body's turn comes from the turn clock (`clockTurn`), 
 the sites that turn with the body, so "From your position" lists the nearest sites. It also gives the local time there,
 day or night, and the time to the next sunrise or sunset.
 
+**Heading.** Each nearest place on the body you are over, and the selected one, shows the compass heading to start on
+(`bearing`, `src/map/geo.ts`: the shortest way over the globe) and the distance over the ground. North is the body's +z
+pole and longitude grows eastward; that this is what the in-game compass shows is assumed, not checked in game. The
+heading needs your longitude, so it is only as good as the body's turn (the clock, or the turn you set). No heading
+is given in open space: there is no compass to read it against.
+
 ## Loot and missions
 
 The details panel of a Nyx I site lists its loot slots and the board contracts that can send you there. Both come from

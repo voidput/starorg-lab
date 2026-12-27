@@ -4,7 +4,7 @@ import { Crosshair, Radar } from "lucide-react";
 import { useState } from "react";
 import type { Index } from "./data.ts";
 import { KIND_LABEL } from "./Details.tsx";
-import { fmtDist, fmtLatLon } from "./geo.ts";
+import { bearing, fmtBearing, fmtDist, fmtLatLon, groundDist, latLon } from "./geo.ts";
 import { fmtClock, fmtHours } from "./sky.ts";
 import { dist, placeAt, rotateZ, turnFrom, type Clock, type Located, type Place, type ZoneKind } from "../shared/position/locate.ts";
 import { fmtAge, positionStore, type Fix, type Turns } from "../shared/position/store.ts";
@@ -40,6 +40,13 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
   const over = at.over;
   const selP = sel ? byId.get(sel) : undefined;
   const selAt = selP ? placeAt(selP, byId, turns, now, clock) : undefined;
+  /** compass heading and ground distance to a place on the body the player is over (needs the player's longitude) */
+  const way = (p: Place | undefined) => {
+    if (!p?.loc || !over || over.lon === undefined || p.tw !== over.body.id) return undefined;
+    const ll = latLon(p.loc, over.body.radius ?? 0), deg = bearing(over.lat, over.lon, ll.lat, ll.lon);
+    return deg === undefined ? undefined : { deg, ground: groundDist(over.lat, over.lon, ll.lat, ll.lon, over.body.radius ?? 0) };
+  };
+  const selWay = way(selP);
   const snares = `./snares.html#${new URLSearchParams({ ch: channel === "ptu" ? "ptu" : "live", s: fix.sys, scout: "me" })}`;
 
   return (
@@ -53,7 +60,7 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
           <li key={place.id}>
             <button type="button" onClick={() => onSelect(place.id)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left hover:bg-elevated/60 pointer-coarse:py-2.5">
               <span className="min-w-0 truncate text-fg/90">{place.name} <span className="text-muted">· {KIND_LABEL[place.kind as keyof typeof KIND_LABEL] ?? place.kind}</span></span>
-              <span className="shrink-0 font-mono tabular-nums text-fg/85">{fmtDist(d)}</span>
+              <span className="shrink-0 font-mono tabular-nums text-fg/85">{way(place) && <span className="text-chart-5" title="Compass heading to fly">{fmtBearing(way(place)!.deg)} · </span>}{fmtDist(d)}</span>
             </button>
           </li>
         ))}
@@ -75,6 +82,11 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
       ) : <p className="m-0 text-xs text-muted">Inside no armistice, monitored, jammer, arrival or rotating zone.</p>}
       {noGrids && <p className="m-0 text-xs text-muted" title="gridRadius is read from the snare planner's universe file of the same channel">No rotating-zone sizes for {channel.toUpperCase()} data: height, latitude, turn and rotating zones are not shown.</p>}
       {over && <Over over={over} fix={fix} ix={ix} places={places} turns={turns} sky={sky} />}
+      {selP && selWay && (
+        <p className="m-0 rounded-lg border border-chart-5/50 bg-void/40 px-2.5 py-2 text-xs text-fg/90" title={`Shortest way over the ground from where you are to ${selP.name}. North is ${over!.body.name}'s pole; the heading changes a little as you go, so paste again on the way.${over!.lonFrom === "clock" ? " Your longitude is from the turn clock: if the marker is off, so is the heading." : ""}`}>
+          Heading to {selP.name}: <b className="font-mono text-sm font-medium tabular-nums text-chart-5">{fmtBearing(selWay.deg)}</b> · {fmtDist(selWay.ground)} over the ground
+        </p>
+      )}
       {selP && selP.id !== at.nearest[0]?.place.id && (
         <p className="m-0 text-xs text-fg/85">
           {selAt ? <>From {selP.name}: <b className="font-mono font-medium tabular-nums">{fmtDist(dist(at.at, selAt))}</b></>

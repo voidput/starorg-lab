@@ -73,6 +73,24 @@ export function latLon(local: Vec3, radius: number): LatLon {
   return { lat, lon, alt: d - radius };
 }
 
+/** compass heading (degrees, 0 = north, 90 = east) to start on from (lat1, lon1) to reach (lat2, lon2) by the shortest
+ * way over the globe; undefined when the two are the same point or one is a pole's opposite. North is the +z pole and
+ * longitude grows eastward (assumed to be what the in-game compass shows). */
+export function bearing(lat1: number, lon1: number, lat2: number, lon2: number): number | undefined {
+  const r = Math.PI / 180, φ1 = lat1 * r, φ2 = lat2 * r, dλ = (lon2 - lon1) * r;
+  const y = Math.sin(dλ) * Math.cos(φ2), x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(dλ);
+  if (Math.hypot(x, y) < 1e-12) return undefined;
+  return ((Math.atan2(y, x) / r) % 360 + 360) % 360;
+}
+/** distance over the ground (metres) between two points on a globe of `radius` */
+export function groundDist(lat1: number, lon1: number, lat2: number, lon2: number, radius: number): number {
+  const r = Math.PI / 180, a = Math.sin(((lat2 - lat1) * r) / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;
+  return 2 * radius * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+const POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+/** "047° NE" */
+export const fmtBearing = (deg: number) => `${String(Math.round(deg) % 360).padStart(3, "0")}° ${POINTS[Math.round(deg / 22.5) % 16]}`;
+
 /** orthographic globe: lat / lon (deg) seen from over (lat0, lon0); x right, y up, unit sphere; front = facing the viewer */
 export function ortho(lat: number, lon: number, lat0: number, lon0: number): { x: number; y: number; front: boolean } {
   const r = Math.PI / 180;

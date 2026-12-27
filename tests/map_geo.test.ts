@@ -1,7 +1,7 @@
 // Map page pure helpers: camera projection / fit, surface lat-long + globe, label declutter, ore ranking,
 // URL state. Run: node --no-warnings tests/map_geo.test.ts
 import type { Mining, Vec3 } from "../src/map/data.ts";
-import { declutter, fit, fmtDist, fmtLatLon, latLon, markers, ortho, orthoInverse, project, unprojectDelta, wrapLon, zoomAt, type Camera } from "../src/map/geo.ts";
+import { bearing, declutter, fit, fmtBearing, groundDist, fmtDist, fmtLatLon, latLon, markers, ortho, orthoInverse, project, unprojectDelta, wrapLon, zoomAt, type Camera } from "../src/map/geo.ts";
 import { fmtShare, minesBy, rankOre } from "../src/map/mining.ts";
 import { globeStart, type Site } from "../src/map/scene.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch } from "../src/map/state.ts";
@@ -103,5 +103,15 @@ ok(bad.sys === undefined && bad.layers?.join() === "bodies" && bad.zones?.length
 const merged = mergeState({ sel: "Old", ore: "gold", sys: "Nyx", zones: ["arm"] }, parseState("?channel=live&sys=Stanton"));
 ok(merged.sel === "" && merged.ore === "" && merged.sys === "Stanton" && merged.zones.join() === "arm", "a shared link drops saved selection / finders, keeps saved layers");
 ok(mergeState({ sel: "Old", sys: "Nyx" }, {}).sel === "Old", "no URL: the saved view comes back");
+
+// compass heading and ground distance
+{
+  const b = (a: number | undefined, want: number) => a !== undefined && Math.abs(((a - want + 540) % 360) - 180) < 1e-6;
+  ok(b(bearing(0, 0, 10, 0), 0) && b(bearing(0, 0, 0, 10), 90) && b(bearing(0, 0, -10, 0), 180) && b(bearing(0, 0, 0, -10), 270), "bearing: north 0, east 90, south 180, west 270");
+  ok(b(bearing(0, 170, 0, -170), 90) && bearing(5, 5, 5, 5) === undefined, "bearing: across the date line goes east; the same point has none");
+  ok(Math.abs(bearing(45, 0, 45, 90)! - 54.7356) < 1e-3, "bearing: 45 N to a point 90 east at 45 N starts north-east (54.7), not due east");
+  ok(Math.abs(groundDist(0, 0, 0, 90, 1e6) - Math.PI * 5e5) < 1e-3 && groundDist(10, 20, 10, 20, 1e6) === 0, "ground distance: a quarter turn of the equator");
+  ok(fmtBearing(47.2) === "047° NE" && fmtBearing(359.7) === "000° N" && fmtBearing(180) === "180° S", "heading text");
+}
 
 if (fails) process.exit(1);
