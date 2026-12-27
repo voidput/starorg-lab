@@ -12,7 +12,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { Tag } from "../../ui/Tag.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 import { cn } from "../../ui/tokens.ts";
-import { parsePosition } from "./parse.ts";
+import { parsePosition, type Vec3 } from "./parse.ts";
 import { decodeMe, fmtAge, isStale, linkTime, positionStore, SHARE_ROUND, STALE_MS, withMe, withoutMe, type Fix } from "./store.ts";
 import { useNow, usePosition } from "./usePosition.ts";
 
@@ -27,6 +27,10 @@ export interface PositionProps {
   near?: { name: string; d: number };
   /** the fix is farther out than anything in its system: probably read in another system */
   farOut?: boolean;
+  /** the system a pasted point is in, from the page's data (the paste names none); undefined: not clear, keep `sys` */
+  guessSys?(pos: Vec3): string | undefined;
+  /** a position was pasted (not adopted from a link or storage) */
+  onPasted?(): void;
   /** show the fix's system on the page (offered when it differs from `sys`) */
   onShowSystem?(sys: string): void;
   /** extra content under the status (page-specific results) */
@@ -70,7 +74,7 @@ const setDraft = (v: string) => { draft = v; for (const f of draftSubs) f(); };
 const subscribeDraft = (f: () => void) => { draftSubs.add(f); return () => { draftSubs.delete(f); }; };
 const readDraft = () => draft;
 
-export function PositionPanel({ sys, systems, channel, near, farOut, onShowSystem, children, className }: PositionProps) {
+export function PositionPanel({ sys, systems, channel, near, farOut, guessSys, onPasted, onShowSystem, children, className }: PositionProps) {
   const { fix, remember } = usePosition();
   const store = positionStore();
   const now = useNow(!!fix);
@@ -82,10 +86,13 @@ export function PositionPanel({ sys, systems, channel, near, farOut, onShowSyste
     setText(v);
     const got = parsePosition(v);
     if (!got) return;
-    // the system: named in the text (assumed format), else the one the page shows
-    const at = got.system && systems.includes(got.system) ? got.system : sys;
+    // the system: named in the text (assumed format), else the one whose places the point is clearly nearest, else
+    // the one the page shows
+    const guess = got.system ? undefined : guessSys?.(got.pos);
+    const at = got.system && systems.includes(got.system) ? got.system : guess && systems.includes(guess) ? guess : sys;
     store.setFix({ sys: at, pos: got.pos, t: Date.now(), src: "pasted", channel });
     if (at !== sys) onShowSystem?.(at);
+    onPasted?.();
   };
   /** the picker moves the fix to another system and the page with it */
   const pickSys = (v: string) => { if (fix) store.setSys(v); if (v !== sys) onShowSystem?.(v); };
@@ -114,7 +121,7 @@ export function PositionPanel({ sys, systems, channel, near, farOut, onShowSyste
       />
       {bad && <p role="alert" className="m-0 rounded-md border-l-2 border-warning bg-warning/10 px-2.5 py-1.5 text-xs text-fg/90">No coordinates found in that text.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-muted" title="Not in the pasted text: the position is read in the system picked here">System</span>
+        <span className="text-xs text-muted" title="Not in the pasted text: taken from the nearest place when one system is clearly nearest, else the one on screen. Pick another here.">System</span>
         <SegmentedControl aria-label="System the position is in" size="xs" value={sysPick}
           onValueChange={pickSys}
           options={systems.map((s) => ({ value: s, label: s }))} />
@@ -155,7 +162,7 @@ export function PositionPanel({ sys, systems, channel, near, farOut, onShowSyste
       <details className="text-xs text-muted">
         <summary className="cursor-pointer select-none hover:text-fg">How it is read · privacy</summary>
         <ul className="m-0 mt-1.5 grid list-disc gap-1 pl-4 leading-relaxed">
-          <li>Read as the system's own coordinates in metres, star at the centre (assumed: not yet checked against a fresh in-game capture). The system is not in the text: it is the one picked above.</li>
+          <li>Read as the system's own coordinates in metres, star at the centre (assumed: not yet checked against a fresh in-game capture). The system is not in the text: it is the one whose places the point is clearly nearest, else the one on screen; pick another above.</li>
           <li>Inside a planet's or moon's rotating zone a parked ship turns with it: the point is moved on by the turn since you pasted.</li>
           <li>A position and anything you paste are used in this page only and are not sent anywhere; the site has no server to send them to.</li>
           <li>Kept for this tab only, unless you tick "remember" or copy a link that contains it. A link with a position shows it to anyone who has the link.</li>

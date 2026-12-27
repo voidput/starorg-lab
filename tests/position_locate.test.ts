@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { indexMap } from "../src/map/data.ts";
 import { latLon } from "../src/map/geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "../src/map/me.ts";
-import { advance, hostOf, locate, placeAt, rotateZ, turnFrom, turnIn, type Place } from "../src/shared/position/locate.ts";
+import { advance, guessSystem, hostOf, locate, placeAt, rotateZ, turnFrom, turnIn, type Place } from "../src/shared/position/locate.ts";
 import type { Vec3 } from "../src/shared/position/parse.ts";
 
 let fails = 0;
@@ -126,6 +126,26 @@ for (const ch of ["live", "ptu"]) {
   ok(r4.nearest[0].place.id === "RR_HUR_L1" && near(r4.nearest[0].d, 1000) && !r4.over, `${ch}: 1 km off HUR-L1: nearest, not over a body`);
   const l1Zones = new Set(r4.zones.filter((z) => z.place.id === "RR_HUR_L1").map((z) => z.kind));
   ok(["arm", "mon", "q"].every((k) => l1Zones.has(k as never)), `${ch}: 1 km off HUR-L1: inside its armistice, monitored and arrival zones (${r4.zones.map((z) => `${z.kind}:${z.place.name}`).join(", ")})`);
+}
+
+
+// ---- which system a pasted point is in ----
+{
+  const far: Place[] = [{ id: "s2", name: "Other star", kind: "star", pos: [0, 0, 0] }, { id: "p2", name: "Far planet", kind: "planet", pos: [5e10, 0, 0] }];
+  ok(guessSystem([1e10 + 1.2e6, 0, 0], { A: places, B: far }) === "A", "guess: beside a planet of A, far from everything in B: A");
+  ok(guessSystem([3e9, 0, 0], { A: places, B: far }) === undefined, "guess: deep space, no system 10 times nearer: none");
+  ok(guessSystem([1, 2, 3], {}) === undefined && guessSystem([1, 2, 3], { A: places }) === "A", "guess: no systems: none; one system: that one");
+  // a /showlocation taken 9 km over Nyx I: the same numbers are 6,350,000 km from the nearest place in Stanton
+  const pasted: Vec3 = [6468972618.977626, -3795024817.758759, 724383.443885];
+  for (const ch of ["live", "ptu"]) {
+    const ix = indexMap(JSON.parse(readFileSync(new URL(`../public/${ch === "live" ? "map.json" : "map-ptu.json"}`, import.meta.url), "utf8")));
+    const grids = gridsOf(JSON.parse(readFileSync(new URL(`../public/${gridFileOf(ch)}`, import.meta.url), "utf8")));
+    const by = Object.fromEntries(["Stanton", "Pyro", "Nyx"].map((s) => [s, placesOf(ix, s, new Map())]));
+    ok(guessSystem(pasted, by) === "Nyx", `${ch}: a point 9 km over Nyx I is read in Nyx, whatever system is on screen`);
+    const at = locate(pasted, t0, t0, placesOf(ix, "Nyx", grids), {}, 5, () => 30);
+    ok(at.over?.body.id === "Nyx1" && near(at.over.alt, 9131.6, 1e-4) && near(at.over.lat, 45.875, 1e-4) && at.over.lon !== undefined && at.over.lonFrom === "clock", `${ch}: over Nyx I, 9.1 km up, 45.9 N, longitude from the clock`);
+    for (const l of ix.bySystem.get("Stanton")!.filter((x) => x.k === "planet" && x.pos)) ok(guessSystem([l.pos![0] + (l.body?.radius ?? l.r) + 5000, l.pos![1], l.pos![2]], by) === "Stanton", `${ch}: 5 km over ${l.n} is read in Stanton`);
+  }
 }
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }

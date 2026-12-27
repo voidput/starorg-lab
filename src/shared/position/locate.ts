@@ -77,12 +77,17 @@ export function advance(pos: Vec3, t: number, now: number, places: Place[]): { a
   return { at: add(host.pos, rotateZ(sub(pos, host.pos), deg)), host, deg };
 }
 
-/** where a place is at `now`: exact, or undefined when it turns with a body whose turn is unknown */
-export function placeAt(place: Place, byId: Map<string, Place>, turns: Turns, now: number): Vec3 | undefined {
+/** a body's turn by the clock at `at` (src/snares/lib/spin.ts clockTurn), undefined when it has none. Passed in, so
+ * this file stays free of the JSON import node tests cannot load. */
+export type Clock = (body: { id: string; spin: number }, at: number) => number | undefined;
+
+/** where a place is at `now`: exact, or undefined when it turns with a body whose turn is unknown (no calibration
+ * of the player's own and no clock for it) */
+export function placeAt(place: Place, byId: Map<string, Place>, turns: Turns, now: number, clock?: Clock): Vec3 | undefined {
   const body = place.tw ? byId.get(place.tw) : undefined;
   if (place.loc && body?.pos) {
     if (!body.spin) return add(body.pos, place.loc);
-    const deg = turnAt(turns, body, now);
+    const deg = turnAt(turns, body, now) ?? clock?.({ id: body.id, spin: body.spin }, now);
     return deg === undefined ? undefined : add(body.pos, rotateZ(place.loc, deg));
   }
   return place.pos;
@@ -110,15 +115,27 @@ export interface Located {
   farOut: boolean;
 }
 
+/** a system is only picked for a point when its nearest place is this many times closer than any other system's (model choice) */
+export const GUESS_MARGIN = 10;
+
+/** the system a point is read in, by the nearest place with a position of its own: every system has its own frame
+ * with its star at the centre, so the same numbers are a point in each. Undefined when no system is clearly nearest
+ * (deep space, or fewer than one place): the caller keeps its own choice. */
+export function guessSystem(pos: Vec3, bySystem: Record<string, Place[]>): string | undefined {
+  const rank = Object.entries(bySystem)
+    .map(([sys, places]) => ({ sys, d: places.reduce((m, p) => (p.pos ? Math.min(m, dist(pos, p.pos)) : m), Infinity) }))
+    .filter((x) => Number.isFinite(x.d))
+    .sort((a, b) => a.d - b.d);
+  if (!rank.length) return undefined;
+  return rank.length === 1 || rank[1].d >= Math.max(rank[0].d, 1) * GUESS_MARGIN ? rank[0].sys : undefined;
+}
+
 export const ZONE_KINDS: ZoneKind[] = ["arm", "mon", "jam", "q", "grid"];
 /** sanity margin on the system's extent (model choice) */
 export const FAR_OUT = 1.5;
 
-/** a body's turn by the clock at `at` (src/snares/lib/spin.ts clockTurn), undefined when it has none. Passed in, so
- * this file stays free of the JSON import node tests cannot load. */
-export type Clock = (body: { id: string; spin: number }, at: number) => number | undefined;
-
-/** everything about a fix at `pos`, taken at `t`, seen at `now`; `clock` gives a longitude without a calibration */
+/** everything about a fix at `pos`, taken at `t`, seen at `now`; `clock` gives a longitude, and places the sites that
+ * turn with a body, without a calibration */
 export function locate(pos: Vec3, t: number, now: number, places: Place[], turns: Turns, limit = 5, clock?: Clock): Located {
   const byId = new Map(places.map((p) => [p.id, p]));
   const { at, host, deg } = advance(pos, t, now, places);
@@ -128,7 +145,7 @@ export function locate(pos: Vec3, t: number, now: number, places: Place[], turns
   const star = places.find((p) => p.kind === "star")?.pos ?? [0, 0, 0];
   let reach = 0;
   for (const pl of places) {
-    const p = placeAt(pl, byId, turns, now);
+    const p = placeAt(pl, byId, turns, now, clock);
     if (p) {
       const d = dist(at, p);
       nearest.push({ place: pl, d });

@@ -199,10 +199,11 @@ export function tilesOf(ix: Index, l: Loc): Tile[] {
   return out;
 }
 
-/** site finders of the rail: a site matches by one of its tiles (`tile` = start of the tile kind), by its category or
+/** site finders of the rail: a site matches by one of its tiles (`tile` = start of the tile kind), by its category, by the start of its name (`name`) or
  *  by what can be looted there (`comp`: ship component slots) */
-export const SITE_FINDS: { id: string; label: string; tile?: string; cat?: string; comp?: true; hint: string }[] = [
+export const SITE_FINDS: { id: string; label: string; tile?: string; cat?: string; name?: string; comp?: true; hint: string }[] = [
   { id: "comp", label: "Ship components", comp: true, hint: "sites with ship component loot" },
+  { id: "lib", label: "Liberated sites", name: "Liberated ", hint: "sites the game names Liberated (compounds, outlaw stashes, construction sites)" },
   { id: "nest", label: "Creature nests", tile: "creature_", hint: "sites with a creature nest tile (quasi grazer)" },
   { id: "cave", label: "Caves", cat: "cave", hint: "cave entrances" },
   { id: "meteor", label: "Meteorite sites", cat: "meteorite", hint: "meteorite impact sites" },
@@ -223,6 +224,7 @@ export function siteFinds(ix: Index, l: Loc, id: string): boolean {
   if (!f || !l.site) return false;
   if (f.comp) return componentSlots(l.site.loot) > 0;
   if (f.cat) return l.site.c === f.cat;
+  if (f.name) return l.n.startsWith(f.name);
   for (const k of siteKinds(ix, l)) if (k.startsWith(f.tile!)) return true;
   return false;
 }

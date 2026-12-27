@@ -1,7 +1,7 @@
 ---
 title: Map surface sites
 tags: [map, data, nyx]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Map surface sites
@@ -70,8 +70,18 @@ the body, so search, hover cards, links and "from your position" work on them.
 ## Site finders
 
 "Find sites with" in the rail rings the sites that hold a kind of tile or are of a kind: creature nests (quasi
-grazer), caves, meteorite sites, scrap, missing-person spots, turrets, and ship component loot. Several on = sites matching all of them; they
-combine with the Guild halls and Armistice buttons. URL: `sf=nest,scrap`.
+grazer), caves, meteorite sites, scrap, missing-person spots, turrets, ship component loot, and Liberated sites (the 61 sites the game names "Liberated ...": compounds, outlaw
+stashes, construction sites; matched by name). Several on = sites matching all of them; they
+combine with the Guild halls and Armistice buttons. URL: `sf=nest,scrap`, `sf=lib`.
+
+## Your position on the map
+
+A pasted `/showlocation` holds no system. The map (and Snares) reads it in the system whose placed things it is at
+least 10 times nearer than any other system's (`guessSystem`, `src/shared/position/locate.ts`), else in the system on
+screen. A paste, and "Centre on me", open the surface of the body the point is over and turn the globe to it. With no
+turn set by the player the body's turn comes from the turn clock (`clockTurn`), which gives the longitude and places
+the sites that turn with the body, so "From your position" lists the nearest sites. It also gives the local time there,
+day or night, and the time to the next sunrise or sunset.
 
 ## Loot and missions
 

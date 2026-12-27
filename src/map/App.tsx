@@ -20,7 +20,7 @@ import { DEFAULT_STATE, mergeState, parseState, toSearch, ZONES, type MapState, 
 // the globe, its relief drawing and the site tiles load when a surface is first opened
 const SurfaceCanvas = lazy(() => import("./SurfaceCanvas.tsx").then((m) => ({ default: m.SurfaceCanvas })));
 import { useGlobeImage, useGlobeIndex } from "./globeLoad.ts";
-import { sunOver } from "./sky.ts";
+import { localHour, nextSun, sunHeight, sunOver } from "./sky.ts";
 import { DaylightBox, WeatherBox, type Spot } from "./SkyPanel.tsx";
 import { fmtAlt, fmtTexel } from "./terrain.ts";
 import { useTerrain, useTerrainIndex } from "./terrainLoad.ts";
@@ -30,7 +30,7 @@ import { itemPlaces, offersFor, placesWithType, termLabel } from "./trade.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { linkMiss, missText, type LinkMiss } from "../shared/linkMiss.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
-import { locate, turnAt } from "../shared/position/locate.ts";
+import { guessSystem, locate, turnAt } from "../shared/position/locate.ts";
 import { adoptLinkPosition, PositionButton } from "../shared/position/PositionControl.tsx";
 import { fmtAge } from "../shared/position/store.ts";
 import { useNow, usePosition } from "../shared/position/usePosition.ts";
@@ -203,18 +203,40 @@ export function App() {
   const located = useMemo(() => (fix && mePlaces.length ? locate(fix.pos, fix.t, now, mePlaces, turns, 5, clockTurn) : undefined), [fix, mePlaces, now, turns]);
   const meHere = fix && located && fix.sys === st.sys ? located : undefined;
   const meLabel = fix ? `You · ${fmtAge(now - fix.t)}` : "";
+  // "find me": asked for by the button or a paste, carried out once the fix is placed (zone sizes loaded) and the
+  // right view is up: the surface of the body the player is over, else the system view
   const meFly = useRef(false);
-  const centreOnMe = useCallback(() => {
-    if (!fix) return;
-    meFly.current = true;
-    setDetailOpen(false);
-    setSt((s) => (s.sys === fix.sys ? s : { ...s, sys: fix.sys as MapState["sys"], surf: "", sel: "" }));
-  }, [fix]);
+  const centreOnMe = useCallback(() => { meFly.current = true; setDetailOpen(false); setPanelShut(false); }, []);
   useEffect(() => {
     if (!meFly.current) return;
+    if (!fix) { meFly.current = false; return; }
+    if (!ix || !located || (gridFile && grids.file !== gridFile)) return;
+    const over = located.over?.body.id ?? "";
+    const open = over && ix.world.has(over) ? over : "";
+    if (st.sys !== fix.sys || st.surf !== open) {
+      setSt((s) => ({ ...s, sys: fix.sys as MapState["sys"], surf: open, sel: s.sys === fix.sys ? s.sel : "" }));
+      return;
+    }
+    // the surface view loads on first use: asked again on the next tick of the clock
+    if (!canvas.current) return;
     meFly.current = false;
-    canvas.current?.showMe();
+    canvas.current.showMe();
   });
+  /** which system a pasted point is in: the one whose places it is clearly nearest */
+  const guessSys = useCallback((pos: [number, number, number]) => {
+    const x = cur.current.ix;
+    return x ? guessSystem(pos, Object.fromEntries(SYSTEMS.map((s) => [s, placesOf(x, s, new Map())]))) : undefined;
+  }, []);
+  // the star over the body the player is over, now: their local time, day or night, next sunrise and sunset
+  const meSky = useMemo(() => {
+    const o = located?.over;
+    if (!o || o.lon === undefined || !o.body.spin || !o.body.pos || !ix || !fix) return undefined;
+    const star = ix.star.get(fix.sys as MapState["sys"]), at = star && ix.world.get(star.id);
+    const turn = turnAt(turns, o.body, now) ?? clockTurn({ id: o.body.id, spin: o.body.spin }, now);
+    if (!at || turn === undefined) return undefined;
+    const sun = sunOver(o.body.pos, at, turn);
+    return { hour: localHour(sun, o.lon), up: sunHeight(sun, o.lat, o.lon) > 0, next: nextSun(sun, o.lat, o.lon, o.body.spin), day: o.body.spin };
+  }, [located, ix, fix, turns, now]);
 
   // ---- derived ----
   const wide = useMediaQuery(RAIL_QUERY);
@@ -384,7 +406,7 @@ export function App() {
   const actions = (
     <>
       <PositionButton sys={st.sys} systems={ix ? SYSTEMS.filter((s) => ix.D.systems.some((x) => x.id === s)) : SYSTEMS} channel={shownChan.id}
-        near={near ? { name: near.place.name, d: near.d } : undefined} farOut={located?.farOut}
+        near={near ? { name: near.place.name, d: near.d } : undefined} farOut={located?.farOut} guessSys={guessSys} onPasted={centreOnMe}
         onShowSystem={(sys) => set({ sys: sys as MapState["sys"], sel: "", surf: "" })} />
       <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" onClick={copyLink} confirm={copied ? "Link copied" : undefined} hint="Copy a link to this exact view (system, place, layers, finders)" />
       <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" onClick={() => { setSt({ ...DEFAULT_STATE, channel: shownChan.id }); flyReq.current = ""; canvas.current?.fit(); }} hint="Back to the default view (keeps LIVE / PTU)" />
@@ -416,7 +438,7 @@ export function App() {
 
   const rail = <Controls ix={ix} st={st} set={set} go={go} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} ground={groundMeta ?? undefined} />;
   const fromYou = fix && located && ix ? (
-    <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} onSelect={(id) => go(id)} onCentre={centreOnMe} />
+    <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} sky={meSky} clock={clockTurn} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
   const details = selL ? (
     <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} hasRelief={hasRelief} />
@@ -488,7 +510,9 @@ export function App() {
   );
   const ic = "h-4 w-4";
   const spotSite = sites.find((s) => s.l.id === st.sel && !s.orbit);
-  const spot: Spot | undefined = spotSite && { name: spotSite.l.n, lat: spotSite.ll.lat, lon: spotSite.ll.lon };
+  // times and wind for the selected place, else for where the player is
+  const spot: Spot | undefined = spotSite ? { name: spotSite.l.n, lat: spotSite.ll.lat, lon: spotSite.ll.lon }
+    : meOver && meOver.lon !== undefined ? { name: "your position", lat: meOver.lat, lon: meOver.lon } : undefined;
   const siteChips = bodySites.some((l) => l.site?.gh || l.site?.az);
   return (
     <TooltipProvider>

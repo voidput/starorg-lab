@@ -5,7 +5,8 @@ import { useState } from "react";
 import type { Index } from "./data.ts";
 import { KIND_LABEL } from "./Details.tsx";
 import { fmtDist, fmtLatLon } from "./geo.ts";
-import { dist, placeAt, rotateZ, turnFrom, type Located, type Place, type ZoneKind } from "../shared/position/locate.ts";
+import { fmtClock, fmtHours } from "./sky.ts";
+import { dist, placeAt, rotateZ, turnFrom, type Clock, type Located, type Place, type ZoneKind } from "../shared/position/locate.ts";
 import { fmtAge, positionStore, type Fix, type Turns } from "../shared/position/store.ts";
 import { Button } from "../ui/Button.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
@@ -22,18 +23,23 @@ const ZONE_HINT: Record<ZoneKind, string> = {
   grid: "the body's rotating zone (gridRadius): a parked ship turns with the body",
 };
 
-export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel, onSelect, onCentre }: {
+/** local time where the player is: hour on a 24-hour face, day or night, real hours to the next sunrise and sunset */
+export interface MeSky { hour: number; up: boolean; next?: { rise: number; set: number }; /** real hours per turn */ day: number }
+
+export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel, sky, clock, onSelect, onCentre }: {
   /** channel the map shows now (the hand-off opens Snares on it) */
   channel: string;
   /** no rotating-zone radii were loaded for that channel */
   noGrids: boolean;
-  ix: Index; fix: Fix; at: Located; places: Place[]; turns: Turns; now: number; sel: string;
+  ix: Index; fix: Fix; at: Located; places: Place[]; turns: Turns; now: number; sel: string; sky?: MeSky;
+  /** the turn clock: places a selected site that turns with a body */
+  clock?: Clock;
   onSelect(id: string): void; onCentre(): void;
 }) {
   const byId = new Map(places.map((p) => [p.id, p]));
   const over = at.over;
   const selP = sel ? byId.get(sel) : undefined;
-  const selAt = selP ? placeAt(selP, byId, turns, now) : undefined;
+  const selAt = selP ? placeAt(selP, byId, turns, now, clock) : undefined;
   const snares = `./snares.html#${new URLSearchParams({ ch: channel === "ptu" ? "ptu" : "live", s: fix.sys, scout: "me" })}`;
 
   return (
@@ -68,7 +74,7 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
         </ul>
       ) : <p className="m-0 text-xs text-muted">Inside no armistice, monitored, jammer, arrival or rotating zone.</p>}
       {noGrids && <p className="m-0 text-xs text-muted" title="gridRadius is read from the snare planner's universe file of the same channel">No rotating-zone sizes for {channel.toUpperCase()} data: height, latitude, turn and rotating zones are not shown.</p>}
-      {over && <Over over={over} fix={fix} ix={ix} places={places} turns={turns} />}
+      {over && <Over over={over} fix={fix} ix={ix} places={places} turns={turns} sky={sky} />}
       {selP && selP.id !== at.nearest[0]?.place.id && (
         <p className="m-0 text-xs text-fg/85">
           {selAt ? <>From {selP.name}: <b className="font-mono font-medium tabular-nums">{fmtDist(dist(at.at, selAt))}</b></>
@@ -83,14 +89,14 @@ export function FromYou({ ix, fix, channel, noGrids, at, places, turns, now, sel
       <p className="m-0 text-[11px] leading-snug text-muted">
         Model: the pasted numbers are read as {fix.sys}'s coordinates in metres (assumed). Distances are straight lines from the point
         {over && over.advanced > 0.05 ? `, moved on ${over.advanced.toFixed(1)}° by ${over.body.name}'s turn since you pasted` : ""}.
-        {fix.sys === "Nyx" ? " Nyx's planets have placeholder sizes and no turn data in the game files: height and zones there are unreliable." : ""}
+        {fix.sys === "Nyx" && !over ? " Nyx II and III have placeholder sizes and no turn data in the game files: height and zones there are not shown." : ""}
       </p>
     </section>
   );
 }
 
 /** height / latitude over the host body; longitude once its turn is set from a paste taken at a known place */
-function Over({ over, fix, ix, places, turns }: { over: NonNullable<Located["over"]>; fix: Fix; ix: Index; places: Place[]; turns: Turns }) {
+function Over({ over, fix, ix, places, turns, sky }: { over: NonNullable<Located["over"]>; fix: Fix; ix: Index; places: Place[]; turns: Turns; sky?: MeSky }) {
   const store = positionStore();
   const body = over.body;
   const sites = places.filter((p) => p.tw === body.id && p.loc && Math.hypot(p.loc[0], p.loc[1]) > 1);
@@ -105,6 +111,12 @@ function Over({ over, fix, ix, places, turns }: { over: NonNullable<Located["ove
       <p className="m-0 text-fg/90">
         Over <b className="font-medium">{body.name}</b>: {over.alt >= 0 ? `${fmtDist(over.alt)} up` : `${fmtDist(-over.alt)} under the surface radius`} · {over.lon !== undefined ? `${fmtLatLon(over.lat, over.lon)}${over.lonFrom === "clock" ? " (longitude from the turn clock: worked out)" : ""}` : `${Math.abs(over.lat).toFixed(1)}° ${over.lat >= 0 ? "N" : "S"}, longitude needs the turn`}
       </p>
+      {sky && (
+        <p className="m-0 text-fg/90" title={`One day of ${body.name} is ${fmtHours(sky.day)} real time. ${over.lonFrom === "clock" ? "From the turn rate in the game files and a fitted clock" : "From the turn you set"}; level horizon.`}>
+          Local time <b className="font-mono font-medium tabular-nums">{fmtClock(sky.hour)}</b> · {sky.up ? "day" : "night"}
+          {sky.next ? <> · {sky.up ? `sunset in ${fmtHours(sky.next.set)}` : `sunrise in ${fmtHours(sky.next.rise)}`}</> : <> · {sky.up ? "the star does not set here" : "the star does not rise here"}</>}
+        </p>
+      )}
       {turns[body.id] ? (
         <p className="m-0 text-muted">
           {body.name}'s turn is set (advanced at its {body.spin?.toFixed(2)} h day since).{" "}
@@ -113,7 +125,7 @@ function Over({ over, fix, ix, places, turns }: { over: NonNullable<Located["ove
       ) : sites.length > 0 ? (
         <>
           <p className="m-0 text-muted" title="The game files give the rate of the turn, not where it is now. One paste taken at a known place on this body fixes it.">
-            Set the turn: paste while standing at a known place on {body.name}, then pick it.
+            {over.lonFrom === "clock" ? `${body.name}'s turn is taken from the clock. To correct it: paste while standing at a known place there, then pick it.` : `Set the turn: paste while standing at a known place on ${body.name}, then pick it.`}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <Combobox size="sm" className="w-52 max-w-full" aria-label={`Place on ${body.name} you are at`} placeholder="I am at…" value={pick} onValueChange={setPick}
