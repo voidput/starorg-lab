@@ -1,0 +1,58 @@
+# StarOrg Lab
+
+> Free, open-source Star Citizen tools built on numbers read from the game files, for the LIVE and PTU channels: time to kill, fire targets, missiles and countermeasures, ship loadouts and ranking, repair and resupply costs, on-foot kit, missions, blueprints, mining, quantum snare planning, daylight and a game map.
+
+StarOrg Lab is a static site: every page is a client-side app that loads a baked JSON file, so the page HTML holds no numbers. Read the JSON files under "Data" for the values themselves. Each file carries the game build it was baked from; where a `-ptu` twin exists (e.g. `ttk-ptu.json`) it holds the PTU channel, and a `-channels.json` index lists the builds on offer.
+
+Record values are game data. The rules that combine them (shield, armour and deflection order, decoy pull, fire spread, RMC repair cost) are partly inferred; each page marks what is game data and what is a model choice. Quote model results as estimates. Trade prices are a UEX community snapshot, not game data.
+
+Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games. Star Citizen is a trademark of Cloud Imperium Rights LLC.
+
+## Tools
+
+- [Time to kill](https://lab.starorg.tools/ttk.html): Ship guns and missiles against a ship's shields, armour and hull; up to 8 builds side by side.
+- [Fire targets](https://lab.starorg.tools/fire.html): Which components start fires when destroyed, and the cheapest kill order to set a ship burning.
+- [Missiles & countermeasures](https://lab.starorg.tools/ordnance.html): Will a missile lock, can a decoy pull it, how many flares or noise a salvo costs.
+- [Loadout workbench](https://lab.starorg.tools/loadout.html): A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build.
+- [Ship ranking](https://lab.starorg.tools/ranking.html): Every ship's stock build in one sortable table: DPS, shield, armour and hull.
+- [Repair costs](https://lab.starorg.tools/repair.html): What a field repair takes per ship: hull, armour and component health, RMC canisters, aUEC and beam time.
+- [RRR calculator](https://lab.starorg.tools/rrr.html): Repair, rearm, refuel: what a carrier's hold has to carry to service a fleet, per supply line, and how many services it covers.
+- [FPS kit](https://lab.starorg.tools/kit.html): Build an armour kit: what it lets through per body zone and damage type, temperature, radiation, storage and mass.
+- [Missions](https://lab.starorg.tools/missions.html): Every contract in the files: giver, type, system, payout, standing needed, reputation earned and the blueprints it can award.
+- [Blueprints](https://lab.starorg.tools/blueprints.html): Crafting blueprints: materials and craft time, and which contracts award each one and at what odds.
+- [Mining and resources](https://lab.starorg.tools/resources.html): Every mineral and resource: where it is mined, the quality it rolls there, how hard the rock is, what it refines into and which blueprints use it.
+- [Snares](https://lab.starorg.tools/snares.html): Where to park a quantum snare or dampener so every route into a destination passes through it.
+- [Hauling route](https://lab.starorg.tools/hauling.html): Reads hauling contracts off screenshots in the browser and gives the pickup and drop-off order that fits a hold.
+- [Daylight](https://lab.starorg.tools/daylight.html): Which towns, outposts and regions are in light right now, how long it lasts, and the next sunrise and sunset, for every planet and moon that turns.
+- [Contested zone timers](https://lab.starorg.tools/cz.html): When Pyro's executive hangars open and close, keycard printer countdowns and the Ruin Station vault door.
+- [Map](https://lab.starorg.tools/map.html): Stanton, Pyro and Nyx: places by type, surface relief per planet and moon, mining resources, armistice and monitored zones, trade terminals.
+- [Quick wheel](https://lab.starorg.tools/wheel.html): A prize wheel for org events: names, a prize, spin to win, elimination or round robin.
+
+## Data
+
+- [ttk.json](https://lab.starorg.tools/ttk.json): Ships, guns, missiles, shields, armour and hull for the time-to-kill and ranking pages.
+- [fire.json](https://lab.starorg.tools/fire.json): Ship components, their health and fire behaviour, with the fire rules.
+- [ordnance.json](https://lab.starorg.tools/ordnance.json): Missiles, lock ranges, signatures and countermeasures.
+- [loadout.json](https://lab.starorg.tools/loadout.json): Ship hardpoints and the stock items fitted to them.
+- [repair.json](https://lab.starorg.tools/repair.json): Ship health pools, repair tools and canisters.
+- [rrr.json](https://lab.starorg.tools/rrr.json): Carriers, holds, fuel tanks, countermeasure and ordnance counts.
+- [kit.json](https://lab.starorg.tools/kit.json): On-foot armour, weapons and attachments.
+- [kit-rules.json](https://lab.starorg.tools/kit-rules.json): Health, movement, cover, attachment and magazine rules for the on-foot kit page.
+- [missions.json](https://lab.starorg.tools/missions.json): Contracts with giver, payout, standing and rewards.
+- [blueprints.json](https://lab.starorg.tools/blueprints.json): Crafting blueprints with materials, craft time and sources.
+- [resources.json](https://lab.starorg.tools/resources.json): Minerals and resources, where they are mined and what they refine into.
+- [map.json](https://lab.starorg.tools/map.json): Places, zones, mining resources and trade terminals.
+- [snares/universe.json](https://lab.starorg.tools/snares/universe.json): Systems, bodies and quantum travel destinations for the snare planner.
+
+## Source and method
+
+- [Source code](https://github.com/voidput/starorg-lab): MIT-licensed repository with the models, bakers and tests.
+- [How time to kill is counted](https://github.com/voidput/starorg-lab/blob/main/docs/research/ttk-how-its-counted.md): Claim by claim, with the evidence for each.
+- [sc-gamedata extractor](https://github.com/voidput/sc-gamedata-extractor): The parser that produces the datasets these files are baked from.
+
+## Optional
+
+- [Turret sim](https://mcsim.starorg.tools/): Multicrew turret firing arcs and coverage on 3D ships (separate site).
+- [Hullprint](https://hullprint.starorg.tools/): Name the ship from its silhouette or target hologram (separate site).
+- [Bindings](https://bindscape.starorg.tools/): See and edit keybinds per stick and button (separate site).
+- [StarOrg Tools](https://starorg.tools/): Discord bot and web app for Star Citizen orgs: events, fleet boards, attendance.

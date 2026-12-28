@@ -1,0 +1,8 @@
+# StarOrg Lab: https://lab.starorg.tools/
+# Everything here is public and static; crawlers and AI agents are welcome.
+# Summary for language models: https://lab.starorg.tools/llms.txt
+
+User-agent: *
+Allow: /
+
+Sitemap: https://lab.starorg.tools/sitemap.xml

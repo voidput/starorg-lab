@@ -20,6 +20,20 @@ const inputs = [...vite.matchAll(/"([a-z0-9_-]+\.html)"/g)].map((m) => m[1]);
 const files = new Set(PAGES.map((p) => (p.href === "./" ? "index.html" : p.href.slice(2))));
 ok(inputs.every((f) => files.has(f)), "every vite input has a registry entry");
 
+// Crawler files (public/): the sitemap and llms.txt list every local page; llms.txt links only data files that exist.
+const SITE = "https://lab.starorg.tools/";
+const pubText = (f: string) => readFileSync(new URL(`public/${f}`, root), "utf8");
+const sitemap = pubText("sitemap.xml"), llms = pubText("llms.txt"), robots = pubText("robots.txt");
+const urls = [...files].filter((f) => f.endsWith(".html")).map((f) => SITE + (f === "index.html" ? "" : f));
+const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+ok(locs.length === urls.length && urls.every((u) => locs.includes(u)), "sitemap.xml lists exactly the local pages");
+ok(urls.every((u) => u === SITE || llms.includes(`](${u})`)), "llms.txt links every local page");
+const llmsLocal = [...llms.matchAll(/\]\(https:\/\/lab\.starorg\.tools\/([^)]+)\)/g)].map((m) => m[1]);
+ok(llmsLocal.every((f) => files.has(f) || existsSync(new URL(`public/${f}`, root))), "llms.txt links only pages and files that exist");
+ok(llms.startsWith("# StarOrg Lab\n\n> "), "llms.txt opens with the title and a summary quote");
+ok(robots.includes(`Sitemap: ${SITE}sitemap.xml`) && /^Allow: \/$/m.test(robots), "robots.txt allows crawling and names the sitemap");
+ok(pubText("CNAME").trim() === new URL(SITE).host, "crawler files use the CNAME host");
+
 const groups = homeGroups();
 const cards = groups.flatMap((g) => g.cards);
 ok(groups.every((g, i) => i === 0 || GROUPS.indexOf(g.group) > GROUPS.indexOf(groups[i - 1].group)), "home groups keep GROUPS order");

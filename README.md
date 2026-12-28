@@ -85,6 +85,12 @@ uv run python scripts/records.py --channel live   # SC_ROOT (install folder) / S
 CI (`.github/workflows/data-sync.yml`) re-bakes fire, time-to-kill, loadout, snares, map, FPS kit, missions and blueprints data when a new dump is published to
 [sc-gamedata-dumps](https://github.com/voidput/sc-gamedata-dumps) and deploys the site (`pages.yml`).
 
+## Crawlers
+
+`public/robots.txt` (allow all), `public/sitemap.xml` and `public/llms.txt` (a summary for language models:
+pages, data files, what is game data and what is a model) are hand-written. Add a page to both the sitemap and
+`llms.txt`; `tests/pages.test.ts` fails when either falls behind `src/ui/pages.ts`.
+
 ## Code map
 
 - `src/ttkmodel.ts`: time-to-kill model (shields, armour, deflection, fire cycle); page in `src/ttk/`.
