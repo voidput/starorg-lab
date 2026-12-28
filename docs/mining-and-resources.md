@@ -1,7 +1,7 @@
 ---
 title: "Mining and resources: what the page shows and where each number comes from"
 tags: [docs, mining, resources, refining, calculator, data]
-updated: 2026-12-20
+updated: 2026-12-28
 ---
 
 # Mining and resources
@@ -226,6 +226,10 @@ npm run bake:resources:ptu    # PTU  -> public/resources-ptu.json
 ```
 
 The baker refuses datasets of different builds, gear datasets included, and stops on a stat line it cannot read.
+The published dumps carry name strings only (`_redacted` in `game-strings-english.json`), so a CI bake has no stat
+sheets: the baker then keeps the `gear` of the file already in `public/` and sets `gear.sheets` to the build it was read
+from; the Calculator tab says so when that build is not the file's. New heads, modules or changed stat sheets reach
+the page from a dev machine bake with the full strings (`npm run bake:resources`).
 It prints the gear counts and every record vs stat sheet disagreement. Tests: `tests/resources.test.ts` (pure parts
 and the baked files), `tests/rockcalc.test.ts` (the calculator math, the bot's cases, seat links, the baked gear),
 `tests/mining_gear_test.py` (`npm run test:bake`: the stat sheet parser on fixtures, and the LIVE gear when

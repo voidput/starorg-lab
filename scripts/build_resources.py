@@ -231,7 +231,7 @@ def write_index(channel: str, build: str | None) -> None:
     path.write_text(json.dumps([rows[c] for c in CHANNELS if c in rows], indent=1) + "\n")
 
 
-def bake(data: Path, channel: str) -> dict:
+def bake(data: Path, channel: str, prev: dict | None = None) -> dict:
     docs = {n: load(data / f"{n}.json") for n in REQUIRED}
     for n in OPTIONAL:
         if (data / f"{n}.json").exists():
@@ -435,7 +435,7 @@ def bake(data: Path, channel: str) -> dict:
         "counts": {"minerals": len(minerals), "places": sum(len(m["places"]) for m in minerals), "spots": sum(len(m["spots"]) for m in minerals),
                    "resources": len(rows), "physics": physics, "refining": "game-refining" in docs},
         "minerals": minerals, "resources": rows, "damage": damage, "methods": methods,
-        "gear": bake_gear(docs),
+        "gear": bake_gear(docs, prev),
     }
     bad = [(p, s[:80]) for p, s in walk_strings(doc) if RAW_TOKEN.search(s) or "<EM" in s or s.startswith("@")]
     if bad:
@@ -452,8 +452,13 @@ def main() -> None:
     for need in REQUIRED:
         if not (data / f"{need}.json").exists():
             raise SystemExit(f"missing {data / need}.json — extract the {label} channel in sc-gamedata first")
-    doc = bake(data, args.channel)
     out = ROOT / "public" / f"{PAGE}{suffix}.json"
+    # the file as it is now: its gear is kept when the datasets carry no stat sheets (mining_gear.bake_gear)
+    try:
+        prev = json.loads(out.read_text())
+    except (OSError, ValueError):
+        prev = None
+    doc = bake(data, args.channel, prev)
     text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
     size = len(text.encode())
     if size > MAX_BYTES:
@@ -461,12 +466,14 @@ def main() -> None:
     out.write_text(text)
     print(f"{out.relative_to(ROOT)}: {json.dumps(doc['counts'])}, {size // 1024} KB ({label} {doc['build']})")
     g = doc["gear"]
-    if g:
+    if g and g.get("sheets"):
+        print(f"  gear: kept from build {g['sheets']} (these datasets carry no stat sheets): {len(g['lasers'])} heads, {len(g['modules'])} modules")
+    elif g:
         print(f"  gear: {len(g['lasers'])} heads, {len(g['modules'])} modules, {len(g['gadgets'])} gadgets, {len(g['ships'])} ships")
         for n in g["notes"]:
             print(f"  note: {n}")
     else:
-        print("  gear: not baked (a mining gear dataset is missing)")
+        print("  gear: not baked (a mining gear dataset is missing, or no stat sheets and no earlier gear to keep)")
     write_index(args.channel, doc["build"])
 
 

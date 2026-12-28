@@ -84,6 +84,8 @@ const goodShip = { k: "s", name: "S", cls: "", seats: [1], stock: ["h"] };
 const goodHead = { k: "h", name: "H", cls: "", size: 1, min: 1, max: 2, ext: null, slots: 0, optR: null, maxR: null };
 const ng = normalizeGear({ lasers: [goodHead, { k: "x" }, null], modules: [{ k: "m", name: "M Module" }, 5], gadgets: [], ships: [goodShip, { k: "t", name: "T" }, { k: "u", name: "U", seats: "1", stock: [] }], notes: ["M Module: win record 30, stat sheet none", 3] });
 ok(!!ng && ng.lasers.length === 1 && ng.modules.length === 1 && ng.ships.length === 1 && ng.notes.length === 1, "normalizeGear: entries without the fields the calculator reads dropped");
+ok(normalizeGear({ lasers: [goodHead], modules: [], gadgets: [], ships: [goodShip], sheets: "1.0" })?.sheets === "1.0" && !("sheets" in ng!) && !("sheets" in normalizeGear({ lasers: [goodHead], modules: [], gadgets: [], ships: [goodShip], sheets: 5 })!),
+  "normalizeGear: the build a kept gear was read from passes through, a non-string is dropped");
 ok(normalizeGear({ lasers: [], modules: [], gadgets: [], ships: [goodShip] }) === null && normalizeGear(null) === null && normalizeGear({ lasers: [goodHead] }) === null, "normalizeGear: nothing usable -> null");
 ok(notesFor(ng!, "M Module").length === 1 && notesFor(ng!, "M").length === 0, "notesFor: a module's own record vs sheet notes");
 

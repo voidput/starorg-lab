@@ -7,7 +7,8 @@ Sources (parsed sc-gamedata datasets only):
   dps), optimal / maximum range (fullDamageRange / zeroDamageRange).
 - game-strings-english.json item_Mining_*_Desc: the item's stat sheet as the game shows it. The only game-file source
   for a head's minimum power, module slots and % modifiers, a module's power / extraction / inert change, uses and
-  duration, and every gadget modifier.
+  duration, and every gadget modifier. Not in the published dumps (name strings only): there the gear of the
+  previously baked file is carried over, see bake_gear.
 - game-mining.json miningModules: a module's resistance, instability, window size / rate, overcharge rate and shatter
   modifiers as the game applies them (these win over the stat sheet; a disagreement is kept as a note).
 - game-item-tags.json: module and gadget names and string keys.
@@ -256,11 +257,26 @@ def quality(blueprints: list, heads: list) -> dict:
     return out
 
 
-def bake_gear(docs: dict) -> dict | None:
-    """The "gear" block, or None when a dataset it needs is missing."""
+def carry_gear(prev: dict | None) -> dict | None:
+    """The previously baked file's gear, marked with the build whose stat sheets it was read from (`sheets`), or None
+    when that file has no usable gear. For a dataset set without stat sheets: see bake_gear."""
+    gear = (prev or {}).get("gear")
+    if not isinstance(gear, dict) or not gear.get("lasers") or not gear.get("ships"):
+        return None
+    return {**gear, "sheets": gear.get("sheets") or prev.get("build")}
+
+
+def bake_gear(docs: dict, prev: dict | None = None) -> dict | None:
+    """The "gear" block, or None when a dataset it needs is missing.
+    `prev`: the previously baked file. The published dumps carry name strings only (game-strings-english has
+    `_redacted`), so the stat sheets every head, module and gadget is read from are not there: the gear of `prev` is
+    kept as it is and marked with the build it came from, instead of baking heads with no power. A dev machine with the
+    full strings bakes it anew."""
     need = ("game-weapons", "game-strings-english", "game-item-tags", "game-ships", "game-mining")
     if any(n not in docs for n in need):
         return None
+    if docs["game-strings-english"].get("_redacted"):
+        return carry_gear(prev)
     strings = docs["game-strings-english"].get("strings") or {}
     tags = docs["game-item-tags"].get("items") or []
     heads, n1 = lasers(docs["game-weapons"].get("shipWeapons") or [], strings)

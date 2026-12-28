@@ -195,6 +195,11 @@ function Calc({ g, d, uex, st, set, onMineral, onRefining }: RockCalcProps & { g
                 marked: {g.notes.join("; ")}.
               </Note>
             )}
+            {g.sheets && g.sheets !== d.build && (
+              <Note>
+                Heads, modules and gadgets are as read from build {g.sheets}: the data for {d.build} came without their stat sheets.
+              </Note>
+            )}
           </div>
         </Card>
 

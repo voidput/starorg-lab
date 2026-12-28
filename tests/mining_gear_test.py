@@ -72,6 +72,18 @@ V = [{"recordName": "E.MISC_Prospector", "displayName": "MISC Prospector", "load
 sh = ships(V, heads)
 ok(sh == [{"k": "misc-prospector", "name": "MISC Prospector", "cls": "MISC_Prospector", "seats": [1], "stock": ["helix-i"]}], f"ships: AI and vehicle seats out, stock head by key: {sh}")
 
+# ---- datasets without stat sheets (the published dumps): the previous file's gear is kept and marked
+RED = {"game-weapons": {"shipWeapons": []}, "game-strings-english": {"_redacted": "name keys only", "strings": {}},
+       "game-item-tags": {"items": []}, "game-ships": {"vehicles": []}, "game-mining": {"miningModules": []}}
+PREV = {"build": "1.0", "gear": {"lasers": [{"k": "helix-i"}], "modules": [], "gadgets": [], "ships": [{"k": "argo-mole"}], "notes": ["n"]}}
+kept = bake_gear(RED, PREV)
+ok(kept == {**PREV["gear"], "sheets": "1.0"} and "sheets" not in PREV["gear"], "no stat sheets: previous gear kept, marked with its build")
+ok(bake_gear(RED, {"build": "2.0", "gear": kept})["sheets"] == "1.0", "no stat sheets: a second carry keeps the build the sheets were read from")
+ok(bake_gear(RED) is None and bake_gear(RED, {"build": "1.0", "gear": None}) is None
+   and bake_gear(RED, {"build": "1.0", "gear": {**PREV["gear"], "lasers": []}}) is None, "no stat sheets and no usable earlier gear: no gear")
+full = bake_gear({**RED, "game-strings-english": {"strings": {}}}, PREV)
+ok(full is not None and "sheets" not in full and full["lasers"] == [], "full strings: baked anew, the previous gear is not used")
+
 # ---- real datasets
 data = Path(os.environ.get("SC_GAMEDATA") or Path(__file__).resolve().parent.parent.parent / "sc-gamedata") / "data"
 names = ("game-weapons", "game-strings-english", "game-item-tags", "game-ships", "game-mining", "game-blueprints")

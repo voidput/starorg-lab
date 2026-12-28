@@ -30,7 +30,9 @@ export interface Module extends Mods {
 }
 export interface Gadget extends Mods { k: string; name: string; cls: string }
 export interface Ship { k: string; name: string; cls: string; seats: number[]; stock: (string | null)[] }
-export interface Gear { lasers: Laser[]; modules: Module[]; gadgets: Gadget[]; ships: Ship[]; notes: string[] }
+export interface Gear { lasers: Laser[]; modules: Module[]; gadgets: Gadget[]; ships: Ship[]; notes: string[];
+  /** set when the gear was kept from an earlier bake: the build whose stat sheets it was read from */
+  sheets?: string }
 
 export function isGear(g: unknown): g is Gear {
   const x = g as Gear | null;
@@ -48,7 +50,7 @@ export function normalizeGear(g: unknown): Gear | null {
   const gadgets = g.gadgets.filter((x): x is Gadget => obj(x) && str(x.k) && str(x.name));
   const ships = g.ships.filter((s): s is Ship => obj(s) && str(s.k) && str(s.name) && Array.isArray(s.seats) && s.seats.length > 0 && s.seats.every(fin) && Array.isArray(s.stock));
   const notes = Array.isArray(g.notes) ? g.notes.filter(str) : [];
-  return lasers.length && ships.length ? { lasers, modules, gadgets, ships, notes } : null;
+  return lasers.length && ships.length ? { lasers, modules, gadgets, ships, notes, ...(str(g.sheets) ? { sheets: g.sheets } : {}) } : null;
 }
 export const gearOf = (d: ResourcesData | null): Gear | null => normalizeGear((d as (ResourcesData & { gear?: unknown }) | null)?.gear);
 /** the baker's notes that name a module or head ("Clearcut Module: win record 30, stat sheet none") */
