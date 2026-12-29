@@ -217,6 +217,12 @@ eq(routes(MIX, rw, ask({ scu: 100, buffer: 500 })).length, 3, "the buffer stops 
 eq([toQuery({ ...DEFAULT, avoid: ["a", "b"], buffer: 20, legMax: 6, diff: true }), parseState("?avoid=a,b,bad%20id,a&buffer=20&leg=6&diff=1", {}).avoid, parseState("?buffer=20&leg=6&diff=1", {}).legMax, cleanState({ buffer: 99, legMax: 999 }).buffer],
   ["?avoid=a%2Cb&buffer=20&leg=6&diff=1", ["a", "b"], 6, 0], "the places to avoid, the buffer, the leg time and different goods are in the link");
 
+// --- stations only ---
+const hw: World = { ...rw, spot: (n) => ({ ...RS[n], hub: n !== 2 }) };
+eq([loops(ring, hw, ask({ scu: 10 }), 3).length, loops(ring, hw, ask({ scu: 10, hubs: true }), 3).length, routes(ring, hw, ask({ scu: 10, hubs: true })).every((r) => r.at!.id !== "b" && r.to!.id !== "b"), routes(ring, rw, ask({ scu: 10, hubs: true })).length],
+  [1, 0, true, 0], "stations only: a place with no hangar or loading dock is no end of a route");
+eq([toQuery({ ...DEFAULT, hubs: true }), parseState("?stations=1", {}).hubs, cleanState({}).hubs], ["?stations=1", true, false], "stations only is in the link");
+
 // --- round time ---
 // Hull C as delivered (Kama), Area18 -> Lorville 22.88 Gm: the Codex travel tool says 156 s with spool, on stage one alone
 const kama = driveOf([532468700, 4259250, 5427125, 9.3, 24])!;

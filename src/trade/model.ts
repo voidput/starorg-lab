@@ -137,6 +137,8 @@ export interface Spot {
   dock?: boolean;
   /** rank of the largest hangar or pad the star map lists there (PAD_RANKS); undefined = none listed */
   pad?: number;
+  /** the star map lists a hangar or a loading dock there: a station, gateway or city, not an outpost with open pads */
+  hub?: boolean;
 }
 /** landing pad sizes, small to large, as the game names them; a place lists S, M, L or XL */
 export const PAD_RANKS = ["Tiny", "XSmall", "Small", "Medium", "Large", "XLarge"] as const;
@@ -263,6 +265,8 @@ export interface Ask {
   mix?: boolean;
   /** place ids no route buys or sells at */
   avoid?: readonly string[];
+  /** only places with a hangar or a loading dock (Spot.hub) */
+  hubs?: boolean;
   /** percent of the reported stock and demand not counted on: someone else got there first */
   buffer?: number;
   /** the longest quantum flight of a leg in minutes, 0 = any; a leg with no known time is left out */
@@ -414,7 +418,7 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
   const spots = new Map<number, Spot | undefined>();
   const spot = (t: number) => { if (!spots.has(t)) spots.set(t, w.spot(t)); return spots.get(t); };
   const avoid = new Set(ask.avoid ?? []);
-  const ok = (s: Spot | undefined, id: string) => (!id || s?.id === id) && (!ask.sys || s?.sys === ask.sys) && !(s && avoid.has(s.id));
+  const ok = (s: Spot | undefined, id: string) => (!id || s?.id === id) && (!ask.sys || s?.sys === ask.sys) && !(s && avoid.has(s.id)) && (!ask.hubs || !!s?.hub);
   const keep = 1 - Math.min(Math.max(ask.buffer ?? 0, 0), MAX_BUFFER) / 100;
   const suits = (s: Spot | undefined, o: Offer) => !ask.need || !unfit(ask.need, s, o);
   const out: Route[] = [];
@@ -581,7 +585,9 @@ export const STALE_DAYS = 30;
 // --- saved state and the link -----------------------------------------------------------------------------------
 
 export const LS_KEY = "lab:trade:v1";
-export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow" | "mix" | "avoid" | "buffer" | "legMax" | "diff"> {
+export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow" | "mix" | "avoid" | "buffer" | "legMax" | "diff" | "hubs"> {
+  /** only stations: places with a hangar or a loading dock */
+  hubs: boolean;
   /** place ids to keep away from; percent of stock and demand not counted on; longest flight of a leg in minutes; no commodity twice in a round trip */
   avoid: string[]; buffer: number; legMax: number; diff: boolean;
   /** least profit of a route at the chosen price, and at the month's worst prices; 0 = none */
@@ -605,7 +611,7 @@ export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow"
   /** with a ship: the modules in it, as "0" or "0.1" (places in the ship's list of cargo.json), "" = as delivered */
   mods: string;
 }
-export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, mods: "" };
+export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, hubs: false, mods: "" };
 const ID = /^[A-Za-z0-9_:.-]{1,80}$/;
 
 export function cleanState(v: unknown): TradeState {
@@ -619,18 +625,18 @@ export function cleanState(v: unknown): TradeState {
     commodity: str(o.commodity, 80), from: id(o.from), to: id(o.to), sys: typeof o.sys === "string" && /^[A-Za-z]{1,20}$/.test(o.sys) ? o.sys : "",
     min: n(o.min, MAX_BUDGET, 0), minLow: n(o.minLow, MAX_BUDGET, 0), tunnel: n(o.tunnel, MAX_SECS, DEFAULT.tunnel), stop: n(o.stop, MAX_SECS, DEFAULT.stop), jump: n(o.jump, MAX_JUMP_RISK, DEFAULT.jump), mix: !(o.mix === false || o.mix === "0"), start: id(o.start),
     avoid: [...new Set((Array.isArray(o.avoid) ? o.avoid : typeof o.avoid === "string" ? o.avoid.split(",") : []).map(id).filter(Boolean))].slice(0, MAX_AVOID),
-    buffer: n(o.buffer, MAX_BUFFER, 0), legMax: n(o.legMax, MAX_LEG_MIN, 0), diff: o.diff === true || o.diff === "1",
+    buffer: n(o.buffer, MAX_BUFFER, 0), legMax: n(o.legMax, MAX_LEG_MIN, 0), diff: o.diff === true || o.diff === "1", hubs: o.hubs === true || o.hubs === "1",
     mods: id(o.ship) && typeof o.mods === "string" && /^\d{1,2}(\.\d{1,2}){0,7}$/.test(o.mods) ? o.mods : "",
   };
 }
 
-const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff"];
+const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff", "stations"];
 /** the link's settings when it carries any, else what was saved. A link is a whole view: what it leaves out is the default. */
 export function parseState(search: string, saved: unknown): TradeState {
   const q = new URLSearchParams(search);
   if (!KEYS.some((k) => q.has(k))) return cleanState(saved);
   const g = (k: string) => q.get(k) ?? undefined;
-  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff") });
+  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff"), hubs: g("stations") });
 }
 
 /** "?ship=MISC_Hull_C&scu=4608&c=Carbon&from=…": only what differs from the default, "" for the default view */
@@ -660,6 +666,7 @@ export function toQuery(s: TradeState): string {
   if (s.buffer) q.set("buffer", String(s.buffer));
   if (s.legMax) q.set("leg", String(s.legMax));
   if (s.diff) q.set("diff", "1");
+  if (s.hubs) q.set("stations", "1");
   const t = q.toString();
   return t ? `?${t}` : "";
 }

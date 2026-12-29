@@ -26,12 +26,13 @@ export function worldOf(ix: Index): World {
   const LETTER: Record<string, number> = { S: PAD_RANKS.indexOf("Small"), M: PAD_RANKS.indexOf("Medium"), L: PAD_RANKS.indexOf("Large"), XL: PAD_RANKS.indexOf("XLarge") };
   const padOfAm = ix.D.amenities.map((a) => LETTER[/^(?:Landing Pad|Hangar) (S|M|L|XL)$/.exec(a)?.[1] ?? ""]);
   const dockAm = new Set(ix.D.amenities.flatMap((a, i) => (/Loading Dock/i.test(a) ? [i] : [])));
+  const hubAm = new Set(ix.D.amenities.flatMap((a, i) => (/^Hangar |Loading Dock/i.test(a) ? [i] : [])));
   return {
     spot: (terminal): Spot | undefined => {
       const l = ix.byId.get(at.get(terminal) ?? "");
       if (!l) return undefined;
       const pads = (l.am ?? []).map((i) => padOfAm[i]).filter((r) => r !== undefined);
-      return { id: l.id, name: l.n, sys: l.s, dock: !!l.am?.some((i) => dockAm.has(i)), pad: pads.length ? Math.max(...pads) : undefined };
+      return { id: l.id, name: l.n, sys: l.s, dock: !!l.am?.some((i) => dockAm.has(i)), pad: pads.length ? Math.max(...pads) : undefined, hub: !!l.am?.some((i) => hubAm.has(i)) };
     },
     hops: (a, b) => {
       if (a === b) return { legs: [], jumps: 0 };

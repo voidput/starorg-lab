@@ -69,6 +69,8 @@ the return (profit per aUEC invested).
 ## Avoid, buffer, leg time
 
 - **Avoid a place** (`avoid`, up to 12 place ids): no route buys or sells there, no round trip passes it.
+- **Stations only** (`stations=1`): only places where the star map lists a hangar or a loading dock (`Spot.hub`).
+  In the baked data that is every station, gateway and city (50 trade places) and no outpost (60).
 - **Stock buffer** (`buffer`, percent, default none): that much of the reported stock and demand is not counted on,
   since another player may get there first. A commodity with nothing reported is not cut.
 - **Longest flight** (`leg`, minutes): leaves out routes, and round trips with a leg, whose quantum flight one way
@@ -175,6 +177,7 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `minworst` | least profit at the month's worst prices in aUEC |
 | `stop`, `tunnel` | seconds at each stop (default 300) and per jump point (default 240) |
 | `avoid` | place ids to keep away from, comma separated |
+| `stations` | `1` = only places with a hangar or a loading dock |
 | `buffer` | percent of reported stock and demand not counted on |
 | `leg` | longest quantum flight of a leg in minutes |
 | `diff` | `1` = no commodity twice in a round trip |
