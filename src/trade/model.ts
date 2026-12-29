@@ -3,6 +3,8 @@
 // last report and the lowest / mean / highest of the last month, because a terminal's price moves with its stock.
 // Pure: tests/trade.test.ts. Where a terminal is and how far two places are apart come from the caller (the map).
 
+import { travelTime } from "../snares/lib/kinematics.ts";
+
 /** [last report, lowest, mean, highest] in aUEC per SCU; all 0 = not traded */
 export type Spread = [number, number, number, number];
 export interface Offer {
@@ -155,13 +157,79 @@ export function unfit(need: Need, spot: Spot | undefined, o: Offer): "" | "place
   if (need.box && o.box && o.box < need.box) return "box";
   return "";
 }
+/** a flight between two places as quantum hops: metres of each hop, and the jump points passed */
+export interface Hops { legs: number[]; jumps: number }
 export interface World {
   spot: (terminal: number) => Spot | undefined;
   /** metres between two place ids, undefined when unknown */
   dist: (a: string, b: string) => number | undefined;
+  /** the same flight as hops; a world without it flies every known distance as one hop */
+  hops?: (a: string, b: string) => Hops | undefined;
 }
-export type Sort = "profit" | "gm" | "margin";
-export const SORTS: Sort[] = ["profit", "gm", "margin"];
+/** a quantum drive: m/s, m/s2 for both stages, seconds to spool up and to cool down */
+export interface Drive { speed: number; a1: number; a2: number; spool: number; cool: number }
+/** `[speed, stage one, stage two, spool, cooldown]` of cargo.json as a drive, undefined when it is not one */
+export function driveOf(v: unknown): Drive | undefined {
+  if (!Array.isArray(v) || v.length < 5 || !v.slice(0, 5).every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)) return undefined;
+  return { speed: v[0], a1: v[1], a2: v[2], spool: v[3], cool: v[4] };
+}
+/** seconds auto-loading takes: a base, and per box size `[load, unload, …]` (cargo.json `loading`) */
+export interface Handling { load: number; unload: number; box: Record<string, number[]> }
+/** how fast a round goes: the drive, and what the game files do not give, as seconds */
+export interface Pace {
+  drive: Drive;
+  /** through a jump point: opening, pull-in and the tunnel */
+  tunnel: number;
+  /** percent taken off the score per jump to another system: a chosen setting, not game data */
+  jumpRisk?: number;
+  /** today as YYYY-MM-DD, to tell an old report */
+  today?: string;
+  /** at each place: landing or docking, the terminal, take-off, leaving the atmosphere */
+  stop: number;
+  handling?: Handling;
+}
+export const DEFAULT_TUNNEL = 120, DEFAULT_STOP = 300, MAX_SECS = 3600;
+/** seconds in quantum for one flight: per hop spool-up and travel, a cooldown between hops, the tunnel per jump */
+export function flight(h: Hops, p: Pace): number {
+  const legs = h.legs.filter((m) => m > 0), d = { speed: p.drive.speed, accel1: p.drive.a1, accel2: p.drive.a2 } as Parameters<typeof travelTime>[1];
+  return legs.reduce((a, m) => a + p.drive.spool + travelTime(m, d), 0) + Math.max(0, legs.length - 1) * p.drive.cool + h.jumps * p.tunnel;
+}
+const BOXES = [32, 24, 16, 8, 4, 2, 1];
+/** seconds to auto-load and to unload `units` SCU in the largest box both terminals trade it in; 0 without rules */
+export function handling(units: number, box: number, h: Handling | undefined): number {
+  if (!h || units <= 0) return 0;
+  const size = BOXES.find((b) => b <= (box || 32)) ?? 1, per = h.box[String(size)];
+  return h.load + h.unload + Math.ceil(units / size) * ((per?.[0] ?? 0) + (per?.[1] ?? 0));
+}
+/** the largest box a route's two terminals both trade it in (32 when neither says) */
+export const boxOf = (r: Pick<Route, "buy" | "sell">) => Math.min(r.buy.box || 32, r.sell.box || 32);
+/** how sure a route's profit is */
+export type Risk = "low" | "medium" | "high";
+export const RISK_LABEL: Record<Risk, string> = { low: "Low", medium: "Medium", high: "High" };
+/** the score is cut to this when the prices are thin: one price all month at both ends, or an old report */
+export const THIN_TRUST = 0.8;
+export const DEFAULT_JUMP_RISK = 40, MAX_JUMP_RISK = 95;
+/**
+ * Best overall: the profit at the month's worst prices, times that profit per aUEC invested, over the fourth root of
+ * the round's hours, times `trust` (cut per jump to another system and for thin prices). So a sure profit for little
+ * money leads, and time counts only a little: a round sixteen times as long halves the score. A route that loses at
+ * the worst prices ranks below every one that does not; a route with no known round time ranks last.
+ */
+export function scoreOf(worst: number, cost: number, secs: number | undefined, trust = 1): number {
+  if (secs === undefined || !(secs > 0)) return -Infinity;
+  if (worst <= 0) return -1e30 + worst;
+  return (worst * (worst / Math.max(cost, 1)) / Math.pow(secs / 3600, 0.25)) * trust;
+}
+/** low: the worst prices still pay at least three quarters of the mean; high: under 40 %, or a loss. A jump to
+ *  another system, one price all month, or an old report: never low. */
+export function riskOf(x: { low: number; mean: number; jumps?: number; thin?: boolean }): Risk {
+  if (x.low <= 0 || x.mean <= 0) return "high";
+  const share = x.low / x.mean, by: Risk = share >= 0.75 ? "low" : share >= 0.4 ? "medium" : "high";
+  return by === "low" && (x.jumps || x.thin) ? "medium" : by;
+}
+export const perHour = (profit: number, secs: number | undefined) => (secs === undefined || !(secs > 0) ? undefined : (profit / secs) * 3600);
+export type Sort = "score" | "hour" | "profit" | "gm" | "margin";
+export const SORTS: Sort[] = ["score", "hour", "profit", "gm", "margin"];
 export interface Ask {
   /** hold in SCU */
   scu: number;
@@ -177,6 +245,19 @@ export interface Ask {
   sys: string;
   /** leave out places and boxes the ship cannot use; nothing asked when absent */
   need?: Need;
+  /** how fast the ship goes round; without it no time is worked out */
+  pace?: Pace;
+  /** leave out routes that pay less than this at the chosen price, 0 = none */
+  min?: number;
+  /** where the ship is now (a map place id, not a filter): the one flight from there to the first buy place is worked out */
+  start?: string;
+}
+/** the one flight from where the ship is to the first buy place */
+export interface Lead { dist: number | undefined; secs: number; hops: number; jumps: number }
+function leadOf(w: World, ask: Ask, to: string): Lead | undefined {
+  if (!ask.start || !ask.pace) return undefined;
+  const dist = w.dist(ask.start, to), h = w.hops ? w.hops(ask.start, to) : dist !== undefined ? { legs: [dist], jumps: 0 } : undefined;
+  return h ? { dist, secs: flight(h, ask.pace), hops: h.legs.filter((x) => x > 0).length, jumps: h.jumps } : undefined;
 }
 export type Cap = "hold" | "stock" | "demand" | "budget";
 export interface Route {
@@ -191,6 +272,16 @@ export interface Route {
   profit: number; low: number; mean: number; high: number;
   /** metres, undefined when the map cannot say */
   dist: number | undefined;
+  /** quantum hops and jump points one way; seconds of that flight. undefined when the map cannot say or no pace was asked */
+  hops?: number; jumps?: number; fly?: number;
+  /** seconds for the round: load, fly out, unload, fly back empty, a stop at each end */
+  secs?: number;
+  /** one price all month at both ends (one report, or a steady price: the data cannot tell), or a report older than STALE_DAYS */
+  thin?: boolean;
+  /** what the score is multiplied by: the jump cut per jump (the way to the start included), and THIN_TRUST when thin */
+  trust?: number;
+  /** with a place to start from: the flight to the buy place; undefined when the map cannot say */
+  lead?: Lead;
 }
 
 /** SCU on offer / taken as last reported, else the month's mean; 0 = not reported (no limit applied) */
@@ -207,9 +298,16 @@ export function routes(m: Market, w: World, ask: Ask): Route[] {
 }
 
 const perGmOf = (profit: number, dist: number | undefined) => (dist !== undefined ? profit / Math.max(dist / 1e9, 1) : -Infinity);
+/** what a sort ranks by; a round with no known time ranks last by time, not as a round of no time */
+const keyOf = (sort: Sort) => (x: { profit: number; low: number; cost: number; dist: number | undefined; secs?: number; trust?: number; lead?: Lead; legs?: Route[] }) =>
+  (sort === "gm" ? perGmOf(x.profit, x.dist) : sort === "margin" ? x.profit / x.cost : sort === "hour" ? perHour(x.profit, x.secs) ?? -Infinity
+    // a round trip is scored on its profit a leg, so a trip padded with weak legs does not beat a short good one
+    : sort === "score" ? scoreOf(x.low / (x.legs?.length || 1), x.cost, x.secs === undefined ? undefined : x.secs + (x.lead?.secs ?? 0), x.trust) : x.profit);
+const trustOf = (jumps: number, thin: boolean, p: Pace | undefined) =>
+  Math.pow(1 - Math.min(Math.max(p?.jumpRisk ?? DEFAULT_JUMP_RISK, 0), MAX_JUMP_RISK) / 100, jumps) * (thin ? THIN_TRUST : 1);
 function ranked(out: Route[], sort: Sort): Route[] {
   // a hop under 1 Gm counts as 1 Gm: a 20 km drive between two outposts is not a thousand times the route
-  const key = sort === "gm" ? (r: Route) => perGmOf(r.profit, r.dist) : sort === "margin" ? (r: Route) => r.profit / r.cost : (r: Route) => r.profit;
+  const key = keyOf(sort);
   return out.sort((x, y) => key(y) - key(x) || y.profit - x.profit || x.commodity.localeCompare(y.commodity) || x.buy.t - y.buy.t || x.sell.t - y.sell.t);
 }
 
@@ -248,12 +346,24 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
         if (stock && stock < units) { units = stock; cap = "stock"; }
         if (demand && demand < units) { units = demand; cap = "demand"; }
         if (ask.budget > 0 && Math.floor(ask.budget / pay) < units) { units = Math.floor(ask.budget / pay); cap = "budget"; }
-        if (units <= 0) continue;
-        out.push({
+        if (units <= 0 || (ask.min && units * (get - pay) < ask.min && !pinned)) continue;
+        const dist = at && to ? w.dist(at.id, to.id) : undefined;
+        const r: Route = {
           commodity: m.commodities[c], buy: b, sell: s, at, to, units, cap, cost: units * pay,
           profit: units * (get - pay), low: units * (s.sell[LO] - b.buy[HI]), mean: units * (s.sell[MEAN] - b.buy[MEAN]), high: units * (s.sell[HI] - b.buy[LO]),
-          dist: at && to ? w.dist(at.id, to.id) : undefined,
-        });
+          dist,
+        };
+        const h = !ask.pace || !at || !to ? undefined : w.hops ? w.hops(at.id, to.id) : dist !== undefined ? { legs: [dist], jumps: 0 } : undefined;
+        if (h && ask.pace) {
+          r.hops = h.legs.filter((x) => x > 0).length; r.jumps = h.jumps; r.fly = flight(h, ask.pace);
+          r.secs = 2 * r.fly + handling(units, boxOf(r), ask.pace.handling) + 2 * ask.pace.stop;
+        }
+        const flat = (p: Spread) => p[LO] === p[HI], oldest = [b.day, s.day].filter(Boolean).sort()[0];
+        const old = ask.pace?.today && oldest ? (age(oldest, new Date(`${ask.pace.today}T00:00:00Z`)) ?? 0) > STALE_DAYS : false;
+        r.thin = (flat(b.buy) && flat(s.sell)) || old;
+        if (at) r.lead = leadOf(w, ask, at.id);
+        r.trust = trustOf((r.jumps ?? 0) + (r.lead?.jumps ?? 0), r.thin, ask.pace);
+        out.push(r);
       }
     }
   }
@@ -270,10 +380,20 @@ export interface Loop {
   cost: number;
   /** metres all the way round; undefined when a leg's distance is unknown */
   dist: number | undefined;
+  /** seconds all the way round: every leg flown once and loaded, a stop at every place; quantum hops and jumps */
+  secs?: number; hops?: number; jumps?: number;
+  /** a leg with thin prices; the score's multiplier (every jump of the loop, thin once) */
+  thin?: boolean; trust?: number;
+  /** with a place to start from: the flight to the loop's first place, which is the one quickest to reach */
+  lead?: Lead;
 }
-export const MIN_STOPS = 2, MAX_STOPS = 5, MAX_LOOPS = 20;
+export const MIN_STOPS = 2, MAX_STOPS = 8, MAX_LOOPS = 20;
+/** `stops` = this: loops of every length from MIN_STOPS to MAX_STOPS, the best of all of them */
+export const ANY_STOPS = 0;
 /** legs tried out of each place (its best ones): keeps five places quick */
 const FAN = 7;
+/** fewer legs a place for longer loops, so the search stays quick: 8 places is the most that does */
+const fanOf = (n: number) => (n <= 5 ? FAN : n === 6 ? 5 : n === 7 ? 4 : 3);
 
 /**
  * The best round trips over `stops` places (2 = there and back): at every place the hold is sold and filled again
@@ -281,21 +401,25 @@ const FAN = 7;
  * is the best pair of `routes` between its two places, so the hold, the money, the price of the month, the system
  * and the ship's limits apply to each; the money is the same for every leg (profit made on the way is not spent).
  * `from` = the place to start at; `to` = a place the loop must pass; `commodity` = every leg carries it. Not every
- * order of places is tried: from each place only its FAN best legs.
+ * order of places is tried: from each place only its best legs (7 up to five places, 5, 4 and 3 for six, seven and
+ * eight), so the loops are the best found, not proven the best. `stops` = ANY_STOPS: every length, ranked together.
  */
 export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
-  const n = Math.min(Math.max(Math.round(stops) || MIN_STOPS, MIN_STOPS), MAX_STOPS);
+  const any = Math.round(stops) === ANY_STOPS && stops !== undefined && !Number.isNaN(stops);
+  const lengths = any ? Array.from({ length: MAX_STOPS - MIN_STOPS + 1 }, (_, i) => MIN_STOPS + i) : [Math.min(Math.max(Math.round(stops) || MIN_STOPS, MIN_STOPS), MAX_STOPS)];
   // the best leg between every two places, whatever the filter on the ends: those are the loop's, not a leg's
   const best = new Map<string, Map<string, Route>>();
-  for (const r of pairs(m, w, { ...ask, from: "", to: "" })) {
+  for (const r of pairs(m, w, { ...ask, from: "", to: "", start: "" })) {
     if (!r.at || !r.to || r.profit <= 0) continue;
     let row = best.get(r.at.id);
     if (!row) best.set(r.at.id, (row = new Map()));
     const was = row.get(r.to.id);
     if (!was || r.profit > was.profit || (r.profit === was.profit && (r.buy.t - was.buy.t || r.sell.t - was.sell.t || r.buy.c - was.buy.c) < 0)) row.set(r.to.id, r);
   }
-  const fan = new Map([...best].map(([id, row]) => [id, [...row.values()].sort((x, y) => y.profit - x.profit || x.to!.id.localeCompare(y.to!.id)).slice(0, FAN)]));
+  const sorted = new Map([...best].map(([id, row]) => [id, [...row.values()].sort((x, y) => y.profit - x.profit || x.to!.id.localeCompare(y.to!.id))]));
   const found = new Map<string, Loop>();
+  for (const n of lengths) {
+  const fan = new Map([...sorted].map(([id, row]) => [id, row.slice(0, fanOf(n))]));
   const walk = (start: string, legs: Route[], seen: Set<string>) => {
     const here = legs.length ? legs[legs.length - 1].to!.id : start;
     if (legs.length === n - 1) {
@@ -306,13 +430,24 @@ export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
       // one loop whichever place it is entered at, unless a start was asked for
       const ids = all.map((l) => l.at!.id);
       const first = ask.from ? 0 : ids.indexOf([...ids].sort()[0]);
-      const turned = [...all.slice(first), ...all.slice(0, first)];
+      let turned = [...all.slice(first), ...all.slice(0, first)];
       const key = turned.map((l) => `${l.at!.id}:${l.buy.c}`).join(">");
       if (found.has(key)) return;
+      // every place of a loop is a buy place, so it can be entered anywhere: at the place quickest to reach from the start
+      const leads = turned.map((l) => leadOf(w, ask, l.at!.id));
+      let lead = leads[0];
+      if (!ask.from && ask.start) {
+        const near = leads.reduce((b, l, i) => (l && (b < 0 || l.secs < leads[b]!.secs) ? i : b), -1);
+        if (near > 0) { turned = [...turned.slice(near), ...turned.slice(0, near)]; lead = leads[near]; }
+      }
       const sum = (f: (l: Route) => number) => turned.reduce((a, l) => a + f(l), 0);
       found.set(key, {
         legs: turned, profit: sum((l) => l.profit), low: sum((l) => l.low), mean: sum((l) => l.mean), high: sum((l) => l.high),
         cost: Math.max(...turned.map((l) => l.cost)), dist: turned.every((l) => l.dist !== undefined) ? sum((l) => l.dist!) : undefined,
+        ...(ask.pace && turned.every((l) => l.fly !== undefined) ? {
+          secs: sum((l) => l.fly! + handling(l.units, boxOf(l), ask.pace!.handling) + ask.pace!.stop), hops: sum((l) => l.hops ?? 0), jumps: sum((l) => l.jumps ?? 0),
+        } : {}),
+        thin: turned.some((l) => l.thin), trust: trustOf(sum((l) => l.jumps ?? 0) + (lead?.jumps ?? 0), turned.some((l) => !!l.thin), ask.pace), lead,
       });
       return;
     }
@@ -324,7 +459,8 @@ export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
     }
   };
   for (const start of ask.from ? [ask.from] : [...best.keys()].sort()) walk(start, [], new Set([start]));
-  const key = ask.sort === "gm" ? (l: Loop) => perGmOf(l.profit, l.dist) : ask.sort === "margin" ? (l: Loop) => l.profit / l.cost : (l: Loop) => l.profit;
+  }
+  const key = keyOf(ask.sort);
   return [...found.entries()].sort(([ka, x], [kb, y]) => key(y) - key(x) || y.profit - x.profit || ka.localeCompare(kb)).slice(0, MAX_LOOPS).map(([, l]) => l);
 }
 
@@ -350,17 +486,27 @@ export const STALE_DAYS = 30;
 // --- saved state and the link -----------------------------------------------------------------------------------
 
 export const LS_KEY = "lab:trade:v1";
-export interface TradeState extends Omit<Ask, "need"> {
+export interface TradeState extends Omit<Ask, "need" | "pace" | "min"> {
+  /** least profit of a route at the chosen price, 0 = none */
+  min: number;
+  /** seconds through a jump point, and at each stop: what the files do not give */
+  tunnel: number; stop: number;
+  /** percent off the score per jump to another system */
+  jump: number;
+  /** where the ship is now, a map place id; "" = not said */
+  start: string;
   /** ship id of cargo.json, "" = none (hold typed in) */
   ship: string;
   /** with a ship: only the places and boxes it can use */
   fit: boolean;
-  /** places of a round trip */
+  /** places of a round trip, ANY_STOPS = every length */
   stops: number;
+  /** what the round trips are ranked by, apart from the routes */
+  lsort: Sort;
   /** with a ship: the modules in it, as "0" or "0.1" (places in the ship's list of cargo.json), "" = as delivered */
   mods: string;
 }
-export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "profit", commodity: "", from: "", to: "", sys: "", mods: "" };
+export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, start: "", mods: "" };
 const ID = /^[A-Za-z0-9_:.-]{1,80}$/;
 
 export function cleanState(v: unknown): TradeState {
@@ -368,20 +514,22 @@ export function cleanState(v: unknown): TradeState {
   const id = (x: unknown) => (typeof x === "string" && ID.test(x) ? x : "");
   const n = (x: unknown, top: number, d: number) => { const k = Math.floor(Number(x)); return Number.isFinite(k) && k >= 0 && k <= top ? k : d; };
   return {
-    ship: id(o.ship), fit: !(o.fit === false || o.fit === "0"), stops: Math.max(n(o.stops, MAX_STOPS, DEFAULT.stops), MIN_STOPS), scu: n(o.scu, MAX_SCU, DEFAULT.scu) || DEFAULT.scu, budget: n(o.budget, MAX_BUDGET, 0),
+    ship: id(o.ship), fit: !(o.fit === false || o.fit === "0"), stops: o.stops === ANY_STOPS || o.stops === "0" || o.stops === "any" ? ANY_STOPS : Math.max(n(o.stops, MAX_STOPS, DEFAULT.stops), MIN_STOPS),
+    lsort: SORTS.includes(o.lsort as Sort) ? (o.lsort as Sort) : DEFAULT.lsort, scu: n(o.scu, MAX_SCU, DEFAULT.scu) || DEFAULT.scu, budget: n(o.budget, MAX_BUDGET, 0),
     basis: BASES.includes(o.basis as Basis) ? (o.basis as Basis) : DEFAULT.basis, sort: SORTS.includes(o.sort as Sort) ? (o.sort as Sort) : DEFAULT.sort,
     commodity: str(o.commodity, 80), from: id(o.from), to: id(o.to), sys: typeof o.sys === "string" && /^[A-Za-z]{1,20}$/.test(o.sys) ? o.sys : "",
+    min: n(o.min, MAX_BUDGET, 0), tunnel: n(o.tunnel, MAX_SECS, DEFAULT.tunnel), stop: n(o.stop, MAX_SECS, DEFAULT.stop), jump: n(o.jump, MAX_JUMP_RISK, DEFAULT.jump), start: id(o.start),
     mods: id(o.ship) && typeof o.mods === "string" && /^\d{1,2}(\.\d{1,2}){0,7}$/.test(o.mods) ? o.mods : "",
   };
 }
 
-const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod"];
+const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start"];
 /** the link's settings when it carries any, else what was saved. A link is a whole view: what it leaves out is the default. */
 export function parseState(search: string, saved: unknown): TradeState {
   const q = new URLSearchParams(search);
   if (!KEYS.some((k) => q.has(k))) return cleanState(saved);
   const g = (k: string) => q.get(k) ?? undefined;
-  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod") });
+  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start") });
 }
 
 /** "?ship=MISC_Hull_C&scu=4608&c=Carbon&from=…": only what differs from the default, "" for the default view */
@@ -398,11 +546,26 @@ export function toQuery(s: TradeState): string {
   if (s.from) q.set("from", s.from);
   if (s.to) q.set("to", s.to);
   if (s.sys) q.set("sys", s.sys);
-  if (s.stops !== DEFAULT.stops) q.set("stops", String(s.stops));
+  if (s.stops !== DEFAULT.stops) q.set("stops", s.stops === ANY_STOPS ? "any" : String(s.stops));
+  if (s.lsort !== DEFAULT.lsort) q.set("lsort", s.lsort);
+  if (s.min) q.set("min", String(s.min));
+  if (s.tunnel !== DEFAULT.tunnel) q.set("tunnel", String(s.tunnel));
+  if (s.stop !== DEFAULT.stop) q.set("stop", String(s.stop));
+  if (s.jump !== DEFAULT.jump) q.set("jump", String(s.jump));
+  if (s.start) q.set("start", s.start);
   const t = q.toString();
   return t ? `?${t}` : "";
 }
 
 export const auec = (v: number) => `${Math.round(v).toLocaleString("en-US")} aUEC`;
 export const num = (v: number) => Math.round(v).toLocaleString("en-US");
+/** "2 h 05 min", "18 min", "45 s": how long a round takes */
+export function fmtTime(s: number | undefined): string {
+  if (s === undefined || !isFinite(s) || s <= 0) return "—";
+  const m = Math.round(s / 60);
+  return s < 90 ? `${Math.round(s)} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+/** "2 hops · 1 jump" */
+export const fmtHops = (hops: number | undefined, jumps: number | undefined) =>
+  (hops === undefined ? "" : `${hops} hop${hops === 1 ? "" : "s"}${jumps ? ` · ${jumps} jump${jumps === 1 ? "" : "s"}` : ""}`);
 export const fmtDist = (m: number | undefined) => (m === undefined || !isFinite(m) || m <= 0 ? "—" : m >= 1e9 ? `${(m / 1e9).toFixed(m >= 1e10 ? 1 : 2)} Gm` : m >= 1e6 ? `${(m / 1e6).toFixed(1)} Mm` : `${Math.round(m / 1000)} km`);

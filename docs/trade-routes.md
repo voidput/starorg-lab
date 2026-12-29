@@ -53,8 +53,9 @@ baked lowest and highest and widens them by the new report. If UEX does not answ
 `routes` (`src/trade/model.ts`): every buy-here-sell-there pair of one commodity that pays at the chosen price, best
 first, at most 150. The load is the hold, cut to the stock on offer, to what the buyer took, and to what the money
 buys (the cut is marked). Stock and demand are the last report, else the month's mean; 0 means not reported and cuts
-nothing. A losing pair is shown only when commodity, start and destination are all set. Ranking: profit, profit per
-Gm (a hop under 1 Gm counts as 1 Gm), or profit per aUEC spent.
+nothing. A losing pair is shown only when commodity, start and destination are all set. **Least profit** leaves out
+routes that pay less at the chosen price. Ranking: best overall (default, below), profit per hour, profit, profit
+per Gm (a hop under 1 Gm counts as 1 Gm), or profit per aUEC spent.
 
 Distance (`src/trade/world.ts`) is the straight line between the two map places; across systems, to the gateway of
 the other system and on from that system's gateway, the jump counting as nothing. Same rule as the hauling page.
@@ -63,9 +64,49 @@ The table gives, per route: SCU carried, **investment** (what the load costs to 
 the month's worst, mean and best prices as three columns (plus the last report when that is the price chosen), and
 the return (profit per aUEC invested).
 
+## Round time, per hour, best overall
+
+A round is one full turn of a route: auto-load, quantum out, unload, quantum back empty, with a stop at each end.
+
+- **Quantum** (`flight`): per hop the drive's spool-up plus `travelTime` of `src/snares/lib/kinematics.ts`
+  (accelerate at the mean of the two stage rates, cruise, brake), a cooldown between hops, and the jump time per jump
+  point. Same system = one hop; another system = a hop to the gateway, the jump, a hop on (`hops` in `world.ts`).
+  A planet in the way that forces an extra hop is not modelled.
+- **Drive**: the ship's as delivered (`qd`, `qdn` of `cargo.json`, from game-ships and game-ship-components). With a
+  hold typed in and no ship: the drive most ships are delivered with (`drive` of `cargo.json`), named on the page.
+- **Loading** (`handling`): the game's auto-loading seconds of `cargo.json` `loading`, base plus a time per box, in
+  the largest box both terminals trade the commodity in, at both ends. The auto-loading fee is not taken off the
+  profit.
+- **Not in the game files, so editable** (rail, "Round time"): seconds at each stop (landing or docking, terminal,
+  take-off, atmosphere; default 300) and seconds per jump point (default 120). Links carry them as `stop`, `tunnel`.
+- **Per hour** = profit at the chosen price / round seconds x 3600.
+- **Best overall** (`scoreOf`) = worst-price profit x (worst-price profit / investment) / fourth root of the round's
+  hours, x trust. A sure profit for little money leads; time counts a little (sixteen times the time halves the
+  score). A route that loses at the month's worst prices ranks below every one that does not; a route whose distance
+  the map cannot give has no time and ranks last, under this and under per hour.
+- **Trust**: x (1 - jump risk) for every jump to another system (rail field "Jump risk", default 40 %, link key
+  `jump`), and x 0.8 for **thin** prices. The jump cut is a chosen setting: piracy and how dangerous a system is are
+  not in the data. Thin = one price all month at both ends, or a report older than 30 days. UEX's report counts
+  (`*_users_rows`) are 0 on nearly every row, so one report cannot be told from a steady price; the page says so.
+- **Risk** (`riskOf`): low when the worst prices still pay 75 % of the mean profit, high under 40 % or at a loss,
+  medium between; never low with a jump or thin prices.
+- **Where you are now** (`start`, any map place with a position, not a filter): the one flight to the buy place is
+  shown as "To start"; its time is added once to the score's time and its jumps take the jump cut. A round trip is
+  entered at the place quickest to reach (every place of a loop is a buy place). Unknown position: shown as unknown.
+- A round trip's time is every leg flown once and loaded, plus a stop at every place.
+
+Check value: Hull C (Kama), 22.88 Gm in one hop comes to about 2.5 min here; the Codex `travel` tool gives 156 s
+using stage-one acceleration only.
+
 ## Round trips
 
-`loops`: the best loops over 2 to 5 places (2 = there and back). At each place the hold is sold and filled again with
+`loops`: the best loops found over 2 to 8 places (2 = there and back), or over every length at once ("Any length",
+`stops=any`), with their own sort (`lsort`, same choices as the routes, best overall by default). Up to five places
+7 legs are tried from each place, then 5, 4 and 3 for six, seven and eight: eight is the most the search does while
+the page stays quick (about 1.6 s for every length), so longer loops are the best found, not proven best. A loop's
+return is its profit over the most money tied up at once (the dearest leg). Best overall scores a trip on its worst-price
+profit a leg (total / legs), so a trip padded with weak legs does not beat a short good one. The loop tables follow the fields a
+moment behind (`useDeferredValue`). At each place the hold is sold and filled again with
 what pays best to the next place; the last leg ends where the first began; every leg carries cargo; no place is passed
 twice. A leg is the best pair between its two places under the same hold, money, price and ship limits. Limits of the
 search, said on the page: the money is the same for every leg (profit made on the way is not spent), and from each
@@ -103,8 +144,13 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `from`, `to` | map place ids (`map.json` locations) |
 | `sys` | both ends inside `Stanton`, `Pyro` or `Nyx` |
 | `price` | `low`, `mean` (default), `high`, `last` |
-| `sort` | `profit` (default), `gm`, `margin` |
-| `stops` | places of a round trip, 2 to 5 (default 3) |
+| `sort` | `score` (default, best overall), `hour`, `profit`, `gm`, `margin` |
+| `min` | least profit of a route in aUEC |
+| `stop`, `tunnel` | seconds at each stop (default 300) and per jump point (default 120) |
+| `stops` | places of a round trip, 2 to 8 (default 3), or `any` |
+| `lsort` | sort of the round trips, same values as `sort` |
+| `jump` | percent off the score per jump to another system (default 40) |
+| `start` | where the ship is now, a map place id; not a filter |
 | `fit` | `0` = ignore the ship's limits |
 
 Every key is optional. A link with any of them is a whole view: what it leaves out is the default, the saved view

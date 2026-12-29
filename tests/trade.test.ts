@@ -3,7 +3,7 @@
 // Run: node --no-warnings tests/trade.test.ts
 import { readFileSync } from "node:fs";
 import {
-  age, board, buyAt, cleanState, DEFAULT, demandOf, fromUex, loops, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
+  age, ANY_STOPS, board, buyAt, cleanState, DEFAULT, demandOf, driveOf, flight, fmtHops, fmtTime, fromUex, handling, loops, perHour, riskOf, scoreOf, type Pace, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
   type Ask, type Loop, type Market, type World,
 } from "../src/trade/model.ts";
 
@@ -119,7 +119,7 @@ eq(loops(ring, rw, ask({ scu: 10, from: "b" }), 3).map(path), ["b-Y c-Z a-X"], "
 eq(loops(ring, rw, ask({ scu: 10, to: "c" }), 2), [], "a place the loop must pass, and does not");
 eq(loops(ring, rw, ask({ scu: 10, commodity: "Y" }), 2), [], "one commodity on every leg: no way back");
 eq(loops(ring, rw, ask({ scu: 10 }), 4), [], "more places than trade with each other");
-eq([loops(ring, rw, ask({ scu: 10 }), 9).length, loops(ring, rw, ask({ scu: 10 }), 0).map(path)], [0, ["a-X b-Y"]], "the count of places is kept between 2 and 5");
+eq([loops(ring, rw, ask({ scu: 10 }), 9).length, loops(ring, rw, ask({ scu: 10 }), 1).map(path), loops(ring, rw, ask({ scu: 10 }), ANY_STOPS).map(path)], [0, ["a-X b-Y"], ["a-X b-Y c-Z", "a-X b-Y"]], "the count of places is kept between 2 and 8; any = every length together");
 eq(loops(ring, rw, ask({ scu: 10, need: { dock: true, pad: 0, box: 0 } }), 3), [], "the ship's limits hold on every leg");
 
 // --- one commodity's board ---
@@ -188,7 +188,63 @@ const took = performance.now() - t0;
 ok(round.length > 0 && round.length <= MAX_LOOPS && round.every((l) => l.legs.length === 5 && new Set(l.legs.map((x) => x.at!.id)).size === 5 && l.legs.every((x, i) => x.to!.id === l.legs[(i + 1) % 5].at!.id)), "baked loops of five places close and pass no place twice");
 ok(took < 3000, `five-place loops over the baked market took ${Math.round(took)} ms`);
 eq(parseState("?stops=5", {}).stops, 5, "the loop's places are in the link");
-eq([cleanState({ stops: 1 }).stops, cleanState({ stops: 9 }).stops, toQuery({ ...DEFAULT, stops: 4 })], [2, 3, "?stops=4"], "places kept between 2 and 5");
+eq([cleanState({ stops: 1 }).stops, cleanState({ stops: 9 }).stops, cleanState({ stops: 8 }).stops, toQuery({ ...DEFAULT, stops: 4 }), toQuery({ ...DEFAULT, stops: ANY_STOPS, lsort: "hour" }), parseState("?stops=any&lsort=hour", {}).stops, parseState("?stops=any&lsort=hour", {}).lsort],
+  [2, 3, 8, "?stops=4", "?stops=any&lsort=hour", 0, "hour"], "places kept between 2 and 8, or any; the round trips have their own sort");
+
+// --- round time ---
+// Hull C as delivered (Kama), Area18 -> Lorville 22.88 Gm: the Codex travel tool says 156 s with spool, on stage one alone
+const kama = driveOf([532468700, 4259250, 5427125, 9.3, 24])!;
+const pace: Pace = { drive: kama, tunnel: 120, stop: 300, handling: { load: 120, unload: 120, box: { "32": [18, 18, 680], "8": [8, 8, 190] } } };
+const one = flight({ legs: [22.88e9], jumps: 0 }, pace);
+ok(one > 130 && one < 160, `one hop of 22.88 Gm with the Kama is about 2.5 min, got ${one.toFixed(1)} s`);
+eq(Math.round(flight({ legs: [22.88e9, 22.88e9], jumps: 1 }, pace) - 2 * one), 144, "a jump adds the tunnel and a cooldown between the two hops");
+eq([flight({ legs: [], jumps: 0 }, pace), flight({ legs: [0], jumps: 0 }, pace)], [0, 0], "no way to go, no time");
+eq([driveOf([1, 2, 3]), driveOf([1, 2, 3, 0, 5]), driveOf("x")], [undefined, undefined, undefined], "not a drive");
+eq([handling(4608, 32, pace.handling), handling(100, 8, pace.handling), handling(100, 8, undefined), handling(0, 8, pace.handling)], [240 + 144 * 36, 240 + 13 * 16, 0, 0], "auto-loading: a base and a time per box, both ends");
+const timed = routes(m, world, ask({ commodity: "Carbon", pace }))[0];
+eq([timed.hops, timed.jumps, Math.round(timed.secs! - (2 * timed.fly! + handling(timed.units, 32, pace.handling) + 600))], [1, 0, 0], "a round: out and back, loading, a stop at each end");
+ok(routes(m, world, ask({ commodity: "Carbon" }))[0].secs === undefined, "no pace asked, no time");
+eq([perHour(3600, 1800), perHour(1, undefined), scoreOf(100, 100, undefined), scoreOf(7200, 7200, 3600), scoreOf(7200, 1800, 3600), scoreOf(7200, 7200, 16 * 3600), scoreOf(7200, 7200, 3600, 0.6)],
+  [7200, undefined, null, 7200, 28800, 3600, 4320], "best overall: worst profit x return; a quarter of the money is four times the score, sixteen times the time halves it, trust cuts it");
+ok(scoreOf(-5, 100, 3600) < scoreOf(1, 1e9, 1e9) && scoreOf(-5, 100, 3600) > scoreOf(100, 100, undefined), "a loss at the worst prices ranks under every gain, an unknown time last");
+eq([riskOf({ low: 80, mean: 100 }), riskOf({ low: 50, mean: 100 }), riskOf({ low: 30, mean: 100 }), riskOf({ low: -1, mean: 100 }), riskOf({ low: 100, mean: 100, jumps: 1 }), riskOf({ low: 100, mean: 100, thin: true }), riskOf({ low: 30, mean: 100, jumps: 1 })],
+  ["low", "medium", "high", "high", "medium", "medium", "high"], "risk: the worst prices against the mean; a jump or thin prices are never low");
+// near and far: the same profit, the near place first by hour and overall; unknown distance last
+const NF = parseMarket({ source: "t", url: "", fetched: "2026-01-01T00:00:00Z", range: "month", commodities: ["X"], terminals: [[1, "a"], [2, "near"], [3, "far"], [4, "lost"]],
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 20, 20, 20, 20, 0, 0], [0, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 21, 21, 21, 21, 0, 0], [0, 3, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 30, 30, 30, 30, 0, 0]] });
+const nfSpots: Record<number, string> = { 1: "a", 2: "near", 3: "far", 4: "lost" };
+const nf: World = { spot: (t) => ({ id: nfSpots[t], name: nfSpots[t], sys: "S" }), dist: (a, b) => (a === "lost" || b === "lost" ? undefined : a === "far" || b === "far" ? 60e9 : 1e9),
+  hops: (a, b) => (a === "lost" || b === "lost" ? undefined : a === "far" || b === "far" ? { legs: [30e9, 30e9], jumps: 1 } : { legs: [1e9], jumps: 0 }) };
+const order = (sort: Ask["sort"]) => routes(NF, nf, ask({ scu: 100, sort, pace })).map((r) => r.to!.id).join(" ");
+eq([order("profit"), order("hour"), order("score")], ["lost far near", "near far lost", "near far lost"], "time ranks the near place first and the unknown distance last");
+// the far place pays 10 % more for a jump and twice the time: the jump cut decides, and with no cut the profit does
+const nfRoutes = (jumpRisk: number) => routes(NF, nf, ask({ scu: 100, sort: "score", pace: { ...pace, jumpRisk } }));
+eq([nfRoutes(40).map((r) => r.to!.id).join(" "), nfRoutes(0).map((r) => r.to!.id).join(" "), nfRoutes(40).map((r) => [r.thin, Math.round(r.trust! * 100)])], ["near far lost", "far near lost", [[true, 80], [true, 48], [true, 80]]], "a jump to another system cuts the score; one price all month is thin");
+// where the ship is now: the way to the buy place is shown and counts; a loop is entered at its nearest place
+const led = routes(NF, nf, ask({ scu: 100, sort: "score", pace, start: "far" }))[0];
+ok(led.lead?.hops === 2 && led.lead.jumps === 1 && led.lead.secs > 0 && Math.round(led.trust! * 100) === 48, "a start: the flight to the buy place, its jump cut too");
+ok(routes(NF, nf, ask({ scu: 100, pace, start: "lost" }))[0].lead === undefined && routes(NF, nf, ask({ scu: 100, pace }))[0].lead === undefined, "a start the map cannot place, or none: no way to the start");
+const rwh: World = { ...rw, hops: (a, b) => (a === b ? { legs: [], jumps: 0 } : { legs: [a === "c" || b === "c" ? 1e9 : 10e9], jumps: 0 }) };
+eq([loops(ring, rwh, ask({ scu: 10, pace, start: "c" }), 3).map(path), loops(ring, rwh, ask({ scu: 10, pace }), 3).map(path), loops(ring, rwh, ask({ scu: 10, pace, start: "c" }), 3)[0].lead?.secs], [["c-Z a-X b-Y"], ["a-X b-Y c-Z"], 0], "a loop starts at the place nearest to the ship");
+eq(routes(NF, nf, ask({ scu: 100, sort: "score", pace })).map((r) => [r.hops, r.jumps]), [[1, 0], [2, 1], [undefined, undefined]], "hops and jumps of a route");
+eq(routes(NF, nf, ask({ scu: 100, min: 1050 })).map((r) => r.to!.id), ["lost", "far"], "a least profit leaves the small routes out");
+eq([fmtTime(45), fmtTime(1080), fmtTime(7500), fmtTime(undefined), fmtHops(2, 1), fmtHops(1, 0), fmtHops(undefined, 0)], ["45 s", "18 min", "2 h 05 min", "—", "2 hops · 1 jump", "1 hop", ""], "times and hops as text");
+const timedLoop = loops(ring, rw, ask({ scu: 10, pace }), 3)[0];
+ok(timedLoop.secs !== undefined && timedLoop.hops === 3 && Math.abs(timedLoop.secs - timedLoop.legs.reduce((a, l) => a + l.fly! + handling(l.units, 32, pace.handling) + 300, 0)) < 1e-6, "a round trip's time: every leg flown and loaded, a stop at every place");
+eq([toQuery({ ...DEFAULT, min: 50000, tunnel: 90, stop: 0 }), parseState("?min=50000&tunnel=90&stop=0", {}).stop, cleanState({ tunnel: 99999 }).tunnel, DEFAULT.sort], ["?min=50000&tunnel=90&stop=0", 0, 120, "score"], "least profit and the time estimates are in the link; best overall is the default");
+eq([toQuery({ ...DEFAULT, jump: 25, start: "RR_HUR_LEO" }), parseState("?jump=25&start=RR_HUR_LEO", {}).jump, parseState("?start=RR_HUR_LEO", {}).start, cleanState({ jump: 300 }).jump], ["?jump=25&start=RR_HUR_LEO", 25, "RR_HUR_LEO", 40], "the jump risk and the start are in the link");
+// a good there-and-back against the same two places padded with a weak third leg: any length keeps the short one first
+const PAD = parseMarket({ ...RAW, commodities: ["X", "Y", "Z"], terminals: [[1, "A"], [2, "B"], [3, "C"]],
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0],
+    [1, 1, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [1, 0, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0], [1, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 61, 61, 61, 61, 0, 0],
+    [2, 2, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [2, 0, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 11, 11, 11, 11, 0, 0]] });
+eq([loops(PAD, rw, ask({ scu: 10, sort: "score", pace }), ANY_STOPS).map((l) => l.legs.length), loops(PAD, rw, ask({ scu: 10, sort: "profit", pace }), ANY_STOPS).map((l) => l.legs.length)], [[2, 3], [3, 2]], "best overall is neutral to length: a weak extra leg does not lift a trip; by profit it does");
+const tAny = performance.now();
+const anyLen = loops(baked, { spot: (t) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 }, ask({ scu: 96, sort: "score", pace }), ANY_STOPS);
+const tookAny = performance.now() - tAny;
+ok(anyLen.length > 0 && anyLen.every((l) => l.legs.length >= 2 && l.legs.length <= 8 && l.legs.every((x, i) => x.to!.id === l.legs[(i + 1) % l.legs.length].at!.id)), "loops of any length close");
+ok(tookAny < 6000, `loops of every length over the baked market took ${Math.round(tookAny)} ms`);
+console.log(`  loops of every length: ${Math.round(tookAny)} ms, lengths ${[...new Set(anyLen.map((l) => l.legs.length))].sort().join(",")}`);
 
 if (fails) { console.error(`trade: ${fails} failed`); process.exit(1); }
 console.log("trade: all ok");

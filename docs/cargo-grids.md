@@ -37,6 +37,10 @@ grid drawn as a bay of cells with the boxes that go in it. Home card group: Ship
 
 ## Where the numbers come from
 
+**Quantum drive.** `build_cargo.py` also bakes each ship's drive as delivered (`qd` = speed, both stage
+accelerations, spool-up, cooldown; `qdn` its name) and the most common one as `drive`, for the trade page's round
+times ([trade-routes.md](trade-routes.md)). This page does not use them.
+
 **Modules.** A ship's own grids are those of its loadout as delivered. A ship port that carries a Module item (the
 Galaxy's module bay, the Retaliator's front and rear bays) takes any module with the same tags; a module's cargo
 grids are the CargoGrid items in the module's own loadout, however deep. `build_cargo.py` bakes them as the ship's

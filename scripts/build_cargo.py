@@ -27,6 +27,12 @@ takes any module with the same tags. A module's cargo grids are the CargoGrid it
 deep (a grid on the module's lift counts). They are baked as `mods` beside the ship's own grids, one entry per
 module that adds cargo and is not the one fitted as delivered; a ship whose only cargo is in modules is baked too.
 
+Quantum drive: each ship's drive as delivered (game-ships loadout.quantumDrives, joined by record name to
+game-ship-components quantumDrives[].stats) as `qd` = [drive speed m/s, stage one and stage two acceleration m/s2,
+spool-up seconds, cooldown seconds] with its name `qdn`, for the trade page's round times. `drive` at the top is
+the one most ships are delivered with, used for a hold typed in without a ship. Left out when the components
+dataset is missing or of another build.
+
 Checks, each fatal: a grid whose size is not whole cells, and a ship whose grids do not add up to its
 totals.cargoScu. A grid item with no container record holds nothing and is listed (the Hull A's cargo plate, the
 Javelin's grids); a ship left with no cargo is not baked.
@@ -285,6 +291,10 @@ def bake(channel: str) -> tuple[dict, list[str]]:
     ent = entity_index(rec)
     by_id = {v["recordName"].split(".")[-1]: v for v in ships_ds["vehicles"]}
     by_tags = module_index(ent)
+    comps = dataset(ddir, "game-ship-components.json", build) or {}
+    drives = {d["recordName"].split(".")[-1]: d for d in comps.get("quantumDrives") or [] if d.get("stats")}
+    QD = ("driveSpeed", "stageOneAccelRate", "stageTwoAccelRate", "spoolUpTime", "cooldownTime")
+    fitted_drives: dict[str, int] = {}
 
     ships, left_out = [], []
     for s in ttk["ships"]:
@@ -311,12 +321,21 @@ def bake(channel: str) -> tuple[dict, list[str]]:
             row = {"id": s["id"], "name": s["name"], "role": s.get("role") or "", "scu": scu, "grids": grids}
             if mods:
                 row["mods"] = mods
+            d = next((drives[q["item"]] for q in (v.get("loadout") or {}).get("quantumDrives") or [] if q.get("item") in drives), None)
+            if d and all(isinstance(d["stats"].get(k), (int, float)) and d["stats"][k] > 0 for k in QD):
+                row["qd"], row["qdn"] = [d["stats"][k] for k in QD], d["name"]
+                fitted_drives[d["recordName"].split(".")[-1]] = fitted_drives.get(d["recordName"].split(".")[-1], 0) + 1
             bb = v.get("boundingBox") or {}
             if all(isinstance(bb.get(a), (int, float)) and bb[a] > 0 for a in "xyz"):
                 row["bb"] = [bb[a] for a in "xyz"]
             ships.append(row)
     ships.sort(key=lambda r: r["name"])
     doc = {"channel": channel, "build": build, "cell": CELL, "ships": ships}
+    if fitted_drives:
+        common = drives[min(fitted_drives, key=lambda k: (-fitted_drives[k], k))]
+        doc["drive"] = {"n": common["name"], "v": [common["stats"][k] for k in QD]}
+    else:
+        left_out.append(f"quantum drives: no game-ship-components of build {build}, left out")
     extras = {"loading": loading_rules(ddir, build), "pads": pad_sizes(rec) or None, "places": service_places(ddir, build)}
     for key, value in extras.items():
         if value:

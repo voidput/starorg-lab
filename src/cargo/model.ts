@@ -7,7 +7,7 @@ export type Vec3 = [number, number, number];
  * `max` / `min` = the largest and smallest item its record lists, in cells (min only when above one cell) */
 export interface Grid { n: string; d: Vec3; c: number; max?: Vec3; min?: Vec3 }
 /** `bb` = the ship's bounding box in metres (x, y, z as its record gives them) */
-export interface Ship { id: string; name: string; role: string; scu: number; grids: Grid[]; bb?: Vec3; mods?: Mod[] }
+export interface Ship { id: string; name: string; role: string; scu: number; grids: Grid[]; bb?: Vec3; mods?: Mod[]; qd?: number[]; qdn?: string }
 /** a module a ship can swap in for more cargo: `p` = the bay it goes in, `n` = its name, `scu` = what its grids add */
 export interface Mod { p: string; n: string; scu: number; grids: Grid[] }
 /** the game's auto-loading rules: base seconds to load and unload, base fee in aUEC, and per box size
@@ -20,7 +20,7 @@ export interface Pad { n: string; s: Vec3; l?: string }
  * `at` = the body or station it is at; `land` = its hangars and pads as listed */
 export interface Place { n: string; sys: string; at?: string; fe?: 1; ld?: 1; dk?: 1; land?: string[] }
 export type Service = "fe" | "ld" | "dk";
-export interface CargoData { channel: string; build: string; cell: number; ships: Ship[]; loading?: Loading; pads?: Pad[]; places?: Place[] }
+export interface CargoData { channel: string; build: string; cell: number; ships: Ship[]; loading?: Loading; pads?: Pad[]; places?: Place[]; drive?: { n: string; v: number[] } }
 
 /** box sizes in SCU, small to large: the order of every count list */
 export const SIZES = [1, 2, 4, 8, 16, 24, 32] as const;

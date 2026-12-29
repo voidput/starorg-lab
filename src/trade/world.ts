@@ -7,8 +7,8 @@ const gap = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[
 
 /**
  * Same system: the straight line between the two places (a place with no position of its own stands at its body).
- * Across systems: to the gateway of the other system, plus from that system's gateway on; the jump counts as
- * nothing. undefined when a place has no position or no gateway links the systems.
+ * Across systems: to the gateway of the other system, plus from that system's gateway on; the jump adds no
+ * distance (`hops` counts it, and the two quantum hops either side of it). undefined when a place has no position or no gateway links the systems.
  */
 export function worldOf(ix: Index): World {
   const at = new Map((ix.D.uex?.terminals ?? []).flatMap((t) => (t?.at ? [[t.id, t.at] as const] : [])));
@@ -32,6 +32,14 @@ export function worldOf(ix: Index): World {
       if (!l) return undefined;
       const pads = (l.am ?? []).map((i) => padOfAm[i]).filter((r) => r !== undefined);
       return { id: l.id, name: l.n, sys: l.s, dock: !!l.am?.some((i) => dockAm.has(i)), pad: pads.length ? Math.max(...pads) : undefined };
+    },
+    hops: (a, b) => {
+      if (a === b) return { legs: [], jumps: 0 };
+      const A = ix.byId.get(a), B = ix.byId.get(b), pa = pos(a), pb = pos(b);
+      if (!A || !B || !pa || !pb) return undefined;
+      if (A.s === B.s) return { legs: [gap(pa, pb)], jumps: 0 };
+      const ga = gate(A.s, B.s), gb = gate(B.s, A.s);
+      return ga && gb ? { legs: [gap(pa, ga), gap(gb, pb)], jumps: 1 } : undefined;
     },
     dist: (a, b) => {
       if (a === b) return 0;
