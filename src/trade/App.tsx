@@ -23,7 +23,7 @@ import { Select } from "../ui/Select.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  age, auec, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, riskOf, RISK_LABEL, THIN_TRUST, type Risk, type Lead, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, perHour, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, routes, STALE_DAYS, stockOf, toQuery,
+  age, auec, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, riskOf, RISK_LABEL, THIN_TRUST, HOP_TRUST, TIME_POWER, type Risk, type Lead, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, perHour, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, routes, STALE_DAYS, stockOf, toQuery,
   type Basis, type Cap, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World,
 } from "./model.ts";
 import { worldOf } from "./world.ts";
@@ -45,7 +45,7 @@ const BASIS_TIP: Record<Basis, string> = {
 const COLS: Basis[] = ["low", "mean", "high", "last"];
 const COL_LABEL: Record<Basis, string> = { low: "worst", mean: "mean", high: "best", last: "last" };
 const SORT_LABEL: Record<Sort, string> = { score: "Best overall", hour: "Profit per hour", profit: "Profit", gm: "Profit per Gm", margin: "Profit per aUEC spent" };
-const SCORE_TIP = "Worst-price profit × return on investment ÷ fourth root of the round's hours, cut per jump and for thin prices: a sure profit for little money first, time counts a little";
+const SCORE_TIP = "Profit first, then jumps, then distance and stops: worst-price profit × return on investment, cut per jump to another system, a little per extra quantum hop and for thin prices; time is a tie-break";
 
 /** `cargo` and `need` are the ship's as delivered; `raw` has its modules, `most` its hold with the largest of each bay */
 interface Ship { id: string; name: string; cargo: number; need: Need; raw: CargoShip; most: number }
@@ -77,6 +77,11 @@ function RiskTag({ x }: { x: { low: number; mean: number; jumps?: number; thin?:
 function LeadText({ lead }: { lead: Lead | undefined }) {
   if (!lead) return <span title="The map has no position for one of the two places">—</span>;
   return <>{lead.secs > 0 ? fmtTime(lead.secs) : "here"}{lead.secs > 0 && <span className="block text-xs text-muted">{fmtDist(lead.dist)}{lead.jumps ? ` · ${fmtHops(lead.hops, lead.jumps)}` : ""}</span>}</>;
+}
+/** the commodities of a mixed load after the first, one a line */
+function Parts({ r }: { r: Route }) {
+  if (!r.parts) return null;
+  return <span className="block text-xs text-muted">{r.parts.map((p, i) => <span key={p.commodity} className="block whitespace-nowrap" title={`${p.commodity}: buy ${num(p.cost / p.units)}, sell ${num((p.cost + p.profit) / p.units)} aUEC a SCU`}>{i ? "+ " : ""}{num(p.units)} {p.commodity}</span>)}</span>;
 }
 const signed = (v: number) => `${v < 0 ? "−" : ""}${num(Math.abs(v))}`;
 
@@ -261,10 +266,15 @@ export function App() {
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-budget"><span>Money <span className="text-muted">aUEC</span></span>
             <NumberField id="trade-budget" min={0} max={MAX_BUDGET} step={10000} value={st.budget || null} placeholder="no limit" onValueChange={(n) => set({ budget: n ?? 0 })} className="w-32" />
           </label>
-          <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-min" title="Leave out routes that pay less than this at the chosen price"><span>Least profit <span className="text-muted">aUEC</span></span>
+          <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-min" title="Leave out routes, and round trips with a leg, that pay less than this at the chosen price"><span>Least profit <span className="text-muted">aUEC per leg</span></span>
             <NumberField id="trade-min" min={0} max={MAX_BUDGET} step={10000} value={st.min || null} placeholder="any" onValueChange={(n) => set({ min: n ?? 0 })} className="w-32" />
           </label>
+          <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-minworst" title="Leave out routes, and round trips with a leg, that pay less than this at the month's worst prices: buying at the highest, selling at the lowest."><span>Least worst profit <span className="text-muted">aUEC per leg</span></span>
+            <NumberField id="trade-minworst" min={0} max={MAX_BUDGET} step={10000} value={st.minLow || null} placeholder="any" onValueChange={(n) => set({ minLow: n ?? 0 })} className="w-32" />
+          </label>
         </div>
+        <Checkbox className="mt-2" label={<span className="text-sm">Mix commodities to fill the hold</span>} checked={st.mix} onCheckedChange={(mix) => set({ mix })}
+          help="Where a commodity runs short (its stock, or what the buyer takes), the rest of the hold is filled with the other commodities going between the same two places, best-paying first, however little they pay. Off with a commodity picked." />
         {st.ship && !ship && <Note><b>{st.ship}</b> is not in the Lab's ship list; the hold is as typed.</Note>}
         {ship && <Checkbox className="mt-2" label={<span className="text-sm">Only where the {ship.name.replace(/^\S+ /, "")} can load</span>} checked={st.fit} onCheckedChange={(fit) => set({ fit })} />}
         {ship && Array.isArray(ship.raw.mods) && ship.raw.mods.length > 0 && (
@@ -367,11 +377,11 @@ export function App() {
                       const only = st.commodity.toLowerCase() === r.commodity.toLowerCase() && !!r.at && st.from === r.at.id && !!r.to && st.to === r.to.id;
                       return (
                         <tr key={`${r.buy.c}:${r.buy.t}:${r.sell.t}`} className="border-b border-line/50">
-                          <td className={`${tdText} whitespace-nowrap`}>{r.commodity}{box < 32 && <Tag className="ml-1.5" title={`A terminal of this route trades it in boxes of at most ${box} SCU`}>≤ {box} SCU</Tag>}
+                          <td className={`${tdText} whitespace-nowrap`}>{r.parts ? <b className="font-medium">Mixed load</b> : r.commodity}<Parts r={r} />{box < 32 && <Tag className="ml-1.5" title={`A terminal of this route trades it in boxes of at most ${box} SCU`}>≤ {box} SCU</Tag>}
                             <span className="block font-mono text-xs tabular-nums sm:hidden"><b className={r.profit < 0 ? "text-critical-ink" : "text-fg"}>{signed(r.profit)}</b><span className="text-muted"> · {signed(r.low)} – {signed(r.high)}</span></span></td>
-                          <td className={`${tdText} whitespace-nowrap`}>{r.at?.name ?? r.buy.term}<span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num(r.cost / r.units)}</span></td>
+                          <td className={`${tdText} whitespace-nowrap`}>{r.at?.name ?? r.buy.term}<span className="block font-mono text-xs text-muted tabular-nums">{num(r.cost / r.units)}</span></td>
                           <td className={`${tdText} whitespace-nowrap`}>{r.to?.name ?? r.sell.term}{r.at && r.to && r.at.sys !== r.to.sys && <span className="text-muted"> · {r.to.sys}</span>}
-                            <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num((r.cost + r.profit) / r.units)}</span></td>
+                            <span className="block font-mono text-xs text-muted tabular-nums">{num((r.cost + r.profit) / r.units)}</span></td>
                           <td className={`${td} text-right`}>{num(r.units)}{r.cap !== "hold" && <Tag tone="warning" className="ml-1.5" title={CAP_TITLE[r.cap]}>{CAP_TEXT[r.cap]}</Tag>}</td>
                           <td className={`${tdText} whitespace-nowrap`}><RiskTag x={r} /></td>
                           <td className={`${td} text-right ${st.sort === "hour" ? "font-semibold text-fg" : ""}`}>{hourText(r.profit, r.secs)}</td>
@@ -402,11 +412,14 @@ export function App() {
             <Note>
               Prices in aUEC per SCU after each place; <b>Investment</b> is what the load costs to buy. <b>Worst</b> pays the month's highest price and gets its lowest; <b>best</b> the other way round. A terminal's price falls as it fills up and
               rises as it empties, so a large load sold in one go often gets less than the last report. The load is the hold, cut to the stock, to what the buyer took and to the money
-              (marked). Distance is the straight line from the game map; across systems it runs through the gateways. Profit per Gm counts a hop under 1 Gm as 1 Gm.
+              (marked). A <b>mixed load</b>: a commodity short of stock (or of a buyer) is filled up with the others going between the same two places, best-paying first, however little they pay; the prices after the places are the load's average, hover a line for each commodity's own.
+              Distance is the straight line from the game map; across systems it runs through the gateways. Profit per Gm counts a hop under 1 Gm as 1 Gm.
               {" "}<b>Round</b> is one full turn: auto-load, quantum out (spool-up and travel per hop, a cooldown between hops, the jump time per jump point), unload, quantum back empty, and a stop at each end.
               A planet in the way that forces an extra hop is not counted, nor the auto-loading fee. <b>Per hour</b> is the profit over that time.
-              {" "}<b>Best overall</b> = worst-price profit × (worst-price profit ÷ investment) ÷ ⁴√(round hours), cut by {st.jump} % for every jump to another system and by {Math.round((1 - THIN_TRUST) * 100)} % for thin prices.
-              So a sure profit for little money comes first and time counts only a little; a route that loses at the worst prices comes after every one that does not, one with no known distance last.
+              {" "}<b>Best overall</b> counts profit most, then jumps, then distance and stops: worst-price profit × (worst-price profit ÷ investment), cut by {st.jump} % for every jump to another system,
+              by {Math.round((1 - HOP_TRUST) * 100)} % for every quantum hop after the first and by {Math.round((1 - THIN_TRUST) * 100)} % for thin prices, ÷ (round hours)^{TIME_POWER}, so time is little more than a tie-break
+              (a round ten times as long loses a fifth). A round trip is scored on its whole profit × return ÷ its legs: one more good leg lifts it, a weak one does not.
+              A route that loses at the worst prices comes after every one that does not, one with no known distance last.
               {" "}<b>Risk</b> compares the worst-price profit with the mean; a jump or thin prices are never low. <b>Thin</b>: one price all month at both ends (one report or a steady price, the data cannot tell) or a report over a month old.
               The jump cut is a setting, not game data: piracy and how dangerous a system is are not in the data.
               {st.start ? ` To start is the one flight from ${startName} to the buy place: its time is added once and its jumps are cut like the route's.` : ""}
@@ -414,7 +427,7 @@ export function App() {
           </Card>
 
           <Card id="s-loops" title="Round trips"
-            description={`The best loops found over ${st.stops === ANY_STOPS ? `${MIN_STOPS} to ${MAX_STOPS}` : st.stops} places${need && ship ? ` where the ${ship.name} can load` : ""}: sell the hold at each place, fill it again with what pays best to the next, and end where you began.`}
+            description={`The best loops found over ${st.stops === ANY_STOPS ? `${MIN_STOPS} to ${MAX_STOPS}` : st.stops} places${need && ship ? ` where the ${ship.name} can load` : ""}: sell the hold at each place, fill it again with what pays best to the next, and end where you began.${st.start ? ` From ${startName} each trip begins at its place quickest to reach; "Get there" is that one flight, with a load that pays on the way when there is one.` : " Say where you are now (left) to get the way to each trip's first place."}`}
             action={<span className="flex flex-wrap items-center justify-end gap-2 text-sm">
               <Select aria-label="Round trips: best by" size="sm" className="w-44" value={st.lsort} onValueChange={(v) => set({ lsort: v as Sort })}
                 options={(Object.keys(SORT_LABEL) as Sort[]).map((k) => ({ value: k, label: SORT_LABEL[k] }))} />
@@ -441,12 +454,25 @@ export function App() {
                           </tr>
                         </thead>
                         <tbody>
+                          {st.start && (
+                            <tr className="border-b border-line/50 bg-line-soft/40">
+                              <td className={`${tdText} whitespace-nowrap`}><span className="mr-1.5 text-xs text-muted">Get there</span>{startName}{l.approach && <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num(l.approach.cost / l.approach.units)}</span>}</td>
+                              <td className={`${tdText} whitespace-nowrap`}><ArrowRight aria-hidden className="mr-1.5 inline h-3 w-3 text-muted" />{l.legs[0].at!.name}{l.approach && <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num((l.approach.cost + l.approach.profit) / l.approach.units)}</span>}</td>
+                              <td className={`${tdText} whitespace-nowrap ${l.approach ? "" : "text-muted"}`} title={l.approach ? "A load that pays on the way there. Not in the round trip's totals." : undefined}>{l.lead && l.lead.secs === 0 ? "you are there" : l.approach ? l.approach.commodity : "empty"}</td>
+                              <td className={`${td} text-right`}>{l.approach ? num(l.approach.units) : "—"}</td>
+                              <td className={`${td} text-right`}>{l.approach ? num(l.approach.cost) : "—"}</td>
+                              {shown.map((c) => <td key={c} className={`${td} text-right text-muted`}>{l.approach ? signed(of(l.approach, c)) : "—"}</td>)}
+                              <td className={`${td} text-right`}>{l.approach && l.approach.cost > 0 ? `${signed((l.approach.profit / l.approach.cost) * 100)}%` : "—"}</td>
+                              <td className={`${td} text-right text-muted`}>{l.lead ? (l.lead.secs > 0 ? fmtTime(l.lead.secs) : "—") : <span title="The map has no position for one of the two places">unknown</span>}</td><td className={`${td} text-right text-muted`}>—</td>
+                              <td className={`${td} text-right`}>{fmtDist(l.lead?.dist)}{l.lead && (l.lead.hops > 1 || !!l.lead.jumps) && <span className="block text-xs text-muted">{fmtHops(l.lead.hops, l.lead.jumps)}</span>}</td>
+                            </tr>
+                          )}
                           {l.legs.map((r) => (
                             <tr key={`${r.buy.t}:${r.sell.t}`} className="border-b border-line/50">
                               <td className={`${tdText} whitespace-nowrap`}>{r.at!.name}<span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num(r.cost / r.units)}</span></td>
                               <td className={`${tdText} whitespace-nowrap`}><ArrowRight aria-hidden className="mr-1.5 inline h-3 w-3 text-muted" />{r.to!.name}{r.at!.sys !== r.to!.sys && <span className="text-muted"> · {r.to!.sys}</span>}
                                 <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num((r.cost + r.profit) / r.units)}</span></td>
-                              <td className={`${tdText} whitespace-nowrap`}>{r.commodity}</td>
+                              <td className={`${tdText} whitespace-nowrap`}>{r.parts ? <><b className="font-medium">Mixed load</b><Parts r={r} /></> : r.commodity}</td>
                               <td className={`${td} text-right`}>{num(r.units)}{r.cap !== "hold" && <Tag tone="warning" className="ml-1.5" title={CAP_TITLE[r.cap]}>{CAP_TEXT[r.cap]}</Tag>}</td>
                               <td className={`${td} text-right`}>{num(r.cost)}</td>
                               {shown.map((c) => <td key={c} className={`${td} text-right ${c === st.basis ? "text-fg" : "text-muted"} ${of(r, c) < 0 ? "!text-critical-ink" : ""}`}>{signed(of(r, c))}</td>)}
@@ -458,8 +484,7 @@ export function App() {
                         </tbody>
                         <tfoot>
                           <tr>
-                            <th scope="row" colSpan={3} className="px-2 py-1.5 text-left text-[13px] font-semibold">Round trip <span className="font-normal text-muted">· {l.legs.length} places · </span><RiskTag x={l} />
-                              {st.start && <span className="ml-2 font-normal text-muted">to start: {l.lead ? (l.lead.secs > 0 ? `${fmtTime(l.lead.secs)}${l.lead.jumps ? `, ${fmtHops(l.lead.hops, l.lead.jumps)}` : ""}` : "you are there") : "unknown"}</span>}</th>
+                            <th scope="row" colSpan={3} className="px-2 py-1.5 text-left text-[13px] font-semibold">Round trip <span className="font-normal text-muted">· {l.legs.length} places · </span><RiskTag x={l} /></th>
                             <td className={`${td} text-right text-muted`}>{num(l.legs.reduce((a, r) => a + r.units, 0))}</td>
                             <td className={`${td} text-right`} title={`All legs bought: ${num(invested)} aUEC. You need the dearest leg's money at once.`}>{num(l.cost)}</td>
                             {shown.map((c) => <td key={c} className={`${td} text-right font-semibold ${c === st.basis ? "text-fg" : "text-fg/80"} ${of(l, c) < 0 ? "!text-critical-ink" : ""}`}>{signed(of(l, c))}</td>)}
