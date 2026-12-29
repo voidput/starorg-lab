@@ -210,6 +210,13 @@ eq([routes(MIX, rw, ask({ scu: 100 })).some((r) => r.parts), routes(MIX, rw, ask
 eq(routes(MIX, rw, ask({ scu: 100, mix: true, budget: 500 })).find((r) => r.parts)!.parts!.map((p) => `${p.units} ${p.commodity}`), ["30 X", "20 Y"], "the money left limits what is added");
 eq([toQuery({ ...DEFAULT, mix: false }), parseState("?mix=0", {}).mix, cleanState({}).mix], ["?mix=0", false, true], "mixing is on by default and in the link");
 
+// --- avoid, buffer, leg time, different goods ---
+eq([routes(MIX, rw, ask({ scu: 100, avoid: ["b"] })).length, routes(MIX, rw, ask({ scu: 100, avoid: ["a"] })).length, routes(MIX, rw, ask({ scu: 100, avoid: ["zz"] })).length], [0, 0, 3], "a place to keep away from is no place to buy or sell");
+eq(routes(MIX, rw, ask({ scu: 100, buffer: 50 })).map((r) => `${r.units} ${r.commodity}`).sort(), ["100 Z", "15 X", "20 Y"], "half the reported stock is not counted on; a commodity with no stock reported is not cut");
+eq(routes(MIX, rw, ask({ scu: 100, buffer: 500 })).length, 3, "the buffer stops at 90 %");
+eq([toQuery({ ...DEFAULT, avoid: ["a", "b"], buffer: 20, legMax: 6, diff: true }), parseState("?avoid=a,b,bad%20id,a&buffer=20&leg=6&diff=1", {}).avoid, parseState("?buffer=20&leg=6&diff=1", {}).legMax, cleanState({ buffer: 99, legMax: 999 }).buffer],
+  ["?avoid=a%2Cb&buffer=20&leg=6&diff=1", ["a", "b"], 6, 0], "the places to avoid, the buffer, the leg time and different goods are in the link");
+
 // --- round time ---
 // Hull C as delivered (Kama), Area18 -> Lorville 22.88 Gm: the Codex travel tool says 156 s with spool, on stage one alone
 const kama = driveOf([532468700, 4259250, 5427125, 9.3, 24])!;
@@ -259,6 +266,12 @@ const withWay = loops(APP, aw, ask({ scu: 10, pace, start: "s" }), 3).find((l) =
 eq([withWay.legs[0].at!.id, withWay.approach?.commodity, withWay.approach?.profit, loops(APP, aw, ask({ scu: 10, pace }), 3)[0].approach], ["c", "W", 40, undefined], "the way to the first place takes a load that pays, outside the trip's totals");
 eq(routes(NF, nf, ask({ scu: 100, sort: "score", pace })).map((r) => [r.hops, r.jumps]), [[1, 0], [2, 1], [undefined, undefined]], "hops and jumps of a route");
 eq(routes(NF, nf, ask({ scu: 100, min: 1050 })).map((r) => r.to!.id), ["lost", "far"], "a least profit leaves the small routes out");
+const nearFly = routes(NF, nf, ask({ scu: 100, pace })).find((r) => r.to!.id === "near")!.fly!;
+eq([routes(NF, nf, ask({ scu: 100, pace, legMax: Math.ceil(nearFly / 60) })).map((r) => r.to!.id), routes(NF, nf, ask({ scu: 100, legMax: 1 })).length], [["near"], 3], "a longest flight keeps the near place; a leg with no known time goes; without a pace nothing is cut");
+// X pays a -> b and b -> a: there and back with one good, which "different goods" refuses
+const SAME = parseMarket({ ...RAW, commodities: ["X"], terminals: [[1, "A"], [2, "B"]],
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 30, 30, 30, 30, 0, 0], [0, 1, 32, "2026-01-01", 12, 12, 12, 12, 0, 0, 20, 20, 20, 20, 0, 0]] });
+eq([loops(SAME, rw, ask({ scu: 10 }), 2).length, loops(SAME, rw, ask({ scu: 10, diff: true }), 2).length, loops(ring, rw, ask({ scu: 10, diff: true }), 3).length], [1, 0, 1], "different goods: no commodity twice in a round trip");
 // carbon: worst 281,088, mean 645,120 for the full hold
 eq([routes(m, world, ask({ commodity: "Carbon", minLow: 281088 })).length, routes(m, world, ask({ commodity: "Carbon", minLow: 281089 })).length, routes(m, world, ask({ commodity: "Carbon", from: "harbor", to: "gate", minLow: 9e9 })).length], [1, 0, 1], "a least worst profit; a route asked for by name is shown all the same");
 const weakest = Math.min(...three[0].legs.map((l) => l.low));
@@ -268,7 +281,7 @@ eq([toQuery({ ...DEFAULT, minLow: 250000 }), parseState("?minworst=250000", {}).
 eq([fmtTime(45), fmtTime(1080), fmtTime(7500), fmtTime(undefined), fmtHops(2, 1), fmtHops(1, 0), fmtHops(undefined, 0)], ["45 s", "18 min", "2 h 05 min", "—", "2 hops · 1 jump", "1 hop", ""], "times and hops as text");
 const timedLoop = loops(ring, rw, ask({ scu: 10, pace }), 3)[0];
 ok(timedLoop.secs !== undefined && timedLoop.hops === 3 && Math.abs(timedLoop.secs - timedLoop.legs.reduce((a, l) => a + l.fly! + handling(l.units, 32, pace.handling) + 300, 0)) < 1e-6, "a round trip's time: every leg flown and loaded, a stop at every place");
-eq([toQuery({ ...DEFAULT, min: 50000, tunnel: 90, stop: 0 }), parseState("?min=50000&tunnel=90&stop=0", {}).stop, cleanState({ tunnel: 99999 }).tunnel, DEFAULT.sort], ["?min=50000&tunnel=90&stop=0", 0, 120, "score"], "least profit and the time estimates are in the link; best overall is the default");
+eq([toQuery({ ...DEFAULT, min: 50000, tunnel: 90, stop: 0 }), parseState("?min=50000&tunnel=90&stop=0", {}).stop, cleanState({ tunnel: 99999 }).tunnel, DEFAULT.sort], ["?min=50000&tunnel=90&stop=0", 0, 240, "score"], "least profit and the time estimates are in the link; best overall is the default");
 eq([toQuery({ ...DEFAULT, jump: 25, start: "RR_HUR_LEO" }), parseState("?jump=25&start=RR_HUR_LEO", {}).jump, parseState("?start=RR_HUR_LEO", {}).start, cleanState({ jump: 300 }).jump], ["?jump=25&start=RR_HUR_LEO", 25, "RR_HUR_LEO", 40], "the jump risk and the start are in the link");
 // a good there-and-back against the same two places padded with a weak third leg: any length keeps the short one first
 const PAD = parseMarket({ ...RAW, commodities: ["X", "Y", "Z"], terminals: [[1, "A"], [2, "B"], [3, "C"]],

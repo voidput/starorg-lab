@@ -188,7 +188,9 @@ export interface Pace {
   stop: number;
   handling?: Handling;
 }
-export const DEFAULT_TUNNEL = 120, DEFAULT_STOP = 300, MAX_SECS = 3600;
+// the jump: about four minutes, as players time it; the stop is this page's own estimate
+export const DEFAULT_TUNNEL = 240, DEFAULT_STOP = 300, MAX_SECS = 3600;
+export const MAX_BUFFER = 90, MAX_LEG_MIN = 120, MAX_AVOID = 12;
 /** seconds in quantum for one flight: per hop spool-up and travel, a cooldown between hops, the tunnel per jump */
 export function flight(h: Hops, p: Pace): number {
   const legs = h.legs.filter((m) => m > 0), d = { speed: p.drive.speed, accel1: p.drive.a1, accel2: p.drive.a2 } as Parameters<typeof travelTime>[1];
@@ -259,6 +261,14 @@ export interface Ask {
   minLow?: number;
   /** fill what one commodity leaves of the hold with others between the same two places */
   mix?: boolean;
+  /** place ids no route buys or sells at */
+  avoid?: readonly string[];
+  /** percent of the reported stock and demand not counted on: someone else got there first */
+  buffer?: number;
+  /** the longest quantum flight of a leg in minutes, 0 = any; a leg with no known time is left out */
+  legMax?: number;
+  /** round trips: no commodity twice */
+  diff?: boolean;
   /** where the ship is now (a map place id, not a filter): the one flight from there to the first buy place is worked out */
   start?: string;
 }
@@ -403,7 +413,9 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
   }
   const spots = new Map<number, Spot | undefined>();
   const spot = (t: number) => { if (!spots.has(t)) spots.set(t, w.spot(t)); return spots.get(t); };
-  const ok = (s: Spot | undefined, id: string) => (!id || s?.id === id) && (!ask.sys || s?.sys === ask.sys);
+  const avoid = new Set(ask.avoid ?? []);
+  const ok = (s: Spot | undefined, id: string) => (!id || s?.id === id) && (!ask.sys || s?.sys === ask.sys) && !(s && avoid.has(s.id));
+  const keep = 1 - Math.min(Math.max(ask.buffer ?? 0, 0), MAX_BUFFER) / 100;
   const suits = (s: Spot | undefined, o: Offer) => !ask.need || !unfit(ask.need, s, o);
   const out: Route[] = [];
   for (const [c, g] of by) {
@@ -418,7 +430,8 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
         const get = sellAt(s, ask.basis);
         if (get <= pay && !pinned) continue;
         let units = scu, cap: Cap = "hold";
-        const stock = stockOf(b), demand = demandOf(s);
+        const stock = Math.floor(stockOf(b) * keep), demand = Math.floor(demandOf(s) * keep);
+        if ((stockOf(b) && !stock) || (demandOf(s) && !demand)) continue;
         if (stock && stock < units) { units = stock; cap = "stock"; }
         if (demand && demand < units) { units = demand; cap = "demand"; }
         if (ask.budget > 0 && Math.floor(ask.budget / pay) < units) { units = Math.floor(ask.budget / pay); cap = "budget"; }
@@ -434,6 +447,7 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
           r.hops = h.legs.filter((x) => x > 0).length; r.jumps = h.jumps; r.fly = flight(h, ask.pace);
           r.secs = 2 * r.fly + handling(units, boxOf(r), ask.pace.handling) + 2 * ask.pace.stop;
         }
+        if (ask.legMax && ask.pace && !pinned && (r.fly === undefined || r.fly > ask.legMax * 60)) continue;
         const flat = (p: Spread) => p[LO] === p[HI], oldest = [b.day, s.day].filter(Boolean).sort()[0];
         const old = ask.pace?.today && oldest ? (age(oldest, new Date(`${ask.pace.today}T00:00:00Z`)) ?? 0) > STALE_DAYS : false;
         r.thin = (flat(b.buy) && flat(s.sell)) || old;
@@ -506,6 +520,7 @@ export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
       if (!home) return;
       const all = [...legs, home];
       if (ask.to && !all.some((l) => l.at!.id === ask.to)) return;
+      if (ask.diff && new Set(all.map((l) => l.buy.c)).size < all.length) return;
       // one loop whichever place it is entered at, unless a start was asked for
       const ids = all.map((l) => l.at!.id);
       const first = ask.from ? 0 : ids.indexOf([...ids].sort()[0]);
@@ -566,7 +581,9 @@ export const STALE_DAYS = 30;
 // --- saved state and the link -----------------------------------------------------------------------------------
 
 export const LS_KEY = "lab:trade:v1";
-export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow" | "mix"> {
+export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow" | "mix" | "avoid" | "buffer" | "legMax" | "diff"> {
+  /** place ids to keep away from; percent of stock and demand not counted on; longest flight of a leg in minutes; no commodity twice in a round trip */
+  avoid: string[]; buffer: number; legMax: number; diff: boolean;
   /** least profit of a route at the chosen price, and at the month's worst prices; 0 = none */
   min: number; minLow: number;
   /** seconds through a jump point, and at each stop: what the files do not give */
@@ -588,7 +605,7 @@ export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow"
   /** with a ship: the modules in it, as "0" or "0.1" (places in the ship's list of cargo.json), "" = as delivered */
   mods: string;
 }
-export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", mods: "" };
+export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, mods: "" };
 const ID = /^[A-Za-z0-9_:.-]{1,80}$/;
 
 export function cleanState(v: unknown): TradeState {
@@ -601,17 +618,19 @@ export function cleanState(v: unknown): TradeState {
     basis: BASES.includes(o.basis as Basis) ? (o.basis as Basis) : DEFAULT.basis, sort: SORTS.includes(o.sort as Sort) ? (o.sort as Sort) : DEFAULT.sort,
     commodity: str(o.commodity, 80), from: id(o.from), to: id(o.to), sys: typeof o.sys === "string" && /^[A-Za-z]{1,20}$/.test(o.sys) ? o.sys : "",
     min: n(o.min, MAX_BUDGET, 0), minLow: n(o.minLow, MAX_BUDGET, 0), tunnel: n(o.tunnel, MAX_SECS, DEFAULT.tunnel), stop: n(o.stop, MAX_SECS, DEFAULT.stop), jump: n(o.jump, MAX_JUMP_RISK, DEFAULT.jump), mix: !(o.mix === false || o.mix === "0"), start: id(o.start),
+    avoid: [...new Set((Array.isArray(o.avoid) ? o.avoid : typeof o.avoid === "string" ? o.avoid.split(",") : []).map(id).filter(Boolean))].slice(0, MAX_AVOID),
+    buffer: n(o.buffer, MAX_BUFFER, 0), legMax: n(o.legMax, MAX_LEG_MIN, 0), diff: o.diff === true || o.diff === "1",
     mods: id(o.ship) && typeof o.mods === "string" && /^\d{1,2}(\.\d{1,2}){0,7}$/.test(o.mods) ? o.mods : "",
   };
 }
 
-const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix"];
+const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff"];
 /** the link's settings when it carries any, else what was saved. A link is a whole view: what it leaves out is the default. */
 export function parseState(search: string, saved: unknown): TradeState {
   const q = new URLSearchParams(search);
   if (!KEYS.some((k) => q.has(k))) return cleanState(saved);
   const g = (k: string) => q.get(k) ?? undefined;
-  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix") });
+  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff") });
 }
 
 /** "?ship=MISC_Hull_C&scu=4608&c=Carbon&from=…": only what differs from the default, "" for the default view */
@@ -637,6 +656,10 @@ export function toQuery(s: TradeState): string {
   if (s.jump !== DEFAULT.jump) q.set("jump", String(s.jump));
   if (s.start) q.set("start", s.start);
   if (!s.mix) q.set("mix", "0");
+  if (s.avoid.length) q.set("avoid", s.avoid.join(","));
+  if (s.buffer) q.set("buffer", String(s.buffer));
+  if (s.legMax) q.set("leg", String(s.legMax));
+  if (s.diff) q.set("diff", "1");
   const t = q.toString();
   return t ? `?${t}` : "";
 }

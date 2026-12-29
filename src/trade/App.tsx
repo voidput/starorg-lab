@@ -23,7 +23,7 @@ import { Select } from "../ui/Select.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  age, auec, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, riskOf, RISK_LABEL, THIN_TRUST, HOP_TRUST, TIME_POWER, type Risk, type Lead, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, perHour, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, routes, STALE_DAYS, stockOf, toQuery,
+  age, auec, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, riskOf, RISK_LABEL, THIN_TRUST, HOP_TRUST, TIME_POWER, type Risk, type Lead, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, perHour, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, routes, STALE_DAYS, stockOf, toQuery,
   type Basis, type Cap, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World,
 } from "./model.ts";
 import { worldOf } from "./world.ts";
@@ -306,6 +306,15 @@ export function App() {
           <Clearable label="starting place" value={st.start} onClear={() => set({ start: "" })}>
             <Combobox aria-label="Where you are now" options={spotOpts} value={st.start} onValueChange={(id) => set({ start: id })} placeholder="Where you are now (optional)" />
           </Clearable>
+          {st.avoid.length < MAX_AVOID && <Combobox aria-label="Avoid a place" options={placeOpts.filter((o) => !st.avoid.includes(o.value))} value="" onValueChange={(id) => { if (id) set({ avoid: [...st.avoid, id] }); }} placeholder="Avoid a place…" />}
+          {st.avoid.length > 0 && (
+            <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Places avoided">
+              {st.avoid.map((id) => (
+                <li key={id}><Button size="xs" variant="secondary" title="Stop avoiding this place" aria-label={`Stop avoiding ${placeName(id)}`} onClick={() => set({ avoid: st.avoid.filter((x) => x !== id) })}
+                  icon={<X aria-hidden className="h-3 w-3" />}>{placeName(id)}</Button></li>
+              ))}
+            </ul>
+          )}
           <Select aria-label="Star system" value={st.sys || ANY} onValueChange={(v) => set({ sys: v === ANY ? "" : v })}
             options={[{ value: ANY, label: "Any system, jumps too" }, ...systems.map((s) => ({ value: s, label: `Inside ${s}` }))]} />
         </div>
@@ -323,6 +332,9 @@ export function App() {
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-stop" title="Landing or docking, the terminal, take-off and leaving the atmosphere, at each place. Not in the game files."><span>Each stop <span className="text-muted">s</span></span>
             <NumberField id="trade-stop" min={0} max={MAX_SECS} step={30} value={st.stop} onValueChange={(n) => set({ stop: n ?? DEFAULT.stop })} className="w-32" />
           </label>
+          <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-leg" title="Leave out routes, and round trips with a leg, whose quantum flight one way takes longer"><span>Longest flight <span className="text-muted">min per leg</span></span>
+            <NumberField id="trade-leg" min={0} max={MAX_LEG_MIN} value={st.legMax || null} placeholder="any" onValueChange={(n) => set({ legMax: n ?? 0 })} className="w-32" />
+          </label>
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-tunnel" title="Through a jump point: opening, pull-in and the tunnel. Not in the game files."><span>Each jump <span className="text-muted">s</span></span>
             <NumberField id="trade-tunnel" min={0} max={MAX_SECS} step={30} value={st.tunnel} onValueChange={(n) => set({ tunnel: n ?? DEFAULT.tunnel })} className="w-32" />
           </label>
@@ -331,6 +343,9 @@ export function App() {
       </div>
       <div>
         <SectionHeading>Risk</SectionHeading>
+        <label className="mb-2 flex items-center justify-between gap-2 text-sm" htmlFor="trade-buffer" title="Count on this much less stock and demand than reported: someone may get there first. 20 = plan with four fifths of it."><span>Stock buffer <span className="text-muted">%</span></span>
+          <NumberField id="trade-buffer" min={0} max={MAX_BUFFER} step={5} value={st.buffer || null} placeholder="none" onValueChange={(n) => set({ buffer: n ?? 0 })} className="w-32" />
+        </label>
         <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-jump" title="Taken off a route's Best overall score for every jump to another system. A chosen setting, not game data: it does not know which system is more dangerous."><span>Jump risk <span className="text-muted">% a jump</span></span>
           <NumberField id="trade-jump" min={0} max={MAX_JUMP_RISK} step={5} value={st.jump} onValueChange={(n) => set({ jump: n ?? DEFAULT_JUMP_RISK })} className="w-32" />
         </label>
@@ -429,6 +444,7 @@ export function App() {
           <Card id="s-loops" title="Round trips"
             description={`The best loops found over ${st.stops === ANY_STOPS ? `${MIN_STOPS} to ${MAX_STOPS}` : st.stops} places${need && ship ? ` where the ${ship.name} can load` : ""}: sell the hold at each place, fill it again with what pays best to the next, and end where you began.${st.start ? ` From ${startName} each trip begins at its place quickest to reach; "Get there" is that one flight, with a load that pays on the way when there is one.` : " Say where you are now (left) to get the way to each trip's first place."}`}
             action={<span className="flex flex-wrap items-center justify-end gap-2 text-sm">
+              <Checkbox label={<span className="text-sm">Different good each leg</span>} checked={st.diff} onCheckedChange={(diff) => set({ diff })} />
               <Select aria-label="Round trips: best by" size="sm" className="w-44" value={st.lsort} onValueChange={(v) => set({ lsort: v as Sort })}
                 options={(Object.keys(SORT_LABEL) as Sort[]).map((k) => ({ value: k, label: SORT_LABEL[k] }))} />
               <Select aria-label="Places in a round trip" size="sm" className="w-28" value={String(st.stops)} onValueChange={(v) => set({ stops: Number(v) })}
