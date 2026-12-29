@@ -178,6 +178,24 @@ def module_grids(key: str, ent: dict[str, Path], rec: Path, what: str, depth: in
     return rows
 
 
+def nested_grids(ship_id: str, ent: dict[str, Path]) -> dict[str, int]:
+    """Every cargo grid item in a ship's default loadout, however deep (behind a door, a lift, a cargo bay), with
+    how many ports hold it. The grids inside a swappable module are not the ship's own: modules_of counts those."""
+    found: dict[str, int] = {}
+
+    def walk(k: str, d: int) -> None:
+        value, a = attach_of(k, ent)
+        if not value or d > 6 or (d and a.get("Type") == "Module"):
+            return
+        if a.get("Type") == "CargoGrid":
+            found[k] = found.get(k, 0) + 1
+        for _, item in loadout_items(value):
+            walk(item, d + 1)
+
+    walk(ship_id.lower(), 0)
+    return found
+
+
 def module_index(ent: dict[str, Path]) -> dict[str, list[str]]:
     """Module tags -> the module record keys that carry them (a module fits the ports its tags name)."""
     out: dict[str, list[str]] = {}
@@ -299,8 +317,19 @@ def bake(channel: str) -> tuple[dict, list[str]]:
     ships, left_out = [], []
     for s in ttk["ships"]:
         v = by_id.get(s["id"]) or {}
-        listed = (v.get("loadout") or {}).get("cargoGrids") or []
+        # game-ships lists only the grids on the ship's own ports; the records also give those a level down
+        listed = [{"item": g["item"], "count": g.get("count") or 1} for g in (v.get("loadout") or {}).get("cargoGrids") or []]
         total = (v.get("totals") or {}).get("cargoScu") or 0
+        have = {g["item"].lower(): g["count"] for g in listed}
+        for k, count in nested_grids(s["id"], ent).items():
+            if k not in have:
+                # a nested "grid" that permits no item (a fitted gadget's own storage) is no cargo space
+                mx = ((container_of(k, ent, rec) or {}).get("inventoryType") or {}).get("maxPermittedItemSize")
+                if mx and not any(mx[a] for a in "xyz"):
+                    continue
+                listed.append({"item": ent[k].stem, "count": count})
+            elif have[k] != count:
+                raise SystemExit(f"{s['name']}: {k} is on {count} ports in the records, game-ships says {have[k]}")
         mods = modules_of(s["id"], ent, rec, by_tags, s["name"])
         if not listed and not mods:
             continue
@@ -315,7 +344,7 @@ def bake(channel: str) -> tuple[dict, list[str]]:
         if missing:
             left_out.append(f"{s['name']}: no container record for {', '.join(missing)}")
         scu = sum(g["d"][0] * g["d"][1] * g["d"][2] * g["c"] for g in grids)
-        if scu != total:
+        if scu < total:
             raise SystemExit(f"{s['name']}: grids add up to {scu} SCU, game-ships says {total}")
         if scu > 0 or mods:
             row = {"id": s["id"], "name": s["name"], "role": s.get("role") or "", "scu": scu, "grids": grids}

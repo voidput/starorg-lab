@@ -56,11 +56,17 @@ A cargo grid is an item on a ship hardpoint. Its entity record points at an `Inv
   5 × 7.5 × 5 m is 4 × 6 × 4 cells, 96 SCU.
 - `inventoryType.maxPermittedItemSize` and `minPermittedItemSize`: the largest and smallest item the record lists.
 
+`game-ships.json` lists only the grids on a ship's own ports. Many ships hold theirs a level down, on a door, a
+lift or a cargo bay item (Prowler Utility, Constellations, 400i, Auroras, Starlancer MAX's belly grids), so
+`nested_grids` also walks the ship's default loadout in the raw records and adds every `CargoGrid` item it finds
+(not inside a swappable module, and not one that permits no item). The bake stops when the grids add up to less
+than `totals.cargoScu`; more is expected for those ships.
+
 `build_cargo.py` reads the grid list and the ship's cargo total from sc-gamedata's `game-ships.json`
 (`loadout.cargoGrids`, `totals.cargoScu`) and the sizes from the raw records (`scripts/records.py`). The datasets do
 not carry grid sizes, so this is a local bake like ordnance; it is not in the Data Sync workflow. The bake stops
-if a grid is not a whole number of cells or if a ship's grids do not add up to its cargo total. In LIVE
-5.0.205.51942 all 95 ships with cargo pass both checks. A grid item with no container record holds nothing and is
+if a grid is not a whole number of cells or if a ship's grids add up to less than its cargo total. In LIVE
+5.0.205.51942 all 134 ships with cargo pass both checks. A grid item with no container record holds nothing and is
 skipped (the Hull A's cargo plate, the Javelin's grids).
 
 `public/cargo.json`: `{ channel, build, cell, ships: [{ id, name, role, scu, bb?, grids: [{ n, d: [x, y, z], c, max?, min? }] }], loading?, pads?, places? }`.
