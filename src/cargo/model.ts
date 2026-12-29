@@ -7,7 +7,9 @@ export type Vec3 = [number, number, number];
  * `max` / `min` = the largest and smallest item its record lists, in cells (min only when above one cell) */
 export interface Grid { n: string; d: Vec3; c: number; max?: Vec3; min?: Vec3 }
 /** `bb` = the ship's bounding box in metres (x, y, z as its record gives them) */
-export interface Ship { id: string; name: string; role: string; scu: number; grids: Grid[]; bb?: Vec3 }
+export interface Ship { id: string; name: string; role: string; scu: number; grids: Grid[]; bb?: Vec3; mods?: Mod[] }
+/** a module a ship can swap in for more cargo: `p` = the bay it goes in, `n` = its name, `scu` = what its grids add */
+export interface Mod { p: string; n: string; scu: number; grids: Grid[] }
 /** the game's auto-loading rules: base seconds to load and unload, base fee in aUEC, and per box size
  * `[seconds to load, seconds to unload, aUEC]` */
 export interface Loading { load: number; unload: number; fee: number; box: Record<string, [number, number, number]> }
@@ -33,6 +35,40 @@ export const LS_KEY = "lab:cargo:v1";
 export const DEFAULT_SHIP = "DRAK_Caterpillar";
 
 const zero = (): Counts => SIZES.map(() => 0);
+
+export const MAX_MODS = 8;
+/** the modules chosen, as the ship has them: known ones only, in order, one a bay (the first chosen keeps it) */
+export function modsOf(ship: Ship, picks: readonly number[] | undefined): number[] {
+  const mods = Array.isArray(ship.mods) ? ship.mods : [], bays = new Set<string>(), out: number[] = [];
+  for (const i of Array.isArray(picks) ? picks : []) {
+    const m = mods[i];
+    if (!m || out.includes(i) || bays.has(m.p)) continue;
+    bays.add(m.p);
+    out.push(i);
+  }
+  return out.sort((a, b) => a - b);
+}
+/** the ship with those modules in: their grids after its own, their SCU added */
+export function fitted(ship: Ship, picks: readonly number[] | undefined): Ship {
+  const on = modsOf(ship, picks).map((i) => ship.mods![i]);
+  if (!on.length) return ship;
+  // a grid that does not name its bay ("Lift") gets the module's name
+  const named = (m: Mod, g: Grid) => (g.n.toLowerCase().includes(m.p.split(" ")[0].toLowerCase()) ? g.n : `${m.n} module ${g.n.toLowerCase()}`);
+  const grids = on.flatMap((m) => m.grids.map((g) => ({ ...g, n: named(m, g) })));
+  return { ...ship, grids: [...ship.grids, ...grids], scu: ship.scu + on.reduce((a, m) => a + m.scu, 0) };
+}
+/** the modules that give the most cargo: the largest of each bay */
+export function bestMods(ship: Ship): number[] {
+  const best = new Map<string, number>();
+  (Array.isArray(ship.mods) ? ship.mods : []).forEach((m, i) => { const b = best.get(m.p); if (b === undefined || m.scu > ship.mods![b].scu) best.set(m.p, i); });
+  return [...best.values()].sort((a, b) => a - b);
+}
+/** "1.2" <-> [1, 2]: the modules of a link */
+export const modsText = (picks: readonly number[]) => picks.join(".");
+export function parseMods(v: unknown): number[] {
+  const list = Array.isArray(v) ? v : typeof v === "string" && v ? v.split(".").map(Number) : [];
+  return [...new Set(list.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 64))].slice(0, MAX_MODS);
+}
 export const scuOf = (counts: Counts) => SIZES.reduce((a, s, i) => a + s * (counts[i] || 0), 0);
 
 /** one grid of a ship as it stands on the floor: a ship with four of a grid has four bays */
@@ -224,7 +260,7 @@ export function placesWith(places: Place[] | undefined, service: Service, system
 // ---- page state ----
 
 /** a ship on the floor: `counts` null = a full load, largest boxes first; `limit` = keep to the records' box sizes */
-export interface Vehicle { id: string; counts: Counts | null; limit: boolean }
+export interface Vehicle { id: string; counts: Counts | null; limit: boolean; mods?: number[] }
 export interface CargoState { channel: string; vehicles: Vehicle[] }
 export interface Saved { vehicles?: unknown }
 
@@ -239,29 +275,31 @@ export function cleanVehicles(v: unknown): Vehicle[] {
   const out: Vehicle[] = [];
   for (const r of v) {
     if (!r || typeof r !== "object") continue;
-    const { id, counts, limit } = r as Record<string, unknown>;
+    const { id, counts, limit, mods } = r as Record<string, unknown>;
     if (typeof id !== "string" || !ID.test(id)) continue;
-    out.push({ id, counts: cleanCounts(counts), limit: limit === true });
+    const m = parseMods(mods);
+    out.push({ id, counts: cleanCounts(counts), limit: limit === true, ...(m.length ? { mods: m } : {}) });
     if (out.length >= MAX_VEHICLES) break;
   }
   return out;
 }
 
-/** `v=ID,ID:1.0.0.0.0.18.0,ID::f` : a ship, a ship with its boxes by size, a ship kept to the records' sizes */
+/** `v=ID,ID:1.0.0.0.0.18.0,ID::f,ID:::0` : a ship, a ship with its boxes by size, a ship kept to the records' sizes,
+ *  a ship with its first module in (`0.1` = the first and the second) */
 export function parseState(search: string, saved: Saved = {}): CargoState {
   const q = new URLSearchParams(search);
   const channel = q.get("channel") || "live";
   if (!q.has("v")) return { channel, vehicles: Array.isArray(saved.vehicles) ? cleanVehicles(saved.vehicles) : [{ id: DEFAULT_SHIP, counts: null, limit: false }] };
   const vehicles = cleanVehicles((q.get("v") ?? "").split(",").filter(Boolean).map((p) => {
-    const [id, c = "", f = ""] = p.split(":");
-    return { id, counts: c ? c.split(".").map(Number) : null, limit: f === "f" };
+    const [id, c = "", f = "", m = ""] = p.split(":");
+    return { id, counts: c ? c.split(".").map(Number) : null, limit: f === "f", mods: m };
   }));
   return { channel, vehicles };
 }
 export function toQuery(st: CargoState): string {
   const q = new URLSearchParams();
   if (st.channel !== "live") q.set("channel", st.channel);
-  q.set("v", st.vehicles.map((v) => `${v.id}${v.counts || v.limit ? `:${v.counts ? v.counts.join(".") : ""}` : ""}${v.limit ? ":f" : ""}`).join(","));
+  q.set("v", st.vehicles.map((v) => [v.id, v.counts ? v.counts.join(".") : "", v.limit ? "f" : "", modsText(v.mods ?? [])].join(":").replace(/:+$/, "")).join(","));
   return q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
 }
 

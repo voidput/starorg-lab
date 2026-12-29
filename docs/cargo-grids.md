@@ -31,10 +31,19 @@ grid drawn as a bay of cells with the boxes that go in it. Home card group: Ship
 - **Cargo services card**: the places whose star map record lists a loading dock, docking or a freight elevator, of
   one system or all, with their hangars and pads and the other services they list.
 - **Link**: `?v=` holds the ships in order. `ID` is a full load, `ID:1.0.0.0.0.18.0` the boxes by size (1 to 32
-  SCU), a trailing `:f` keeps to the listed box sizes (`ID::f` on a full load). `channel=ptu` for PTU. The ships are
+  SCU), a trailing `:f` keeps to the listed box sizes (`ID::f` on a full load), a fourth part the modules in the
+  ship (`ID:::0`, `ID:::0.1`). `channel=ptu` for PTU. The ships are
   also kept in localStorage `lab:cargo:v1`; the link wins when it has a `v`.
 
 ## Where the numbers come from
+
+**Modules.** A ship's own grids are those of its loadout as delivered. A ship port that carries a Module item (the
+Galaxy's module bay, the Retaliator's front and rear bays) takes any module with the same tags; a module's cargo
+grids are the CargoGrid items in the module's own loadout, however deep. `build_cargo.py` bakes them as the ship's
+`mods` (`p` bay, `n` name, `scu`, `grids`), one entry per module that adds cargo, and a ship whose only cargo is in
+modules (the Retaliator) is baked with no grids of its own. On the page a ship card lists them as checkboxes, one a
+bay (`fitted`, `modsOf` in `model.ts`). The Galaxy's cargo module is 728 SCU in the records: two bays of 256 and a
+216 SCU grid on the module's lift. Whether the game lets a ship fly with the lift grid loaded is not checked.
 
 A cargo grid is an item on a ship hardpoint. Its entity record points at an `InventoryContainer` record
 (`SCItemInventoryContainerComponentParams.containerParams`), which holds:

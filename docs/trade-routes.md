@@ -84,6 +84,11 @@ places and boxes the ship cannot use (`unfit`):
   hangar or pad the star map lists at the place. A place that lists no hangar or pad is let through.
 - A terminal the map does not place is left out.
 
+**Modules.** A ship with a module bay (the Galaxy, the Retaliator) lists the modules that add cargo under the ship
+field (`mods` of `cargo.json`, see [cargo-grids.md](cargo-grids.md)). Ticking one sets the hold to the ship's own
+grids plus the module's (Galaxy 64 SCU, 792 with the cargo module) and the limits above are worked out for the ship
+with the module in. One module a bay. `mod` in the link holds them.
+
 ## Link
 
     trade.html?ship=MISC_Hull_C&scu=4608&c=Carbon&from=RR_HUR_LEO&to=RR_JP_StantonTerra
@@ -91,6 +96,7 @@ places and boxes the ship cannot use (`unfit`):
 | Key | Meaning |
 | --- | --- |
 | `ship` | ship id (`cargo.json`); sets the limits above. Send `scu` with it |
+| `mod` | with `ship`: the modules in it, as places in the ship's `mods` list of `cargo.json` (`0`, or `0.1` for two bays). Send the matching `scu` |
 | `scu` | hold in SCU |
 | `budget` | aUEC to spend, absent = no limit |
 | `c` | commodity name as UEX spells it |

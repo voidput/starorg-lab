@@ -357,8 +357,10 @@ export interface TradeState extends Omit<Ask, "need"> {
   fit: boolean;
   /** places of a round trip */
   stops: number;
+  /** with a ship: the modules in it, as "0" or "0.1" (places in the ship's list of cargo.json), "" = as delivered */
+  mods: string;
 }
-export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "profit", commodity: "", from: "", to: "", sys: "" };
+export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "profit", commodity: "", from: "", to: "", sys: "", mods: "" };
 const ID = /^[A-Za-z0-9_:.-]{1,80}$/;
 
 export function cleanState(v: unknown): TradeState {
@@ -369,22 +371,24 @@ export function cleanState(v: unknown): TradeState {
     ship: id(o.ship), fit: !(o.fit === false || o.fit === "0"), stops: Math.max(n(o.stops, MAX_STOPS, DEFAULT.stops), MIN_STOPS), scu: n(o.scu, MAX_SCU, DEFAULT.scu) || DEFAULT.scu, budget: n(o.budget, MAX_BUDGET, 0),
     basis: BASES.includes(o.basis as Basis) ? (o.basis as Basis) : DEFAULT.basis, sort: SORTS.includes(o.sort as Sort) ? (o.sort as Sort) : DEFAULT.sort,
     commodity: str(o.commodity, 80), from: id(o.from), to: id(o.to), sys: typeof o.sys === "string" && /^[A-Za-z]{1,20}$/.test(o.sys) ? o.sys : "",
+    mods: id(o.ship) && typeof o.mods === "string" && /^\d{1,2}(\.\d{1,2}){0,7}$/.test(o.mods) ? o.mods : "",
   };
 }
 
-const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys"];
+const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod"];
 /** the link's settings when it carries any, else what was saved. A link is a whole view: what it leaves out is the default. */
 export function parseState(search: string, saved: unknown): TradeState {
   const q = new URLSearchParams(search);
   if (!KEYS.some((k) => q.has(k))) return cleanState(saved);
   const g = (k: string) => q.get(k) ?? undefined;
-  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys") });
+  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod") });
 }
 
 /** "?ship=MISC_Hull_C&scu=4608&c=Carbon&from=…": only what differs from the default, "" for the default view */
 export function toQuery(s: TradeState): string {
   const q = new URLSearchParams();
   if (s.ship) q.set("ship", s.ship);
+  if (s.ship && s.mods) q.set("mod", s.mods);
   if (!s.fit) q.set("fit", "0");
   if (s.scu !== DEFAULT.scu || s.ship) q.set("scu", String(s.scu));
   if (s.budget) q.set("budget", String(s.budget));

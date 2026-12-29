@@ -22,6 +22,11 @@ Also baked, for the page's Loading and Cargo services cards:
   with their hangars and pads.
 Each of the three is left out, with a line printed, when its source is missing or of another build.
 
+Modules: a ship port that carries a Module item (the Galaxy's module bay, the Retaliator's front and rear bays)
+takes any module with the same tags. A module's cargo grids are the CargoGrid items in its own loadout, however
+deep (a grid on the module's lift counts). They are baked as `mods` beside the ship's own grids, one entry per
+module that adds cargo and is not the one fitted as delivered; a ship whose only cargo is in modules is baked too.
+
 Checks, each fatal: a grid whose size is not whole cells, and a ship whose grids do not add up to its
 totals.cargoScu. A grid item with no container record holds nothing and is listed (the Hull A's cargo plate, the
 Javelin's grids); a ship left with no cargo is not baked.
@@ -108,6 +113,99 @@ def container_of(item: str, ent: dict[str, Path], rec: Path) -> dict | None:
     return None
 
 
+def component(value: dict, kind: str) -> dict:
+    return next((c for c in value.get("Components") or [] if isinstance(c, dict) and c.get("_Type_") == kind), {})
+
+
+def loadout_items(value: dict):
+    """(port name, item record file name in lower case) of an entity's default loadout, nested entries too."""
+    def walk(entries):
+        for e in entries or []:
+            ref = e.get("entityClassReference")
+            name = Path(ref).stem if isinstance(ref, str) and RECORDS_MARK in ref else e.get("entityClassName") or ""
+            if name:
+                yield e.get("itemPortName") or "", name.lower()
+            yield from walk((e.get("loadout") or {}).get("entries"))
+    yield from walk((component(value, "SEntityComponentDefaultLoadoutParams").get("loadout") or {}).get("entries"))
+
+
+def attach_of(key: str, ent: dict[str, Path]) -> tuple[dict, dict]:
+    """(the entity record's value, its AttachDef), two empty dicts when there is no such record."""
+    p = ent.get(key)
+    value = load(p).get("_RecordValue_") if p else None
+    if not isinstance(value, dict):
+        return {}, {}
+    return value, component(value, "SAttachableComponentParams").get("AttachDef") or {}
+
+
+def grid_row(item: str, box: dict, count: int, what: str) -> dict:
+    kind = box.get("inventoryType") or {}
+    row = {"n": grid_label(item), "d": cells(box["interiorDimensions"], what), "c": count}
+    # the smallest and largest item the record lists, in cells, kept only when it could change what fits
+    mx, mn = kind.get("maxPermittedItemSize"), kind.get("minPermittedItemSize")
+    if mx:
+        row["max"] = [round(mx[a] / CELL, 3) for a in "xyz"]
+    if mn and any(mn[a] / CELL > 1 + 1e-6 for a in "xyz"):
+        row["min"] = [round(mn[a] / CELL, 3) for a in "xyz"]
+    return row
+
+
+def module_grids(key: str, ent: dict[str, Path], rec: Path, what: str, depth: int = 0) -> list[dict]:
+    """The cargo grids in a module's own loadout, the same grid item counted once per port it sits on."""
+    found: dict[str, int] = {}
+
+    def walk(k: str, d: int) -> None:
+        value, a = attach_of(k, ent)
+        if not value or d > 5:
+            return
+        if a.get("Type") == "CargoGrid":
+            found[k] = found.get(k, 0) + 1
+        for _, item in loadout_items(value):
+            walk(item, d + 1)
+
+    walk(key, depth)
+    rows = []
+    for k, count in found.items():
+        box = container_of(k, ent, rec)
+        if box:
+            rows.append(grid_row(ent[k].stem, box, count, f"{what} {k}"))
+    return rows
+
+
+def module_index(ent: dict[str, Path]) -> dict[str, list[str]]:
+    """Module tags -> the module record keys that carry them (a module fits the ports its tags name)."""
+    out: dict[str, list[str]] = {}
+    for key, path in ent.items():
+        if "module" not in key:
+            continue
+        _, a = attach_of(key, ent)
+        if a.get("Type") == "Module" and a.get("Tags"):
+            out.setdefault(a["Tags"], []).append(key)
+    return out
+
+
+def words(text: str) -> str:
+    return " ".join(w for w in text.split("_") if w).capitalize()
+
+
+def modules_of(ship_id: str, ent: dict[str, Path], rec: Path, by_tags: dict[str, list[str]], name: str) -> list[dict]:
+    """The modules a ship can swap in that add cargo: `p` the bay, `n` the module, its grids and SCU."""
+    value, _ = attach_of(ship_id.lower(), ent)
+    out = []
+    for port, fitted in loadout_items(value) if value else []:
+        _, a = attach_of(fitted, ent)
+        if a.get("Type") != "Module" or not a.get("Tags"):
+            continue
+        bay = words(re.sub(r"^hardpoint_", "", port))
+        for key in sorted(by_tags.get(a["Tags"], [])):
+            grids = [] if key == fitted else module_grids(key, ent, rec, name)
+            scu = sum(g["d"][0] * g["d"][1] * g["d"][2] * g["c"] for g in grids)
+            if scu:
+                label = words(re.split(r"_module_", ent[key].stem, flags=re.I)[-1])
+                out.append({"p": bay, "n": label, "scu": scu, "grids": grids})
+    return out
+
+
 SIZES = (1, 2, 4, 8, 16, 24, 32)  # box sizes in SCU
 PAD_LETTER = {"Small": "S", "Medium": "M", "Large": "L", "XLarge": "XL"}  # as the starmap's amenities name them
 SERVICES = (("fe", "freight elevator"), ("ld", "loading dock"), ("dk", "docking"))
@@ -186,13 +284,15 @@ def bake(channel: str) -> tuple[dict, list[str]]:
     rec = records_for(channel, build)
     ent = entity_index(rec)
     by_id = {v["recordName"].split(".")[-1]: v for v in ships_ds["vehicles"]}
+    by_tags = module_index(ent)
 
     ships, left_out = [], []
     for s in ttk["ships"]:
         v = by_id.get(s["id"]) or {}
         listed = (v.get("loadout") or {}).get("cargoGrids") or []
         total = (v.get("totals") or {}).get("cargoScu") or 0
-        if not listed:
+        mods = modules_of(s["id"], ent, rec, by_tags, s["name"])
+        if not listed and not mods:
             continue
         grids, missing = [], []
         for g in listed:
@@ -200,24 +300,17 @@ def bake(channel: str) -> tuple[dict, list[str]]:
             if not box:
                 missing.append(g["item"])
                 continue
-            kind = box.get("inventoryType") or {}
-            what = f"{s['name']} {g['item']}"
-            row = {"n": grid_label(g["item"]), "d": cells(box["interiorDimensions"], what), "c": g.get("count") or 1}
-            # the smallest and largest item the record lists, in cells, kept only when it could change what fits
-            mx, mn = kind.get("maxPermittedItemSize"), kind.get("minPermittedItemSize")
-            if mx:
-                row["max"] = [round(mx[a] / CELL, 3) for a in "xyz"]
-            if mn and any(mn[a] / CELL > 1 + 1e-6 for a in "xyz"):
-                row["min"] = [round(mn[a] / CELL, 3) for a in "xyz"]
-            grids.append(row)
+            grids.append(grid_row(g["item"], box, g.get("count") or 1, f"{s['name']} {g['item']}"))
         # an item with no container holds nothing (the Hull A's cargo plate, the Javelin's grids): the total decides
         if missing:
             left_out.append(f"{s['name']}: no container record for {', '.join(missing)}")
         scu = sum(g["d"][0] * g["d"][1] * g["d"][2] * g["c"] for g in grids)
         if scu != total:
             raise SystemExit(f"{s['name']}: grids add up to {scu} SCU, game-ships says {total}")
-        if scu > 0:
+        if scu > 0 or mods:
             row = {"id": s["id"], "name": s["name"], "role": s.get("role") or "", "scu": scu, "grids": grids}
+            if mods:
+                row["mods"] = mods
             bb = v.get("boundingBox") or {}
             if all(isinstance(bb.get(a), (int, float)) and bb[a] > 0 for a in "xyz"):
                 row["bb"] = [bb[a] for a in "xyz"]

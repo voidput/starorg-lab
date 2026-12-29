@@ -12,7 +12,7 @@ import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, Note } from "../ui/Card.tsx";
 import { Checkbox } from "../ui/Checkbox.tsx";
-import { onlySize, padOf, type CargoData, type Ship as CargoShip } from "../cargo/model.ts";
+import { bestMods, fitted, modsOf, modsText, onlySize, padOf, parseMods, type CargoData, type Ship as CargoShip } from "../cargo/model.ts";
 import { Combobox, type ComboOption } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
@@ -46,7 +46,8 @@ const COLS: Basis[] = ["low", "mean", "high", "last"];
 const COL_LABEL: Record<Basis, string> = { low: "worst", mean: "mean", high: "best", last: "last" };
 const SORT_LABEL: Record<Sort, string> = { profit: "Profit", gm: "Profit per Gm", margin: "Profit per aUEC spent" };
 
-interface Ship { id: string; name: string; cargo: number; need: Need }
+/** `cargo` and `need` are the ship's as delivered; `raw` has its modules, `most` its hold with the largest of each bay */
+interface Ship { id: string; name: string; cargo: number; need: Need; raw: CargoShip; most: number }
 /** what a ship asks of a place: the smallest pad that holds its bounding box, and for a ship whose every grid takes
  *  one box size (the Hull C) a loading dock and that box size */
 function needOf(s: CargoShip, pads: CargoData["pads"]): Need {
@@ -55,7 +56,7 @@ function needOf(s: CargoShip, pads: CargoData["pads"]): Need {
   return { dock: one !== 0, pad: rank, box: one };
 }
 const needText = (n: Need) => (n.dock ? `loading docks only, ${n.box} SCU boxes only` : n.pad === Infinity ? "no hangar or pad size holds it" : n.pad <= 1 ? "any hangar or pad" : `a ${PAD_RANKS[n.pad]} hangar or pad, or larger`);
-interface Loaded { market: Market; ships: Ship[]; world: World; mapBuild: string }
+interface Loaded { market: Market; ships: Ship[]; world: World; mapBuild: string; pads: CargoData["pads"] }
 
 const dayText = (day: string, now: Date) => {
   const a = age(day, now);
@@ -126,10 +127,10 @@ export function App() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${file}: HTTP ${r.status}`))));
     Promise.all([get("trade.json"), get("cargo.json"), get("map.json")])
       .then(([t, c, m]: [unknown, CargoData | null, unknown]) => {
-        const ships: Ship[] = (Array.isArray(c?.ships) ? c.ships : []).filter((s) => s && typeof s.id === "string" && typeof s.name === "string" && s.scu > 0 && Array.isArray(s.grids))
-          .map((s) => ({ id: s.id, name: s.name, cargo: s.scu, need: needOf(s, c?.pads) }));
+        const ships: Ship[] = (Array.isArray(c?.ships) ? c.ships : []).filter((s) => s && typeof s.id === "string" && typeof s.name === "string" && Array.isArray(s.grids) && (s.scu > 0 || fitted(s, bestMods(s)).scu > 0))
+          .map((s) => ({ id: s.id, name: s.name, cargo: s.scu, need: needOf(s, c?.pads), raw: s, most: fitted(s, bestMods(s)).scu }));
         const mb = (m as { build?: unknown } | null)?.build;
-        setGot({ market: parseMarket(t), ships, world: worldOf(indexMap(m)), mapBuild: typeof mb === "string" ? mb : "" });
+        setGot({ market: parseMarket(t), ships, world: worldOf(indexMap(m)), mapBuild: typeof mb === "string" ? mb : "", pads: c?.pads });
       })
       .catch((e: Error) => { if (e.name !== "AbortError") setErr(String(e.message ?? e)); });
     return () => ctl.abort();
@@ -151,7 +152,10 @@ export function App() {
     return [...seen.values()].sort((a, b) => a.sys.localeCompare(b.sys) || a.name.localeCompare(b.name, "en", { numeric: true }));
   }, [market, world]);
   const shipNow = got?.ships.find((s) => s.id === st.ship);
-  const need = st.fit ? shipNow?.need : undefined;
+  // the ship as it flies: with the modules chosen, which add grids and can change what it asks of a place
+  const shipFit = useMemo(() => (shipNow ? fitted(shipNow.raw, parseMods(st.mods)) : undefined), [shipNow, st.mods]);
+  const shipNeed = useMemo(() => (shipFit ? needOf(shipFit, got?.pads) : undefined), [shipFit, got]);
+  const need = st.fit ? shipNeed : undefined;
   const list = useMemo(() => (market && world ? routes(market, world, { ...st, need }) : []), [market, world, saved, need]);
   const round = useMemo(() => (market && world ? loops(market, world, { ...st, need }, st.stops) : []), [market, world, saved, need]);
   const wider = useMemo(() => (market && world && need ? routes(market, world, st).length : 0), [market, world, saved, need]);
@@ -198,7 +202,7 @@ export function App() {
   }
 
   const ship = got.ships.find((s) => s.id === st.ship);
-  const shipOpts: ComboOption[] = got.ships.map((s) => ({ value: s.id, label: `${s.name} · ${num(s.cargo)} SCU` }));
+  const shipOpts: ComboOption[] = got.ships.map((s) => ({ value: s.id, label: `${s.name} · ${num(s.cargo)} SCU${s.most > s.cargo ? `, ${num(s.most)} with modules` : ""}` }));
   const placeOpts: ComboOption[] = places.map((p) => ({ value: p.id, label: p.name, group: p.sys }));
   const comOpts: ComboOption[] = [...market.commodities].sort((a, b) => a.localeCompare(b)).map((c) => ({ value: c, label: c }));
   const systems = [...new Set(places.map((p) => p.sys))];
@@ -213,10 +217,10 @@ export function App() {
         <SectionHeading>Ship and money</SectionHeading>
         <div className="flex flex-col gap-2">
           <Clearable label="ship" value={st.ship} onClear={() => set({ ship: "" })}>
-            <Combobox aria-label="Ship" options={shipOpts} value={ship ? st.ship : ""} onValueChange={(id) => { const s = got.ships.find((x) => x.id === id); if (s) set({ ship: id, scu: s.cargo }); }} placeholder="Pick a ship for its hold…" />
+            <Combobox aria-label="Ship" options={shipOpts} value={ship ? st.ship : ""} onValueChange={(id) => { const s = got.ships.find((x) => x.id === id); if (s) set({ ship: id, mods: s.cargo ? "" : modsText(bestMods(s.raw)), scu: s.cargo || s.most }); }} placeholder="Pick a ship for its hold…" />
           </Clearable>
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-scu"><span>Hold <span className="text-muted">SCU</span></span>
-            <NumberField id="trade-scu" min={1} max={MAX_SCU} value={st.scu} onValueChange={(n) => set({ scu: n ?? DEFAULT.scu, ship: n === ship?.cargo ? st.ship : "" })} className="w-32" />
+            <NumberField id="trade-scu" min={1} max={MAX_SCU} value={st.scu} onValueChange={(n) => set({ scu: n ?? DEFAULT.scu, ship: n === shipFit?.scu ? st.ship : "" })} className="w-32" />
           </label>
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-budget"><span>Money <span className="text-muted">aUEC</span></span>
             <NumberField id="trade-budget" min={0} max={MAX_BUDGET} step={10000} value={st.budget || null} placeholder="no limit" onValueChange={(n) => set({ budget: n ?? 0 })} className="w-32" />
@@ -224,7 +228,19 @@ export function App() {
         </div>
         {st.ship && !ship && <Note><b>{st.ship}</b> is not in the Lab's ship list; the hold is as typed.</Note>}
         {ship && <Checkbox className="mt-2" label={<span className="text-sm">Only where the {ship.name.replace(/^\S+ /, "")} can load</span>} checked={st.fit} onCheckedChange={(fit) => set({ fit })} />}
-        {ship && <Note>{ship.name}: {needText(ship.need)}{ship.need.dock ? "" : ", as the star map lists them"}.</Note>}
+        {ship && Array.isArray(ship.raw.mods) && ship.raw.mods.length > 0 && (
+          <fieldset className="m-0 mt-2 border-0 p-0">
+            <legend className="p-0 text-sm text-muted">Modules</legend>
+            {ship.raw.mods.map((m, mi) => {
+              const on = modsOf(ship.raw, parseMods(st.mods));
+              // one module a bay: a new one takes the place of the bay's other
+              const next = modsOf(ship.raw, on.includes(mi) ? on.filter((k) => k !== mi) : [mi, ...on.filter((k) => ship.raw.mods![k].p !== m.p)]);
+              return <Checkbox key={mi} className="mt-1" label={<span className="text-sm">{m.n} module <span className="text-muted">+{num(m.scu)} SCU</span></span>}
+                checked={on.includes(mi)} onCheckedChange={() => set({ mods: modsText(next), scu: fitted(ship.raw, next).scu || DEFAULT.scu, ship: fitted(ship.raw, next).scu ? st.ship : "" })} />;
+            })}
+          </fieldset>
+        )}
+        {ship && shipNeed && <Note>{ship.name}: {needText(shipNeed)}{shipNeed.dock ? "" : ", as the star map lists them"}.</Note>}
       </div>
       <div>
         <SectionHeading>Route</SectionHeading>

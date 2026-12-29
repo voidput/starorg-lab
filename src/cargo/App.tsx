@@ -21,7 +21,7 @@ import { Tag } from "../ui/Tag.tsx";
 import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
 import { SIZE_COLOR } from "./colors.ts";
 import {
-  autoLoad, baysOf, countsText, DEFAULT_SHIP, duration, largestBox, limitMatters, listed, LS_KEY, MAX_COUNT, MAX_VEHICLES, onlySize, pack, padOf, parseState, placesWith, planOf, scu, scuOf,
+  autoLoad, baysOf, bestMods, fitted, modsOf, countsText, DEFAULT_SHIP, duration, largestBox, limitMatters, listed, LS_KEY, MAX_COUNT, MAX_VEHICLES, onlySize, pack, padOf, parseState, placesWith, planOf, scu, scuOf,
   SERVICE_LABEL, SIZES, toQuery,
   type CargoData, type CargoState, type Counts, type Packing, type Pad, type Saved, type Service, type Ship, type Vehicle,
 } from "./model.ts";
@@ -38,7 +38,8 @@ const padText = (pad: Pad | null | undefined) => (pad === undefined ? "" : pad =
 const SERVICES: Service[] = ["ld", "dk", "fe"];
 const ALL_SYSTEMS = "all";
 
-interface Row { v: Vehicle; i: number; ship?: Ship; packing?: Packing }
+/** `ship` = the ship with its chosen modules in; `base` = as the data has it */
+interface Row { v: Vehicle; i: number; ship?: Ship; base?: Ship; packing?: Packing }
 
 export function App() {
   const { list: chans, ready, known } = useChannels("cargo");
@@ -81,8 +82,8 @@ export function App() {
 
   const byId = useMemo(() => new Map((Array.isArray(data?.ships) ? data.ships : []).map((s) => [s.id, s])), [data]);
   const rows: Row[] = useMemo(() => st.vehicles.map((v, i) => {
-    const ship = byId.get(v.id);
-    return { v, i, ship, packing: ship ? pack(ship, { counts: v.counts, limit: v.limit }) : undefined };
+    const base = byId.get(v.id), ship = base && fitted(base, v.mods);
+    return { v, i, ship, base, packing: ship ? pack(ship, { counts: v.counts, limit: v.limit }) : undefined };
   }), [byId, vehiclesKey]);
   const sceneShips: SceneShip[] = useMemo(() => rows.flatMap(({ v, i, ship, packing }) => {
     if (!ship || !packing) return [];
@@ -90,7 +91,7 @@ export function App() {
     return [{ key: `${i}:${v.id}`, name: ship.name, scu: ship.scu, bays, plan: planOf(bays), boxes: packing.boxes }];
   }), [rows]);
   const shipOpts = useMemo(() => (Array.isArray(data?.ships) ? data.ships : [])
-    .map((s) => ({ value: s.id, label: `${s.name} · ${s.scu} SCU`, group: s.role || "Other" }))
+    .map((s) => ({ value: s.id, label: `${s.name} · ${s.scu} SCU${s.mods?.length ? `, ${fitted(s, bestMods(s)).scu} with modules` : ""}`, group: s.role || "Other" }))
     .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), [data]);
 
   const systems = useMemo(() => [...new Set((Array.isArray(data?.places) ? data.places : []).map((p) => p.sys))].sort(), [data]);
@@ -155,7 +156,7 @@ export function App() {
         <Combobox aria-label="Add a ship" options={full ? [] : shipOpts} value="" onValueChange={add} placeholder={full ? `${MAX_VEHICLES} ships is the most` : "Pick a ship…"} />
         <p className="m-0 mt-1.5 text-xs text-muted">Every ship with a cargo grid in the game files, up to {MAX_VEHICLES} side by side. The same ship can go on twice, to compare two loads.</p>
       </div>
-      {rows.map(({ v, i, ship, packing }) => {
+      {rows.map(({ v, i, ship, base, packing }) => {
         if (!ship || !packing) {
           return (
             <InsetPanel key={`${i}:${v.id}`} className="p-3">
@@ -218,6 +219,18 @@ export function App() {
             )}
             {only > 0 && (
               <p className="m-0 mt-2 text-xs text-muted">Its grids list {only} SCU boxes only. A ship like this loads at a station: auto-loading where the terminal offers it, or by hand at a loading dock, which is slower. <a className="underline" href="#s-services">Loading docks</a></p>
+            )}
+            {Array.isArray(base?.mods) && base.mods.length > 0 && (
+              <fieldset className="m-0 mt-2 border-0 p-0">
+                <legend className="p-0 text-xs text-muted">Modules{ship.scu === 0 ? ": it carries cargo only with one in" : ""}</legend>
+                {base.mods.map((m, mi) => {
+                  const on = modsOf(base, v.mods);
+                  // one module a bay: a new one takes the place of the bay's other
+                  const next = (yes: boolean) => (yes ? [mi, ...on.filter((k) => base.mods![k].p !== m.p)] : on.filter((k) => k !== mi));
+                  return <Checkbox key={mi} className="mt-1" label={<span className="text-xs">{m.n} module <span className="text-muted">+{scu(m.scu)} SCU</span></span>}
+                    checked={on.includes(mi)} onCheckedChange={(yes) => patch(i, { mods: modsOf(base, next(yes)) })} />;
+                })}
+              </fieldset>
             )}
             {limitMatters(ship) && (
               <Checkbox className="mt-2" label={<span className="text-xs">Only the box sizes the files list</span>} checked={v.limit} onCheckedChange={(limit) => patch(i, { limit })}

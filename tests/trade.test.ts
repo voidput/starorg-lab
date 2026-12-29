@@ -162,6 +162,8 @@ eq(toQuery(DEFAULT), "", "the default view has no query");
 eq(parseState(toQuery(st), {}), st, "a link round trip");
 eq(toQuery(st), "?ship=MISC_Hull_C&scu=4608&budget=2000000&price=low&sort=gm&c=Carbon&from=RR_HUR_LEO&to=RR_JP_StantonTerra&sys=Stanton", "the link's shape");
 eq([parseState("?ship=MISC_Hull_C&fit=0", {}).fit, toQuery({ ...DEFAULT, ship: "X", fit: false }), cleanState({ fit: false }).fit], [false, "?ship=X&fit=0&scu=696", false], "the ship limit can be switched off");
+eq([toQuery({ ...DEFAULT, ship: "RSI_Galaxy", scu: 792, mods: "0" }), parseState("?ship=RSI_Galaxy&mod=0&scu=792", {}).mods], ["?ship=RSI_Galaxy&mod=0&scu=792", "0"], "a ship's modules are in the link");
+eq([cleanState({ mods: "0" }).mods, cleanState({ ship: "X", mods: "0;drop" }).mods, cleanState({ ship: "X", mods: "0.1" }).mods], ["", "", "0.1"], "modules need a ship and plain numbers");
 eq(parseState("?c=Quantanium", st), { ...DEFAULT, commodity: "Quantanium" }, "a link is a whole view: the saved one is not mixed in");
 eq(parseState("?channel=live", st), st, "no setting in the link: the saved view");
 eq(parseState("?scu=1e9&price=x&c=" + "a".repeat(200), {}).scu, DEFAULT.scu, "a link's bad values fall back");

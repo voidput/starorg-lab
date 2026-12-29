@@ -3,7 +3,7 @@
 // Run: node --no-warnings tests/cargo.test.ts
 import { readFileSync } from "node:fs";
 import {
-  autoLoad, BAY_GAP, baysOf, BOX, cleanVehicles, countsText, DEFAULT_SHIP, duration, largestBox, limitMatters, listed, MAX_COUNT, MAX_VEHICLES, onlySize, pack, padOf, parseState, placesWith,
+  autoLoad, BAY_GAP, baysOf, bestMods, fitted, modsOf, modsText, parseMods, BOX, cleanVehicles, countsText, DEFAULT_SHIP, duration, largestBox, limitMatters, listed, MAX_COUNT, MAX_VEHICLES, onlySize, pack, padOf, parseState, placesWith,
   planOf, scuOf, SIZES, toQuery,
   type CargoData, type Grid, type Loading, type Packing, type Pad, type Ship,
 } from "../src/cargo/model.ts";
@@ -168,10 +168,33 @@ ok(SIZES.every((s) => BOX[s][0] <= BOX[s][1]), "box sides are short, long, heigh
 {
   const data = read("cargo.json") as CargoData;
   ok(typeof data.build === "string" && data.channel === "live" && data.cell === 1.25, "cargo.json: build, channel, cell size");
+  {
+    // modules: one a bay, unknown ones dropped, a ship with none is itself
+    const g = (n: string, d: [number, number, number]): Grid => ({ n, d, c: 1 });
+    const m: Ship = { ...ship([g("Main", [2, 2, 2])]), mods: [{ p: "Module", n: "Cargo", scu: 16, grids: [g("Lift", [2, 2, 2]), g("Module", [2, 2, 2])] }, { p: "Module", n: "Medical", scu: 1, grids: [g("Module medical", [1, 1, 1])] }, { p: "Rear module", n: "Rear cargo", scu: 4, grids: [g("Rear main", [2, 2, 1])] }] };
+    ok(fitted(m, []) === m && fitted(m, undefined) === m && fitted(ship([]), [0]).scu === 0, "no module: the ship as it is");
+    ok(String(modsOf(m, [1, 0, 7, 2, 2])) === "1,2" && String(modsOf(m, [0, 1])) === "0", "one module a bay, the first chosen keeps it; unknown ones are dropped");
+    const f = fitted(m, [0, 2]);
+    ok(f.scu === 28 && f.grids.map((x) => x.n).join("|") === "Main|Cargo module lift|Module|Rear main", `modules add grids and SCU, got ${f.scu} ${f.grids.map((x) => x.n).join("|")}`);
+    ok(pack(f).scu === 28 && String(bestMods(m)) === "0,2", "a fitted ship packs like any other; the largest module of each bay");
+    ok(String(parseMods("0.2")) === "0,2" && String(parseMods("x.-1.2.2")) === "2" && parseMods(7).length === 0 && modsText([0, 2]) === "0.2", "modules of a link");
+    const st = { channel: "live", vehicles: [{ id: "A", counts: null, limit: false, mods: [0, 2] }, { id: "B", counts: null, limit: true }, { id: "C", counts: null, limit: false }] };
+    ok(toQuery(st) === "v=A:::0.2,B::f,C" && JSON.stringify(parseState(`?${toQuery(st)}`).vehicles) === JSON.stringify(st.vehicles), `modules in the link, got ${toQuery(st)}`);
+  }
   ok(Array.isArray(data.ships) && data.ships.length > 50, "cargo.json: ships");
   ok(new Set(data.ships.map((s) => s.id)).size === data.ships.length, "ship ids are unique");
   ok(data.ships.some((s) => s.id === DEFAULT_SHIP), "the default ship is in the data");
-  ok(data.ships.every((s) => s.scu > 0 && s.grids.length > 0 && s.grids.every((g) => g.c >= 1 && g.d.length === 3 && g.d.every((n) => Number.isInteger(n) && n >= 1))), "every grid is whole cells");
+  ok(data.ships.every((s) => (s.scu > 0 && s.grids.length > 0) || (s.mods ?? []).some((m) => m.scu > 0)), "every ship carries cargo, in its own grids or in a module");
+  ok(data.ships.every((s) => (s.mods ?? []).every((m) => m.p && m.n && m.scu > 0 && m.scu === m.grids.reduce((a, g) => a + g.d[0] * g.d[1] * g.d[2] * g.c, 0))), "a module's SCU is the sum of its grids");
+  const galaxy = data.ships.find((s) => s.id === "RSI_Galaxy");
+  if (galaxy) {
+    const cargoMod = (galaxy.mods ?? []).findIndex((m) => m.n === "Cargo");
+    ok(cargoMod >= 0 && fitted(galaxy, [cargoMod]).scu === galaxy.scu + galaxy.mods![cargoMod].scu, "Galaxy: the cargo module adds its grids");
+    ok(String(bestMods(galaxy)) === String([cargoMod]), "Galaxy: the cargo module is the one with the most cargo");
+    const full = fitted(galaxy, bestMods(galaxy));
+    ok(pack(full).scu === full.scu && sound(full, pack(full)) === "", "Galaxy with the cargo module: a full load fills every cell");
+  }
+  ok(data.ships.every((s) => s.grids.every((g) => g.c >= 1 && g.d.length === 3 && g.d.every((n) => Number.isInteger(n) && n >= 1))), "every grid is whole cells");
   ok(data.ships.every((s) => s.scu === s.grids.reduce((a, g) => a + g.d[0] * g.d[1] * g.d[2] * g.c, 0)), "a ship's SCU is the sum of its grids");
   const t0 = performance.now();
   for (const s of data.ships) {
@@ -190,7 +213,7 @@ ok(SIZES.every((s) => BOX[s][0] <= BOX[s][1]), "box sides are short, long, heigh
   // the loading rules, the pad sizes and the places are baked when their sources are of the same build
   if (data.loading) {
     ok(SIZES.every((s) => data.loading!.box[String(s)]?.length === 3) && data.loading.load >= 0 && data.loading.fee >= 0, "cargo.json: auto-loading values for every box size");
-    ok(data.ships.every((s) => autoLoad(pack(s).placed, data.loading) !== null), "every ship's full load has an auto-loading figure");
+    ok(data.ships.every((s) => autoLoad(pack(fitted(s, bestMods(s))).placed, data.loading) !== null), "every ship's full load (modules in) has an auto-loading figure");
   }
   if (data.pads) {
     ok(data.pads.length >= 4 && data.pads.every((p, i) => i === 0 || p.s.every((n, a) => n >= data.pads![i - 1].s[a])), "cargo.json: pad sizes, smallest first");
