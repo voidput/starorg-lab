@@ -1,0 +1,8 @@
+[
+ {
+  "id": "live",
+  "label": "LIVE",
+  "file": "cargo.json",
+  "build": "5.0.205.51942"
+ }
+]

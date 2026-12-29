@@ -3,6 +3,8 @@
 - [Daylight and contested zone timers](daylight-and-cz-timers.md)
 - [Open in Codex](open-in-codex.md)
 - [Hauling route](hauling-route.md)
+- [Cargo grids](cargo-grids.md)
+- [Trade routes](trade-routes.md)
 - [Quick wheel](quick-wheel.md)
 - [Mining and resources](mining-and-resources.md)
 - [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)

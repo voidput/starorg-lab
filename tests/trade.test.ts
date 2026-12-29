@@ -1,0 +1,192 @@
+// Trade routes (src/trade/model.ts): prices and their month range, the routes, the page state and its link, and the
+// baked public/trade.json.
+// Run: node --no-warnings tests/trade.test.ts
+import { readFileSync } from "node:fs";
+import {
+  age, board, buyAt, cleanState, DEFAULT, demandOf, fromUex, loops, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
+  type Ask, type Loop, type Market, type World,
+} from "../src/trade/model.ts";
+
+let fails = 0;
+const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
+const eq = (a: unknown, b: unknown, m: string) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+const read = (f: string) => JSON.parse(readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"));
+
+// rows: [commodity, terminal, box, day, buy, lo, mean, hi, stock, stockMean, sell, lo, mean, hi, demand, demandMean]
+const RAW = {
+  source: "test", url: "https://example.test", fetched: "2026-12-28T00:00:00Z", range: "month",
+  commodities: ["Carbon", "Gold"],
+  terminals: [[1, "Harbor"], [2, "Gateway"], [3, "Dig"], [4, "Mine"], [6, "Nowhere"]],
+  rows: [
+    [0, 0, 32, "2026-12-27", 269, 269, 269, 269, 17876, 19790, 0, 0, 0, 0, 0, 0],
+    [0, 1, 32, "2026-12-27", 0, 0, 0, 0, 0, 0, 430, 330, 409, 430, 6993, 12101],
+    [1, 2, 8, "2026-11-01", 5000, 4800, 5000, 5400, 100, 300, 0, 0, 0, 0, 0, 0],
+    [1, 1, 8, "2026-12-20", 0, 0, 0, 0, 0, 0, 6000, 5200, 5900, 6100, 0, 250],
+    [1, 3, 8, "", 0, 0, 0, 0, 0, 0, 9000, 9000, 9000, 9000, 0, 0],
+    [1, 4, 8, "2026-12-20", 0, 0, 0, 0, 0, 0, 99999, 99999, 99999, 99999, 0, 0],
+    [0, 2, 0, "x", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  ],
+};
+const SPOTS: Record<number, { id: string; name: string; sys: string }> = {
+  1: { id: "harbor", name: "Everus Harbor", sys: "Stanton" }, 2: { id: "gate", name: "Terra Gateway", sys: "Stanton" }, 3: { id: "dig", name: "Dig", sys: "Stanton" }, 4: { id: "mine", name: "Mine", sys: "Pyro" },
+};
+const world: World = { spot: (t) => SPOTS[t], dist: (a, b) => (a === b ? 0 : a === "mine" || b === "mine" ? undefined : 50e9) };
+const ask = (p: Partial<Ask> = {}): Ask => ({ scu: 4608, budget: 0, basis: "mean", sort: "profit", commodity: "", from: "", to: "", sys: "", ...p });
+const m = parseMarket(RAW);
+
+// --- prices ---
+eq(spread(430, 330, 409, 430), [430, 330, 409, 430], "a spread is kept");
+eq(spread(300, 0, 0, 0), [300, 300, 300, 300], "one price is all four");
+eq(spread(0, 0, 0, 0), [0, 0, 0, 0], "nothing traded");
+eq(spread(500, 330, 409, 430), [500, 330, 409, 500], "a last report above the month's highest widens it");
+eq(spread(0, 330, 0, 430), [330, 330, 330, 430], "no last report and no mean: the lowest stands in");
+ok(m.offers.length === 6, "the row with no price is dropped");
+ok(m.range === "month", "month range read");
+const carbonBuy = m.offers[0], carbonSell = m.offers[1];
+eq([buyAt(carbonBuy, "low"), sellAt(carbonSell, "low")], [269, 330], "worst: pay the highest, get the lowest");
+eq([sellAt(carbonSell, "mean"), sellAt(carbonSell, "high"), sellAt(carbonSell, "last")], [409, 430, 430], "mean, best and last");
+const gold = m.offers[2];
+eq([buyAt(gold, "low"), buyAt(gold, "high")], [5400, 4800], "buying: the worst price is the highest");
+eq([stockOf(gold), demandOf(m.offers[3]), demandOf(m.offers[4])], [100, 250, 0], "last report, else the mean, else not reported");
+let threw = false;
+try { parseMarket({ commodities: [], terminals: [], rows: [] }); } catch { threw = true; }
+ok(threw, "an empty file is not a market");
+
+// --- routes ---
+// A full Hull C of carbon, Everus Harbor to Terra Gateway: the month's worst pays under half its best.
+const hull = routes(m, world, ask({ commodity: "carbon" }));
+ok(hull.length === 1, "one carbon route");
+eq([hull[0].units, hull[0].cap, hull[0].cost], [4608, "hold", 4608 * 269], "the hold is the limit");
+eq([hull[0].low, hull[0].mean, hull[0].high, hull[0].profit], [4608 * 61, 4608 * 140, 4608 * 161, 4608 * 140], "worst, mean, best and the chosen one");
+ok(hull[0].dist === 50e9, "distance from the map");
+eq(routes(m, world, ask({ commodity: "Carbon", basis: "low" }))[0].profit, 4608 * 61, "worst price chosen");
+// a hold larger than what the gateway takes: its last reported demand cuts the load
+eq(routes(m, world, ask({ commodity: "Carbon", scu: 9000 })).map((r) => [r.units, r.cap]), [[6993, "demand"]], "demand cuts the load");
+// gold: 100 SCU in stock; the Pyro buyer pays most; no distance across to it here
+const all = routes(m, world, ask());
+eq(all.map((r) => `${r.commodity}>${r.to?.id ?? "?"}`), ["Gold>?", "Carbon>gate", "Gold>mine", "Gold>gate"], "best profit first; a terminal the map does not place still trades");
+ok(all[0].to === undefined && all[0].dist === undefined, "no place, no distance");
+all.shift();
+eq(all.slice(1).map((r) => [r.units, r.cap]), [[100, "stock"], [100, "stock"]], "stock cuts the load");
+ok(all[1].dist === undefined, "an unknown distance stays unknown");
+eq(routes(m, world, ask({ sort: "gm" })).map((r) => r.to?.id), ["gate", "gate", undefined, "mine"], "per Gm: routes with no distance last");
+const near: World = { ...world, dist: (a, b) => (a === "dig" || b === "dig" ? 2e4 : 50e9) };
+eq(routes(m, near, ask({ sort: "gm", sys: "Stanton" })).map((r) => r.commodity), ["Gold", "Carbon"], "per Gm: a 20 km hop counts as 1 Gm, not as a thousandth of one");
+eq(routes(m, world, ask({ sort: "margin", sys: "Stanton" })).map((r) => r.commodity), ["Carbon", "Gold"], "by margin");
+eq(routes(m, world, ask({ sys: "Stanton" })).map((r) => r.commodity), ["Carbon", "Gold"], "both ends in the system");
+eq(routes(m, world, ask({ to: "mine" })).length, 1, "a destination");
+eq(routes(m, world, ask({ from: "harbor" })).length, 1, "a start");
+// money: 269 aUEC a box, 26 900 aUEC buys 100
+eq(routes(m, world, ask({ commodity: "Carbon", budget: 26_900 })).map((r) => [r.units, r.cap]), [[100, "budget"]], "the money cuts the load");
+eq(routes(m, world, ask({ commodity: "Carbon", budget: 100 })), [], "too little money for one SCU");
+eq(routes(m, world, ask({ scu: 0 })), [], "no hold, no route");
+// gold at the worst prices to the gateway loses money (5400 paid, 5200 got): left out unless that pair was asked for
+eq(routes(m, world, ask({ basis: "low", sys: "Stanton", commodity: "Gold" })), [], "a losing route is left out");
+const asked = routes(m, world, ask({ basis: "low", commodity: "Gold", from: "gate", to: "gate" }));
+eq(asked, [], "a place does not trade with itself");
+const pinned: Market = parseMarket({ ...RAW, terminals: [...RAW.terminals, [5, "Depot"]], rows: [...RAW.rows, [1, 5, 8, "2026-12-01", 0, 0, 0, 0, 0, 0, 5000, 5000, 5000, 5000, 0, 0]] });
+const w2: World = { ...world, spot: (t) => (t === 5 ? { id: "depot", name: "Depot", sys: "Stanton" } : SPOTS[t]) };
+const loss = routes(pinned, w2, ask({ basis: "low", commodity: "Gold", from: "dig", to: "depot" }));
+ok(loss.length === 1 && loss[0].profit === 100 * (5000 - 5400), "the pair asked for is shown with its loss");
+
+// --- what the ship can use ---
+// harbor and gate have a loading dock and a Large hangar; dig is an outpost with a Medium pad; mine lists no pad
+const SP2: typeof SPOTS = { 1: { ...SPOTS[1], dock: true, pad: 4 }, 2: { ...SPOTS[2], dock: true, pad: 4 }, 3: { ...SPOTS[3], pad: 3 }, 4: SPOTS[4] };
+const w3: World = { ...world, spot: (t) => SP2[t] };
+const hullC = { dock: true, pad: 4, box: 32 }, large = { dock: false, pad: 4, box: 0 }, medium = { dock: false, pad: 3, box: 0 };
+eq(routes(m, w3, ask({ need: hullC })).map((r) => r.commodity), ["Carbon"], "a Hull C: loading docks only, so no outpost and no terminal the map does not place");
+eq(routes(m, w3, ask({ need: large })).map((r) => `${r.commodity}>${r.to?.id}`), ["Carbon>gate"], "a Large ship does not set down on a Medium pad");
+eq(routes(m, w3, ask({ need: medium })).map((r) => `${r.commodity}>${r.to?.id}`), ["Carbon>gate", "Gold>mine", "Gold>gate"], "a Medium ship does; a place with no pad listed is let through");
+eq([unfit(hullC, SP2[3], gold), unfit(large, SP2[3], gold), unfit(medium, SP2[3], gold), unfit(medium, undefined, gold), unfit(large, SP2[4], gold)], ["dock", "pad", "", "place", ""], "why a place does not suit");
+eq(unfit({ dock: true, pad: 4, box: 32 }, SP2[1], { ...carbonBuy, box: 24 }), "box", "a terminal with boxes of 24 SCU at most does not load a ship of 32 SCU boxes only");
+eq(unfit({ dock: true, pad: 4, box: 32 }, SP2[1], { ...carbonBuy, box: 0 }), "", "box sizes not reported: let through");
+eq(routes(m, w3, ask({ need: { dock: false, pad: Infinity, box: 0 } })).length, 0, "a ship no pad holds: no place with a pad listed, so no gold from the dig");
+
+// --- round trips ---
+// X: bought at a, sold at b (+10). Y: bought at b, sold at c (+20) and at a (+5). Z: bought at c, sold at a (+30).
+const flat = (c: number, t: number, buy: number, sell: number) => [c, t, 32, "2026-12-20", buy, buy, buy, buy, 0, 0, sell, sell && sell - 2, sell, sell && sell + 2, 0, 0];
+const ring = parseMarket({ ...RAW, commodities: ["X", "Y", "Z"], terminals: [[1, "A"], [2, "B"], [3, "C"]],
+  rows: [flat(0, 0, 100, 0), flat(0, 1, 0, 110), flat(1, 1, 100, 0), flat(1, 2, 0, 120), flat(1, 0, 0, 105), flat(2, 2, 100, 0), flat(2, 0, 0, 130)] });
+const RS: Record<number, { id: string; name: string; sys: string }> = { 1: { id: "a", name: "A", sys: "S" }, 2: { id: "b", name: "B", sys: "S" }, 3: { id: "c", name: "C", sys: "S" } };
+const rw: World = { spot: (t) => RS[t], dist: (a, b) => (a === b ? 0 : 10e9) };
+const path = (l: Loop) => l.legs.map((x) => `${x.at!.id}-${x.commodity}`).join(" ");
+const three = loops(ring, rw, ask({ scu: 10 }), 3);
+eq(three.map(path), ["a-X b-Y c-Z"], "three places: one loop, told once whichever place it is entered at");
+eq([three[0].profit, three[0].low, three[0].high, three[0].dist, three[0].cost], [600, 540, 660, 30e9, 1000], "a loop adds its legs up; the cost is the dearest leg");
+ok(three[0].legs[2].to!.id === "a", "the last leg ends where the first began");
+eq(loops(ring, rw, ask({ scu: 10 }), 2).map(path), ["a-X b-Y"], "two places: there and back, both legs loaded");
+eq(loops(ring, rw, ask({ scu: 10, from: "b" }), 3).map(path), ["b-Y c-Z a-X"], "a start is where the loop begins");
+eq(loops(ring, rw, ask({ scu: 10, to: "c" }), 2), [], "a place the loop must pass, and does not");
+eq(loops(ring, rw, ask({ scu: 10, commodity: "Y" }), 2), [], "one commodity on every leg: no way back");
+eq(loops(ring, rw, ask({ scu: 10 }), 4), [], "more places than trade with each other");
+eq([loops(ring, rw, ask({ scu: 10 }), 9).length, loops(ring, rw, ask({ scu: 10 }), 0).map(path)], [0, ["a-X b-Y"]], "the count of places is kept between 2 and 5");
+eq(loops(ring, rw, ask({ scu: 10, need: { dock: true, pad: 0, box: 0 } }), 3), [], "the ship's limits hold on every leg");
+
+// --- one commodity's board ---
+const b = board(m, "gold");
+eq([b.buys.map((o) => o.t), b.sells.map((o) => o.t)], [[3], [6, 4, 2]], "buys cheapest first, sells best first");
+eq(board(m, "Nothing"), { buys: [], sells: [] }, "an unknown commodity has no board");
+
+// --- a list asked from UEX ---
+const row = (over: Record<string, unknown>) => ({ id_terminal: 1, terminal_name: "Harbor", commodity_name: "Carbon", price_buy: 0, price_buy_avg: 0, price_sell: 0, price_sell_avg: 0, scu_buy: 0, scu_buy_avg: 0, scu_sell: 0, scu_sell_avg: 0, container_sizes: "1,2,4,8", date_modified: 1798400374, ...over });
+const filler = Array.from({ length: 100 }, (_, i) => row({ id_terminal: 100 + i, terminal_name: `T${i}`, commodity_name: "Scrap", price_sell: 10 + i }));
+const live = fromUex([
+  row({ id_terminal: 2, terminal_name: "Gateway", price_sell: 300, price_sell_avg: 400, scu_sell: 500 }),
+  row({ price_buy: 280, price_buy_avg: 270, scu_buy: 9000 }),
+  { nonsense: true }, null,
+  ...filler,
+], m, "2026-12-29T00:00:00Z");
+const lc = live.offers.find((o) => o.t === 2 && live.commodities[o.c] === "Carbon")!;
+eq(lc.sell, [300, 300, 400, 430], "a new low widens the month's range, the highest is kept");
+eq([lc.demand, lc.demandMean, lc.box, lc.day], [500, 12101, 8, "2026-12-27"], "amounts, box and day renewed; the mean kept when UEX gives none");
+eq(live.offers.find((o) => o.t === 1)!.buy, [280, 269, 270, 280], "buy side too");
+ok(live.commodities.includes("Scrap") && live.live === "2026-12-29T00:00:00Z" && live.fetched === m.fetched, "a new commodity is added; the bake's time is kept beside the live one");
+ok(!live.offers.some((o) => live.commodities[o.c] === "Gold"), "what UEX no longer lists is gone");
+threw = false;
+try { fromUex([row({ price_buy: 5 })], m, ""); } catch { threw = true; }
+ok(threw, "a short list is refused");
+threw = false;
+try { fromUex({ status: "error" }, m, ""); } catch { threw = true; }
+ok(threw, "an answer that is no list is refused");
+
+// --- age ---
+eq([age("2026-12-27", new Date("2026-12-29T10:00:00Z")), age("", new Date()), age("nope", new Date())], [2, undefined, undefined], "days since a report");
+
+// --- state and link ---
+eq(cleanState(null), DEFAULT, "nothing saved: the default");
+eq(cleanState({ ship: "MISC_Hull_C", scu: 4608, budget: -5, basis: "low", sort: "gm", commodity: " Carbon ", from: "RR_HUR_LEO", to: "bad id!", sys: "Stanton" }),
+  { ...DEFAULT, ship: "MISC_Hull_C", scu: 4608, basis: "low", sort: "gm", commodity: "Carbon", from: "RR_HUR_LEO", sys: "Stanton" }, "bad values fall back");
+eq(cleanState({ scu: 0 }).scu, DEFAULT.scu, "a hold of 0 is the default hold");
+const st = { ...DEFAULT, ship: "MISC_Hull_C", scu: 4608, budget: 2_000_000, basis: "low" as const, sort: "gm" as const, commodity: "Carbon", from: "RR_HUR_LEO", to: "RR_JP_StantonTerra", sys: "Stanton" };
+eq(toQuery(DEFAULT), "", "the default view has no query");
+eq(parseState(toQuery(st), {}), st, "a link round trip");
+eq(toQuery(st), "?ship=MISC_Hull_C&scu=4608&budget=2000000&price=low&sort=gm&c=Carbon&from=RR_HUR_LEO&to=RR_JP_StantonTerra&sys=Stanton", "the link's shape");
+eq([parseState("?ship=MISC_Hull_C&fit=0", {}).fit, toQuery({ ...DEFAULT, ship: "X", fit: false }), cleanState({ fit: false }).fit], [false, "?ship=X&fit=0&scu=696", false], "the ship limit can be switched off");
+eq(parseState("?c=Quantanium", st), { ...DEFAULT, commodity: "Quantanium" }, "a link is a whole view: the saved one is not mixed in");
+eq(parseState("?channel=live", st), st, "no setting in the link: the saved view");
+eq(parseState("?scu=1e9&price=x&c=" + "a".repeat(200), {}).scu, DEFAULT.scu, "a link's bad values fall back");
+
+// --- the baked file ---
+const baked = parseMarket(read("trade.json"));
+ok(baked.commodities.length > 50 && baked.offers.length > 1000, "the bake has a market");
+ok(baked.offers.every((o) => o.buy[1] <= o.buy[2] && o.buy[2] <= o.buy[3] && o.sell[1] <= o.sell[2] && o.sell[2] <= o.sell[3]), "every baked range is in order");
+ok(baked.offers.every((o) => o.buy[0] >= o.buy[1] && o.buy[0] <= o.buy[3] && o.sell[0] >= o.sell[1] && o.sell[0] <= o.sell[3]), "every last report is inside its range");
+ok(/^\d{4}-\d{2}-\d{2}T/.test(baked.fetched) && !!baked.source, "the bake says when and from where");
+// every baked terminal is one the map places (public/map.json `uex.terminals`), so a route has its two ends
+const map = read("map.json") as { uex?: { terminals?: { id: number; at?: string }[] } };
+const placed = new Set((map.uex?.terminals ?? []).filter((t) => t.at).map((t) => t.id));
+const lost = [...new Set(baked.offers.filter((o) => !placed.has(o.t)).map((o) => o.term))];
+ok(lost.length <= 5, `terminals the map does not place: ${lost.join(", ")}`);
+const top = routes(baked, { spot: (t) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 }, ask({ scu: 96 }));
+ok(top.length > 0 && top.length <= MAX_ROUTES && top.every((r, i) => !i || top[i - 1].profit >= r.profit), "baked routes come best first");
+ok(top.every((r) => r.low <= r.mean && r.mean <= r.high), "worst <= mean <= best on every baked route");
+const t0 = performance.now();
+const round = loops(baked, { spot: (t) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 }, ask({ scu: 96 }), 5);
+const took = performance.now() - t0;
+ok(round.length > 0 && round.length <= MAX_LOOPS && round.every((l) => l.legs.length === 5 && new Set(l.legs.map((x) => x.at!.id)).size === 5 && l.legs.every((x, i) => x.to!.id === l.legs[(i + 1) % 5].at!.id)), "baked loops of five places close and pass no place twice");
+ok(took < 3000, `five-place loops over the baked market took ${Math.round(took)} ms`);
+eq(parseState("?stops=5", {}).stops, 5, "the loop's places are in the link");
+eq([cleanState({ stops: 1 }).stops, cleanState({ stops: 9 }).stops, toQuery({ ...DEFAULT, stops: 4 })], [2, 3, "?stops=4"], "places kept between 2 and 5");
+
+if (fails) { console.error(`trade: ${fails} failed`); process.exit(1); }
+console.log("trade: all ok");

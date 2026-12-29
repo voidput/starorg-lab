@@ -8,7 +8,7 @@ export type Group = (typeof GROUPS)[number];
 /** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
  * theme's chart colours (1..10). */
 export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
-  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound"] as const;
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound", "Boxes", "ArrowLeftRight"] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -33,6 +33,8 @@ export const PAGES = [
     blurb: "What a field repair takes per ship: hull, armour and component health, RMC canisters, aUEC and time. Fighters first." },
   { id: "rrr", label: "RRR", href: "./rrr.html", group: "Ships and builds", icon: "Rocket", tint: 9, preview: "./previews/rrr.webp", title: "RRR calculator",
     blurb: "Repair, rearm, refuel: what a carrier's hold has to carry to service a fleet, line by line, and how many services it covers." },
+  { id: "cargo", label: "Cargo grids", href: "./cargo.html", group: "Ships and builds", icon: "Boxes", tint: 4, preview: "./previews/cargo.webp",
+    blurb: "A ship's cargo grids in 3D, cell by cell: which boxes fit from 1 to 32 SCU, a full load or your own, up to six ships side by side." },
   { id: "kit", label: "FPS kit", href: "./kit.html", group: "On foot", icon: "Shield", tint: 4, preview: "./previews/kit.webp",
     blurb: "Build an armour kit: what it lets through per body zone and damage type, temperature, radiation, storage and mass." },
   { id: "missions", label: "Missions", href: "./missions.html", group: "Missions and crafting", icon: "ScrollText", tint: 2, preview: "./previews/missions.webp",
@@ -45,6 +47,8 @@ export const PAGES = [
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
   { id: "hauling", label: "Hauling", href: "./hauling.html", group: "Navigation", icon: "Map", tint: 7, preview: "./previews/hauling.webp", title: "Hauling route",
     blurb: "Read hauling contracts off your screenshots in the browser and get the pickup and drop-off order that fits your hold." },
+  { id: "trade", label: "Trade routes", href: "./trade.html", group: "Navigation", icon: "ArrowLeftRight", tint: 8, preview: "./previews/trade.webp",
+    blurb: "What to buy where and sell where with your hold and your money, no contract needed: worst, mean and best profit from a month of player-reported prices." },
   { id: "daylight", label: "Daylight", href: "./daylight.html", group: "Navigation", icon: "SunMoon", tint: 10, preview: "./previews/daylight.webp",
     blurb: "Which towns, outposts and regions are in light right now, how long it lasts, and the next sunrise and sunset, for every planet and moon that turns." },
   { id: "cz", label: "CZ timer", href: "./cz.html", group: "Navigation", icon: "KeyRound", tint: 3, preview: "./previews/cz.webp", title: "Contested zone timers",

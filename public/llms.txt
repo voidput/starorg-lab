@@ -17,6 +17,8 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [Ship ranking](https://lab.starorg.tools/ranking.html): Every ship's stock build in one sortable table: DPS, shield, armour and hull.
 - [Repair costs](https://lab.starorg.tools/repair.html): What a field repair takes per ship: hull, armour and component health, RMC canisters, aUEC and beam time.
 - [RRR calculator](https://lab.starorg.tools/rrr.html): Repair, rearm, refuel: what a carrier's hold has to carry to service a fleet, per supply line, and how many services it covers.
+- [Cargo grids](https://lab.starorg.tools/cargo.html): A ship's cargo grids in 3D, cell by cell: which boxes fit from 1 to 32 SCU, a full load or your own, up to six ships side by side.
+- [Trade routes](https://lab.starorg.tools/trade.html): What to buy where and sell where with a ship's hold and your money, no contract: one-way routes and round trips over 2 to 5 places, each with the worst, mean and best profit of the last month, kept to the places a ship can load at. Prices are player reports from UEX. Link: `?ship=<ship id>&scu=<hold>&budget=<aUEC>&c=<commodity>&from=<place id>&to=<place id>&sys=<system>&price=low|mean|high|last&sort=profit|gm|margin&stops=<2-5>&fit=0`, every key optional.
 - [FPS kit](https://lab.starorg.tools/kit.html): Build an armour kit: what it lets through per body zone and damage type, temperature, radiation, storage and mass.
 - [Missions](https://lab.starorg.tools/missions.html): Every contract in the files: giver, type, system, payout, standing needed, reputation earned and the blueprints it can award.
 - [Blueprints](https://lab.starorg.tools/blueprints.html): Crafting blueprints: materials and craft time, and which contracts award each one and at what odds.
@@ -36,6 +38,8 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [loadout.json](https://lab.starorg.tools/loadout.json): Ship hardpoints and the stock items fitted to them.
 - [repair.json](https://lab.starorg.tools/repair.json): Ship health pools, repair tools and canisters.
 - [rrr.json](https://lab.starorg.tools/rrr.json): Carriers, holds, fuel tanks, countermeasure and ordnance counts.
+- [cargo.json](https://lab.starorg.tools/cargo.json): Every ship's cargo grids: cells wide, long and high (one cell is 1.25 m, a 1 SCU box), how many of each, and the largest item each grid's record lists; each ship's bounding box; the auto-loading seconds and fee per box size; the game's landing pad sizes; the places whose star map record lists a freight elevator, a loading dock or docking.
+- [trade.json](https://lab.starorg.tools/trade.json): Commodity prices per terminal as players reported them to UEX (not game files): per SCU the last report and the last month's lowest, mean and highest, for buying and for selling, with stock, demand, the largest box and the day of the report.
 - [kit.json](https://lab.starorg.tools/kit.json): On-foot armour, weapons and attachments.
 - [kit-rules.json](https://lab.starorg.tools/kit-rules.json): Health, movement, cover, attachment and magazine rules for the on-foot kit page.
 - [missions.json](https://lab.starorg.tools/missions.json): Contracts with giver, payout, standing and rewards.

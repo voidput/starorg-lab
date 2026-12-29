@@ -30,6 +30,8 @@ const SHOTS = {
   ranking: { url: "/ranking.html" },
   repair: { url: "/repair.html" },
   rrr: { url: "/rrr.html?carrier=RSI_Polaris&fleet=AEGS_Gladius:4,ANVL_Hornet_F7A_Mk2:2&dmg=75&n=2" },
+  trade: { url: "/trade.html?ship=MISC_Hull_C&scu=4608&sys=Stanton" },
+  cargo: { url: "/cargo.html?v=DRAK_Caterpillar,MISC_Freelancer_MAX", act: async (p) => { await p.waitForTimeout(800); } },
   kit: { url: "/kit.html", act: async (p) => { await tap(p, p.getByRole("button", { name: /load example kit/i }), 1500); } },
   missions: { url: "/missions.html?has=bp", act: async (p) => { await tap(p, p.locator("table tbody tr").nth(2), 1200); } },
   blueprints: { url: "/blueprints.html?kind=ship-weapon", act: async (p) => { await tap(p, p.locator("table tbody tr").nth(1), 1200); } },
