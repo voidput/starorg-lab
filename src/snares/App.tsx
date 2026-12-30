@@ -15,7 +15,7 @@ import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
 import { useMediaQuery } from "../ui/useMediaQuery.ts";
 import { About, type AboutView } from "./About";
 import { MapView } from "./components/MapView";
-import { TabList, TabPanel, type TabDef } from "./components/Tabs";
+import { TabList, TabPanel, type TabDef } from "../ui/Tabs.tsx";
 import { formatPercent } from "./lib/format";
 import { PickMenu } from "./PickMenu";
 import { PlansTab } from "./panels/PlansTab";
