@@ -13,30 +13,65 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, out, px = argv[0], argv[1], int(argv[2]) if len(argv) > 2 else 1024
 
 
-def drop_empty_meshes(path):
-    """Blender's importer stops at a mesh without primitives, which StarBreaker writes: take those off their nodes."""
+def edit_glb(path, change):
     raw = Path(path).read_bytes()
     n = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20:20 + n])
-    for node in doc.get("nodes", []):
-        if "mesh" in node and not doc["meshes"][node["mesh"]]["primitives"]:
-            del node["mesh"]
+    change(doc)
     body = json.dumps(doc, separators=(",", ":")).encode()
     body += b" " * (-len(body) % 4)
     rest = raw[20 + n:]
     Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, 20 + len(body) + len(rest)) + struct.pack("<I4s", len(body), b"JSON") + body + rest)
 
 
+def drop_empty_meshes(path):
+    """Blender's importer stops at a mesh without primitives, which StarBreaker writes: take those off their nodes."""
+    def change(doc):
+        for node in doc.get("nodes", []):
+            if "mesh" in node and not doc["meshes"][node["mesh"]]["primitives"]:
+                del node["mesh"]
+    edit_glb(path, change)
+
+
+def flatten(path):
+    """Every node with a mesh becomes a root at its place in the world."""
+    def local(node):
+        if "matrix" in node:
+            m = node["matrix"]
+            return Matrix([m[i::4] for i in range(4)])
+        x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+        return Matrix.LocRotScale(Vector(node.get("translation", (0, 0, 0))), Quaternion((w, x, y, z)), Vector(node.get("scale", (1, 1, 1))))
+
+    def change(doc):
+        nodes, out = doc["nodes"], []
+        todo = [(i, Matrix.Identity(4)) for i in doc["scenes"][doc.get("scene", 0)]["nodes"]]
+        while todo:
+            i, above = todo.pop()
+            world = above @ local(nodes[i])
+            if "mesh" in nodes[i]:
+                out.append({"mesh": nodes[i]["mesh"], "matrix": [world[r][c] for c in range(4) for r in range(4)]})
+            todo += [(c, world) for c in nodes[i].get("children", [])]
+        doc["nodes"], doc["scenes"], doc["scene"] = out, [{"nodes": list(range(len(out)))}], 0
+        doc.pop("animations", None)
+        doc.pop("skins", None)
+    edit_glb(path, change)
+
+
 Path(out).mkdir(parents=True, exist_ok=True)
 drop_empty_meshes(src)
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=src)
+try:
+    bpy.ops.import_scene.gltf(filepath=src)
+except RuntimeError:  # some hierarchies stop the importer (Idris-M, F7C-R): take the meshes without them
+    flatten(src)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=src)
 scene = bpy.context.scene
 bpy.context.view_layer.update()
 
@@ -112,7 +147,7 @@ cam_data.ortho_scale = 2 * max(max(abs(p.dot(x)) for p in corners), max(abs(p.do
 r = scene.render
 r.engine, r.film_transparent, r.resolution_x, r.resolution_y = "BLENDER_WORKBENCH", True, px, px
 r.image_settings.file_format, r.image_settings.color_mode = "PNG", "RGBA"
-scene.display.render_aa = "16"
+scene.display.render_aa = "8"  # and twice the size of the picture
 sh = scene.display.shading
 sh.color_type = "MATERIAL"
 
