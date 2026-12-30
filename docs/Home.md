@@ -11,6 +11,7 @@ updated: 2026-12-25
 - [[hauling-route]] — [Hauling route](hauling-route.md)
 - [[cargo-grids]] — [Cargo grids](cargo-grids.md)
 - [[trade-routes]] — [Trade routes](trade-routes.md)
+- [[ship-pages]] — [Ship pages](ship-pages.md)
 - [[quick-wheel]] — [Quick wheel](quick-wheel.md)
 - [[mining-and-resources]] — [Mining and resources](mining-and-resources.md)
 - [[missions-and-blueprints]] — [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)

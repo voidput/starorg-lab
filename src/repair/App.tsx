@@ -6,6 +6,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { k } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { shipPage } from "../shared/shipPage.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -32,7 +33,7 @@ const MODEL = "Model choice, not measured in game: ";
 
 function columnsFor(st: RepairState, tool: RepairTool, per: number): Column<RepairRow>[] {
   const view: Record<string, Omit<Column<RepairRow>, "key" | "sortValue">> = {
-    name: { header: "Ship", sticky: true, cell: (r) => r.name, cellTitle: (r) => r.name },
+    name: { header: "Ship", sticky: true, cell: (r) => <a href={shipPage(r.id, st.channel)} className="hover:text-accent-300 hover:underline">{r.name}</a>, cellTitle: (r) => r.name },
     size: { header: "S", help: "Ship size", cell: (r) => r.size ?? "?" },
     role: { header: "Role", align: "left", cell: (r) => r.role, cellClass: () => D_ },
     hull: { header: "Main hull", divider: true, help: "Health of the hull part whose death destroys the ship (vehicle XML)", cell: (r) => num(r.hull), cellTitle: (r) => r.hullPart || undefined, cellClass: () => (st.hull === "main" ? undefined : D_) },

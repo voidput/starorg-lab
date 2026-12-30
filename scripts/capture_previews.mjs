@@ -27,6 +27,7 @@ const SHOTS = {
   fire: { url: "/fire.html" },
   ordnance: { url: "/ordnance.html?ship=RSI_Perseus&attacker=RSI_Polaris&missile=misl_s10_ir_behr_torpedo&channel=live" },
   loadout: { url: "/loadout.html?ship=AEGS_Gladius" },
+  ship: { url: "/ship.html?ship=DRAK_Cutlass_Black" },
   ranking: { url: "/ranking.html" },
   repair: { url: "/repair.html" },
   rrr: { url: "/rrr.html?carrier=RSI_Polaris&fleet=AEGS_Gladius:4,ANVL_Hornet_F7A_Mk2:2&dmg=75&n=2" },

@@ -8,7 +8,7 @@ export type Group = (typeof GROUPS)[number];
 /** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
  * theme's chart colours (1..10). */
 export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
-  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound", "Boxes", "ArrowLeftRight"] as const;
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound", "Boxes", "ArrowLeftRight", "Plane"] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -27,6 +27,8 @@ export const PAGES = [
     blurb: "Lock ranges, signatures, flares and noise needed, missile by missile." },
   { id: "loadout", label: "Loadout", href: "./loadout.html", group: "Ships and builds", icon: "Wrench", tint: 1, preview: "./previews/loadout.webp", title: "Loadout workbench",
     blurb: "A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build." },
+  { id: "ship", label: "Ships", href: "./ship.html", group: "Ships and builds", icon: "Plane", tint: 10, preview: "./previews/ship.webp",
+    blurb: "A page for every ship: guns, shields, speed, cargo and upkeep, how each figure places among ships of its size, and the closest rivals." },
   { id: "ranking", label: "Ranking", href: "./ranking.html", group: "Ships and builds", icon: "ListOrdered", tint: 7, preview: "./previews/ranking.webp",
     blurb: "Every ship's stock build in one sortable table: DPS, shield, armour and hull, LIVE and PTU." },
   { id: "repair", label: "Repair", href: "./repair.html", group: "Ships and builds", icon: "Hammer", tint: 5, preview: "./previews/repair.webp", title: "Repair costs",

@@ -8,6 +8,7 @@ import { shipOf, type ChannelData } from "../build/resolve.ts";
 import type { BuildV1, LoadoutData } from "../build/schema.ts";
 import { MODEL } from "../build/stats.ts";
 import { useChannels } from "../shared/channels.ts";
+import { shipPage } from "../shared/shipPage.ts";
 import type { TtkData } from "../ttkmodel.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
@@ -108,7 +109,7 @@ export function App() {
               <label htmlFor="ship" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted">Ship</label>
               <Combobox id="ship" aria-label="Ship" options={options} value={ship ? build.ship : ""} onValueChange={setShip} placeholder="Pick a ship" />
             </div>
-            {ship && <p className="m-0 text-sm text-muted">{[ship.role, ship.career, ship.crew ? `crew ${ship.crew}` : null, ship.size ? `size ${ship.size}` : null].filter(Boolean).join(" · ")}</p>}
+            {ship && <p className="m-0 text-sm text-muted">{[ship.role, ship.career, ship.crew ? `crew ${ship.crew}` : null, ship.size ? `size ${ship.size}` : null].filter(Boolean).join(" · ")} · <a href={shipPage(ship.id, build.ch)} className="text-accent-300 hover:underline">Ship page</a></p>}
           </Card>
         )}
         {cd && !ship && (

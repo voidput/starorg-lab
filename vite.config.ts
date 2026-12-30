@@ -41,7 +41,7 @@ function ocrAssets(): Plugin {
 
 // Served at the root of the custom domain lab.starorg.tools (GitHub Pages).
 // Pages: home (index.html), time to kill (ttk.html), fire targets (fire.html), missiles & countermeasures
-// (ordnance.html), loadout workbench (loadout.html), ship ranking (ranking.html), repair costs (repair.html), RRR calculator (rrr.html), cargo grids (cargo.html), trade routes (trade.html), FPS kit (kit.html), snare planner
+// (ordnance.html), loadout workbench (loadout.html), ship pages (ship.html), ship ranking (ranking.html), repair costs (repair.html), RRR calculator (rrr.html), cargo grids (cargo.html), trade routes (trade.html), FPS kit (kit.html), snare planner
 // (snares.html), game map (map.html), hauling route (hauling.html), daylight (daylight.html), contested zone timers (cz.html),
 // missions (missions.html), blueprints (blueprints.html), mining and resources (resources.html), quick wheel
 // (wheel.html): React 19 + Tailwind v4 on the shared shell in src/ui.
@@ -56,6 +56,7 @@ export default defineConfig({
         ordnance: resolve(import.meta.dirname, "ordnance.html"),
         fire: resolve(import.meta.dirname, "fire.html"),
         ttk: resolve(import.meta.dirname, "ttk.html"),
+        ship: resolve(import.meta.dirname, "ship.html"),
         ranking: resolve(import.meta.dirname, "ranking.html"),
         repair: resolve(import.meta.dirname, "repair.html"),
         rrr: resolve(import.meta.dirname, "rrr.html"),

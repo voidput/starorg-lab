@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { k } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { shipPage } from "../shared/shipPage.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -280,7 +281,7 @@ export function App() {
                 <tbody>
                   {ships.map(({ s, n }) => (
                     <tr key={s.id} className="border-b border-line-soft">
-                      <th scope="row" className="px-2 py-1.5 text-left font-normal">{s.name}<span className="ml-2 text-xs text-muted">{s.role}</span>{!fitsIn(s, carrierShip) && <Tag tone={isFighter(s.role) ? "neutral" : "warning"} className="ml-2 px-1" title={isFighter(s.role) ? `Larger than ${Math.round(FIT_SHARE * 100)} % of the carrier on some axis: it would have to land on the deck or be serviced alongside` : "Neither a fighter nor small enough for this carrier by the page's rule"}>{isFighter(s.role) ? "may not fit inside" : "does not fit"}</Tag>}</th>
+                      <th scope="row" className="px-2 py-1.5 text-left font-normal"><a href={shipPage(s.id, st.channel)} className="hover:text-accent-300 hover:underline">{s.name}</a><span className="ml-2 text-xs text-muted">{s.role}</span>{!fitsIn(s, carrierShip) && <Tag tone={isFighter(s.role) ? "neutral" : "warning"} className="ml-2 px-1" title={isFighter(s.role) ? `Larger than ${Math.round(FIT_SHARE * 100)} % of the carrier on some axis: it would have to land on the deck or be serviced alongside` : "Neither a fighter nor small enough for this carrier by the page's rule"}>{isFighter(s.role) ? "may not fit inside" : "does not fit"}</Tag>}</th>
                       <td className="px-2 py-1"><NumberField size="sm" steppers min={1} max={MAX_COUNT} aria-label={`How many ${s.name}`} value={n} onValueChange={(v) => setCount(s.id, v)} className="w-24" /></td>
                       <td className={`${td} text-right`}>{k(s.hp)}</td>
                       <td className={`${td} text-right`}>{scu(s.fuel)} / {scu(s.qt)}</td>

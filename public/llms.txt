@@ -14,6 +14,7 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [Fire targets](https://lab.starorg.tools/fire.html): Which components start fires when destroyed, and the cheapest kill order to set a ship burning.
 - [Missiles & countermeasures](https://lab.starorg.tools/ordnance.html): Will a missile lock, can a decoy pull it, how many flares or noise a salvo costs.
 - [Loadout workbench](https://lab.starorg.tools/loadout.html): A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build.
+- [Ships](https://lab.starorg.tools/ship.html): A page for every ship (`?ship=<record id or name>`): guns, shields, speed, cargo, upkeep, its place among ships of its size the closest rivals, and the paints that fit it.
 - [Ship ranking](https://lab.starorg.tools/ranking.html): Every ship's stock build in one sortable table: DPS, shield, armour and hull.
 - [Repair costs](https://lab.starorg.tools/repair.html): What a field repair takes per ship: hull, armour and component health, RMC canisters, aUEC and beam time.
 - [RRR calculator](https://lab.starorg.tools/rrr.html): Repair, rearm, refuel: what a carrier's hold has to carry to service a fleet, per supply line, and how many services it covers.

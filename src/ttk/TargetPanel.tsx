@@ -19,6 +19,7 @@ import {
   ABSORB_LABEL, BLEED_LABEL, chLabel, DEFLECT_LABEL, gensText, HULLBARE_LABEL, HULLORDER_LABEL, opts, optionsFor, POOL_LABEL, shipIn, target,
   type Absorb, type Bleed, type DataSets, type Deflect, type HullBare, type HullOrder, type PoolBy, type St,
 } from "./state.ts";
+import { shipPage } from "../shared/shipPage.ts";
 
 export interface TargetPanelProps {
   DS: DataSets; chans: Channel[]; st: St;
@@ -53,7 +54,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
         <Combobox id="ttk-ship" aria-label="Target ship" size="sm" options={optionsFor(D).ships} value={s.name} onValueChange={setShip} />
       </FieldRow>
       <Note>
-        {s.role ?? ""} · S{s.size ?? "?"}
+        {s.role ?? ""} · S{s.size ?? "?"} · <a href={shipPage(s.id, st.channel)} className="text-accent-300 hover:underline">Ship page</a>
         {loaded.map((c) => <span key={c.id}><br />{row(DS[c.id], c)}</span>)}
       </Note>
       <Note>Each build shoots this ship as it is in that build's game version (shown on the build). The header switch sets one version for everything.</Note>

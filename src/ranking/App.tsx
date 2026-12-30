@@ -7,6 +7,7 @@ import type { TtkData } from "../ttkmodel.ts";
 import { k } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { shipPage } from "../shared/shipPage.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -41,7 +42,7 @@ const HOW = " Inherits every hypothesis of the TTK model; see How it's counted o
 function columnsFor(st: RankState): Column<RankRow>[] {
   const g = st.guns === "pilot" ? "pilot guns" : st.guns === "crewed" ? "crewed guns" : "all stock guns";
   const view: Record<string, Omit<Column<RankRow>, "key" | "sortValue">> = {
-    name: { header: "Ship", sticky: true, cell: (r) => <a href={shipLinks(r.id, st.channel).ttk} className="hover:text-accent-300 hover:underline" title={`Open ${r.name} as the TTK target`}>{r.name}</a>, cellTitle: (r) => r.name },
+    name: { header: "Ship", sticky: true, cell: (r) => <a href={shipPage(r.id, st.channel)} className="hover:text-accent-300 hover:underline" title={`Every figure of the ${r.name}`}>{r.name}</a>, cellTitle: (r) => r.name },
     size: { header: "S", help: "Ship size", cell: (r) => r.size ?? "?" },
     role: { header: "Role", align: "left", cell: (r) => r.role, cellClass: () => D_ },
     crew: { header: "Crew", help: "Listed crew size (game data)", cell: (r) => r.crew ?? "—" },
@@ -200,7 +201,7 @@ export function App() {
             One row per ship, stock loadout only. Columns without a mark are game data as baked for TTK; <Tag tone="warning" dashed className="px-1">model</Tag> columns are
             our own counting (hover a header for how). Effective HP runs the TTK model at its default settings: see{" "}
             <a className="text-accent-300 hover:underline" href={`./ttk.html${st.channel !== "live" ? `?channel=${st.channel}` : ""}#s-gloss`}>How it's counted</a>.
-            Click a ship to open it as the TTK target; <b>Fire</b> opens it in Fire targets. Flight, cargo and quantum columns come later.
+            Click a ship for its own page with speed, cargo and upkeep; <b>TTK</b> and <b>Fire</b> open it as the target there.
           </Note>
         </Card>
       </PageShell>

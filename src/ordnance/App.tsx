@@ -364,7 +364,7 @@ export function App() {
             ix={ix} sel={sel} s={s} t={t} m={m} md={md} p={p} lock={lock} r={r}
             sliders={sliders} dispatch={dispatch}
             onShip={onShip} onAtk={onAtk} onMis={onMis} onDec={onDec} onNoi={onNoi} onMode={onMode}
-            mv={view} setMv={setView} buildLine={buildLine}
+            mv={view} setMv={setView} buildLine={buildLine} channel={shown.id}
           />
         }
       >

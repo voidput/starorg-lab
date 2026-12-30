@@ -5,6 +5,7 @@ import { ImageDown, Link2, PackageOpen, PackagePlus, RotateCcw, ScanSearch, Tras
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChannels } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { shipPage } from "../shared/shipPage.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -178,7 +179,7 @@ export function App() {
         return (
           <InsetPanel key={`${i}:${v.id}`} className="p-3">
             <div className="flex items-start justify-between gap-2">
-              <h3 className="m-0 min-w-0 text-sm font-semibold leading-snug">{ship.name}</h3>
+              <h3 className="m-0 min-w-0 text-sm font-semibold leading-snug"><a href={shipPage(ship.id, st.channel)} className="hover:text-accent-300 hover:underline" title={`Every figure of the ${ship.name}`}>{ship.name}</a></h3>
               <Button size="icon" variant="ghost" aria-label={`Remove ${ship.name}`} title="Remove" onClick={() => remove(i)} icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} />
             </div>
             <div className="mt-1.5 flex items-baseline justify-between gap-2 text-xs text-muted">
