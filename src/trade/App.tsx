@@ -27,10 +27,10 @@ import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import { useMediaQuery } from "../ui/useMediaQuery.ts";
 import {
-  age, auec, avoided, LAWLESS_TRUST, PVP_TRUST, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_SKIP, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, THIN_TRUST, UNSURE_TRUST, HOP_TRUST, TIME_POWER, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, partsOf, routes, STALE_DAYS, stockOf, toQuery,
+  age, auec, avoided, LAWLESS_TRUST, PVP_TRUST, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_SKIP, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, THIN_TRUST, UNSURE_TRUST, HOP_TRUST, TIME_POWER, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, partsOf, routes, SAVED_V, STALE_DAYS, stockOf, toQuery,
   type Ask, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World,
 } from "./model.ts";
-import { BASIS_TIP, dayText, hourText, Pager, RiskTag, short, signed } from "./bits.tsx";
+import { BASIS_TIP, dayText, hourText, Pager, rangeText, RiskTag, short, signed } from "./bits.tsx";
 import { backLegs, picks as picksOf, wayBack, type Hauler } from "./detail.ts";
 import { Fleet } from "./Fleet.tsx";
 import { useMyShips } from "../shared/myShips.ts";
@@ -45,8 +45,8 @@ const th = "px-2 py-1.5 text-left text-xs font-medium text-muted";
 const td = "px-2 py-1.5 font-mono text-[13px] tabular-nums whitespace-nowrap";
 const tdText = "px-2 py-1.5 text-[13px]";
 const ANY = "any";
-const SORT_LABEL: Record<Sort, string> = { score: "Best overall", hour: "Profit per hour", profit: "Profit", gm: "Profit per Gm", margin: "Profit margin" };
-const SORT_SHORT: Record<Sort, string> = { score: "Best overall", hour: "Per hour", profit: "Profit", gm: "Per Gm", margin: "Margin" };
+const SORT_LABEL: Record<Sort, string> = { profit: "Profit", score: "Best overall", hour: "Profit per hour", gm: "Profit per Gm", margin: "Profit margin" };
+const SORT_SHORT: Record<Sort, string> = { profit: "Profit", score: "Best overall", hour: "Per hour", gm: "Per Gm", margin: "Margin" };
 /** the page's tabs; `tab` in the link, absent = routes */
 const VIEWS = ["routes", "ships", "trips", "prices", "about"] as const;
 type View = (typeof VIEWS)[number];
@@ -95,7 +95,7 @@ function PriceTable({ rows, side, world, now }: { rows: Offer[]; side: "buy" | "
             <th scope="col" className={th}>{side === "buy" ? "Buy at" : "Sell at"}</th><th scope="col" className={th}>System</th>
             <th scope="col" className={`${th} text-right`}>Lowest</th><th scope="col" className={`${th} text-right`}>Mean</th><th scope="col" className={`${th} text-right`}>Highest</th>
             <th scope="col" className={`${th} text-right`}>Last report</th>
-            <th scope="col" className={`${th} text-right`} title={side === "buy" ? "SCU on offer: last report, else the month's mean" : "SCU the terminal took: last report, else the month's mean"}>{side === "buy" ? "Stock" : "Demand"}</th>
+            <th scope="col" className={`${th} text-right`} title={side === "buy" ? "SCU on offer: last report, and the month's lowest when that was less" : "SCU the terminal took: last report, else the month's mean"}>{side === "buy" ? "Stock" : "Demand"}</th>
             <th scope="col" className={`${th} text-right`} title="The largest box the terminal trades it in">Box</th><th scope="col" className={`${th} text-right`}>Reported</th>
           </tr>
         </thead>
@@ -108,7 +108,7 @@ function PriceTable({ rows, side, world, now }: { rows: Offer[]; side: "buy" | "
                 <td className={`${tdText} text-muted`}>{s?.sys ?? "—"}</td>
                 <td className={`${td} text-right`}>{num(p[1])}</td><td className={`${td} text-right`}>{num(p[2])}</td><td className={`${td} text-right`}>{num(p[3])}</td>
                 <td className={`${td} text-right`}>{num(p[0])}</td>
-                <td className={`${td} text-right`}>{amount ? num(amount) : "—"}</td>
+                <td className={`${td} text-right`}>{side === "buy" && !o.stock ? <span className="text-warning-ink" title="None left in the last report">sold out</span> : amount ? num(amount) : "—"}{side === "buy" && o.stockLow > 0 && o.stockLow < o.stock && <span className="block text-xs text-muted">low {num(o.stockLow)}</span>}</td>
                 <td className={`${td} text-right`}>{o.box ? `${o.box} SCU` : "—"}</td>
                 <td className={`${td} text-right ${a !== undefined && a > STALE_DAYS ? "text-warning-ink" : ""}`}>{dayText(o.day, now)}</td>
               </tr>
@@ -177,7 +177,7 @@ export function App() {
   const saved = JSON.stringify(st);
   useEffect(() => {
     const s = JSON.parse(saved) as TradeState;
-    saveJsonDebounced(LS_KEY, s, 200);
+    saveJsonDebounced(LS_KEY, { ...s, v: SAVED_V }, 200);
     const q = new URLSearchParams(toQuery(s));
     if (view !== "routes") q.set("tab", view);
     const text = q.toString();
@@ -218,7 +218,9 @@ export function App() {
   }, [shipNow, got, st.tunnel, st.stop, st.jump, today, boxTimes, boxMax]);
   // the round trips are the slow part (every length takes a second or two): they follow the fields, a moment behind
   const lazy = useDeferredValue(st), lazyKey = JSON.stringify(lazy);
-  const ask: Ask = useMemo(() => ({ ...(JSON.parse(saved) as TradeState), avoid: avoided(JSON.parse(saved) as TradeState), need, pace }), [saved, need, pace]);
+  // staying in one system from a known place means staying in that place's system
+  const startSys = got?.spots.find((p) => p.id === st.start)?.sys ?? "", home = st.stay && !st.sys ? startSys : "";
+  const ask: Ask = useMemo(() => { const s = JSON.parse(saved) as TradeState; return { ...s, sys: s.sys || home, avoid: avoided(s), need, pace }; }, [saved, home, need, pace]);
   const list = useMemo(() => (market && world ? routes(market, world, ask) : []), [market, world, ask]);
   const top = useMemo(() => (list.length > 3 ? picksOf(list) : []), [list]);
   useEffect(() => { setPage(0); setTripPage(0); }, [saved]);
@@ -229,7 +231,7 @@ export function App() {
     setOpened(list.find((r) => r.commodity.toLowerCase() === want) ?? list[0]);
   }, [list]);
   // what to carry on the way back, whatever the filter of commodity and places
-  const legs = useMemo(() => (market && world ? backLegs(market, world, { ...lazy, avoid: avoided(lazy), need, pace }) : null), [market, world, lazyKey, need, pace]);
+  const legs = useMemo(() => (market && world ? backLegs(market, world, { ...lazy, sys: lazy.sys || home, avoid: avoided(lazy), need, pace }) : null), [market, world, lazyKey, home, need, pace]);
   const back = useCallback((r: Route) => (legs ? wayBack(legs, r) : undefined), [legs]);
   // every ship as the comparison flies it: the one picked with its modules, the others as delivered; Wikelo's
   // editions of a ship haul like the ship itself and would only fill the list
@@ -244,7 +246,7 @@ export function App() {
     const same = routes(market, world, { ...ask, commodity: "", from: opened.at.id, to: opened.to.id, sys: "", min: 0, minLow: 0, legMax: 0 });
     return same.find((r) => r.commodity === opened.commodity) ?? same[0] ?? opened;
   }, [opened, market, world, ask]);
-  const round = useMemo(() => (market && world && trips ? loops(market, world, { ...lazy, avoid: avoided(lazy), sort: lazy.lsort, need, pace }, lazy.stops) : []), [market, world, lazyKey, need, pace, trips]);
+  const round = useMemo(() => (market && world && trips ? loops(market, world, { ...lazy, sys: lazy.sys || home, avoid: avoided(lazy), sort: lazy.lsort, need, pace }, lazy.stops) : []), [market, world, lazyKey, home, need, pace, trips]);
   const wider = useMemo(() => (market && world && need ? routes(market, world, { ...ask, need: undefined }).length : 0), [market, world, ask, need]);
   
 
@@ -273,7 +275,7 @@ export function App() {
   // the prices tab: the commodity picked there, else the one the routes are filtered by, else the best route's
   const known = (n: string) => market?.commodities.find((c) => c.toLowerCase() === n.toLowerCase());
   const priceName = known(priceOf) ?? known(st.commodity) ?? best?.commodity ?? market?.commodities[0] ?? "";
-  const prices = useMemo(() => (market && view === "prices" && priceName ? board(market, priceName) : null), [market, view, priceName]);
+  const prices = useMemo(() => (market && view === "prices" && priceName ? board(market, priceName, st.basis) : null), [market, view, priceName, st.basis]);
   const pickShip = (id: string) => { const s = got?.ships.find((x) => x.id === id); if (s) set({ ship: id, mods: s.cargo ? "" : modsText(bestMods(s.raw)), scu: s.cargo || s.most }); };
   const skip = (name: string) => set({ skip: [...st.skip.filter((x) => x.toLowerCase() !== name.toLowerCase()), name].slice(-MAX_SKIP) });
   const summary = best ? <span className="text-fg/85">{best.commodity}: {auec(best.profit)}{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
@@ -282,7 +284,7 @@ export function App() {
       actions={<>
         <MyShipsButton on="On this page your cargo ships go to the My ships tab, which finds the best round for each." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this ship, money and route filter" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
-        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Any commodity, any place, the mean price" onClick={() => setSt(DEFAULT)} />
+        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Any commodity, any place, worst-case prices" onClick={() => setSt(DEFAULT)} />
       </>} />
   );
   const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : undefined;
@@ -361,7 +363,7 @@ export function App() {
           </Clearable>
           {st.avoid.length < MAX_AVOID && <Combobox aria-label="Avoid a place" options={placeOpts.filter((o) => !st.avoid.includes(o.value))} value="" onValueChange={(id) => { if (id) set({ avoid: [...st.avoid, id] }); }} placeholder="Avoid a place…" />}
           <Select aria-label="Star system" value={st.sys || ANY} onValueChange={(v) => set({ sys: v === ANY ? "" : v })}
-            options={[{ value: ANY, label: "Any system, jumps too" }, ...systems.map((s) => ({ value: s, label: `Inside ${s}` }))]} />
+            options={[{ value: ANY, label: st.stay ? "Any one system" : "Any system, jumps too" }, ...systems.map((s) => ({ value: s, label: `Inside ${s}` }))]} />
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-min" title="Leave out routes, and round trips with a leg, that pay less than this at the chosen price"><span>Least profit <span className="text-muted">aUEC per leg</span></span>
             <NumberField id="trade-min" min={0} max={MAX_BUDGET} step={10000} value={st.min || null} placeholder="any" onValueChange={(n) => set({ min: n ?? 0 })} className="w-32" />
           </label>
@@ -382,13 +384,15 @@ export function App() {
         {ship && shipNeed && <Note className="mt-0">{ship.name}: {needText(shipNeed)}{shipNeed.dock ? "" : ", as the star map lists them"}.</Note>}
           </div>
         </MoreFilters>
+        <span className="mx-1"><Checkbox label={<span className="text-sm">Stay in one system</span>} checked={st.stay} onCheckedChange={(stay) => set({ stay })}
+          help="No jump to another system, loaded or empty. Any system can win; pick one under Filters, or say there where you are now, to stay in that one." /></span>
         <MoreFilters label="Prices, time & risk" active={timesOn} clearLabel="Back to the defaults" onClear={() => set({ basis: DEFAULT.basis, stop: DEFAULT.stop, legMax: 0, tunnel: DEFAULT.tunnel, unload: true, buffer: 0, jump: DEFAULT.jump })}>
           <div className="flex flex-col gap-4">
       <div>
         <SectionHeading>Price of the month</SectionHeading>
         <SegmentedControl aria-label="Price of the month" fullWidth size="xs" value={st.basis} onValueChange={(basis) => set({ basis })}
           options={BASES.map((b) => ({ value: b, label: BASIS_LABEL[b], tip: BASIS_TIP[b] }))} />
-        <Note>{BASIS_TIP[st.basis]}. The list shows worst to best under it.</Note>
+        <Note>{BASIS_TIP[st.basis]}. {st.basis === "low" ? "Every profit is the worst case, and loads count on the month's lowest stock; under it, what the best prices would pay." : "The list shows worst to best under it."}</Note>
       </div>
       <div>
         <SectionHeading>Round time</SectionHeading>
@@ -443,7 +447,7 @@ export function App() {
     q.set("open", partsOf(r)[0].commodity);
     return `${location.origin}${location.pathname}?${q}`;
   };
-  const filterText = [st.commodity && !unknownCommodity ? st.commodity : "", st.from ? `from ${placeName(st.from)}` : "", st.to ? `to ${placeName(st.to)}` : "", st.sys ? `inside ${st.sys}` : "", st.skip.length ? `without ${st.skip.length === 1 ? st.skip[0] : `${st.skip.length} commodities`}` : ""].filter(Boolean).join(", ");
+  const filterText = [st.commodity && !unknownCommodity ? st.commodity : "", st.from ? `from ${placeName(st.from)}` : "", st.to ? `to ${placeName(st.to)}` : "", st.sys ? `inside ${st.sys}` : home ? `staying in ${home}` : st.stay ? "never changing system" : "", st.skip.length ? `without ${st.skip.length === 1 ? st.skip[0] : `${st.skip.length} commodities`}` : ""].filter(Boolean).join(", ");
   return (
     <TooltipProvider>
       {appBar}
@@ -484,14 +488,14 @@ export function App() {
               <><ol className="m-0 flex list-none flex-col gap-2 p-0">
                 {round.slice(tripPage * TRIPS_A_PAGE, (tripPage + 1) * TRIPS_A_PAGE).map((l, i) => {
                   const invested = l.legs.reduce((a, r) => a + r.cost, 0);
-                  const range = (x: { low: number; high: number }) => <span className={`block text-xs font-normal ${x.low < 0 ? "text-critical-ink" : "text-muted"}`}>{short(x.low)} – {short(x.high)}</span>;
+                  const range = (x: { profit: number; low: number; high: number }) => <span className={`block text-xs font-normal ${x.low < 0 ? "text-critical-ink" : "text-muted"}`}>{rangeText(x)}</span>;
                   return (
                     <li key={l.legs.map((x) => `${x.buy.t}:${x.buy.c}`).join(">")} className="inset-panel p-3">
                       <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                         <span className="text-sm font-semibold"><span className="mr-2 font-mono text-xs font-normal text-muted">{tripPage * TRIPS_A_PAGE + i + 1}</span>{l.legs.length} places</span><RiskTag x={l} />
                         <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-sm tabular-nums">
                           <span className="text-base font-semibold text-nominal-ink">{hourText(l.profit, l.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
-                          <span title={`Worst ${signed(l.low)}, mean ${signed(l.mean)}, best ${signed(l.high)}`}><b className="font-semibold">{short(l.profit)}</b> <span className="text-xs text-muted">({short(l.low)} – {short(l.high)})</span></span>
+                          <span title={`Worst ${signed(l.low)}, mean ${signed(l.mean)}, best ${signed(l.high)}`}><b className="font-semibold">{short(l.profit)}</b> <span className="text-xs text-muted">({rangeText(l)})</span></span>
                           <span title={`${fmtDist(l.dist)} · ${fmtHops(l.hops, l.jumps)}`}>{fmtTime(l.secs)}</span>
                           <span className="text-muted" title={`The dearest leg's load: the money you need at once. All legs bought: ${num(invested)} aUEC`}>needs {short(l.cost)}</span>
                         </span>
@@ -529,8 +533,8 @@ export function App() {
             <Card id="s-prices" title={`${priceName}: prices`} action={<Combobox aria-label="Commodity to show the prices of" options={comOpts} value={priceName} onValueChange={setPriceOf} placeholder="Pick a commodity" />}
               description={market.range === "month" ? "Per SCU at every terminal that trades it: the last month's lowest, mean and highest, and the last report." : "Per SCU at every terminal that trades it."}>
               <div className="grid gap-4 xl:grid-cols-2">
-                <div className="min-w-0"><h3 className="m-0 mb-1.5 text-sm font-semibold">Where to buy <span className="font-normal text-muted">cheapest mean first</span></h3><PriceTable rows={prices.buys} side="buy" world={world} now={now} /></div>
-                <div className="min-w-0"><h3 className="m-0 mb-1.5 text-sm font-semibold">Where to sell <span className="font-normal text-muted">best mean first</span></h3><PriceTable rows={prices.sells} side="sell" world={world} now={now} /></div>
+                <div className="min-w-0"><h3 className="m-0 mb-1.5 text-sm font-semibold">Where to buy <span className="font-normal text-muted">{BASIS_LABEL[st.basis].toLowerCase()} price, cheapest first</span></h3><PriceTable rows={prices.buys} side="buy" world={world} now={now} /></div>
+                <div className="min-w-0"><h3 className="m-0 mb-1.5 text-sm font-semibold">Where to sell <span className="font-normal text-muted">{BASIS_LABEL[st.basis].toLowerCase()} price, best first</span></h3><PriceTable rows={prices.sells} side="sell" world={world} now={now} /></div>
               </div>
             </Card>
           )}
@@ -553,15 +557,15 @@ export function App() {
               </Note>
               <Note>
                 <b>Risk</b> compares the worst-price profit with the mean: low from three quarters up, high under 40 % or at a loss; a jump, thin prices, an unreported demand or an end in Pyro are never low, a known PvP spot is always high. <b>Thin</b>: one price all month at both ends, or a report over a month old.
-                The jump cut is a setting, and the PvP spots (Chawla's Beach, Ashland) are player reports kept by hand: how dangerous a place is, is not in the game data. A terminal that had stock this month and none in its last report counts as sold out.
+                The jump cut is a setting, and the PvP spots (Chawla's Beach, Ashland) are player reports kept by hand: how dangerous a place is, is not in the game data. A seller with no stock in its last report counts as sold out and is left out; one with stock may still be empty when you get there.
               </Note>
             <Note>
               Every leg carries cargo and no place is passed twice. The round trip's <b>investment</b> is its dearest leg: the money you need at once. A start (<b>Buy at</b>) is where the loop begins; a destination (<b>Sell at</b>) is a place it must pass. The money is the same
               for every leg: profit made on the way is not spent. From each place only its 7 best legs are tried, so a better loop through a weak leg can be missed.
             </Note>
             <Note>
-              <b>My ships</b>, per hour: the round of up to 6 places that earns that ship most an hour, any leg flown empty when that is quicker money. Every circle of places counts, not only the best legs. The rate is for a first round:
-              flying it again and again empties the seller and fills the buyer, and how fast they recover is not in the data. It does not weigh risk; rank by Best overall, or filter, for that.
+              <b>My ships</b>: the round of up to 6 places that earns that ship the most profit, or the most an hour, any leg flown empty when that pays better. Every circle of places counts, not only the best legs. More places mean more profit in a longer round; per hour compares them. The figures are for a first round:
+              flying it again and again empties the seller and fills the buyer, and how fast they recover is not in the data. Neither weighs risk; rank by Best overall, or filter, for that.
             </Note>
           </Card>
           <Card id="s-source" title="Where the prices come from"
@@ -583,7 +587,7 @@ export function App() {
         </div>
       </PageShell>
       {openNow && (
-        <RouteDetail key={`${openNow.at?.id}>${openNow.to?.id}>${openNow.commodity}`} route={openNow} back={back(openNow)} market={market} world={world} ask={ask} pace={pace} haulers={haulers} fleet={fleet} now={now}
+        <RouteDetail key={opened ? `${opened.at?.id}>${opened.to?.id}>${opened.commodity}` : ""} route={openNow} back={back(openNow)} market={market} world={world} ask={ask} pace={pace} haulers={haulers} fleet={fleet} now={now}
           ship={shipFit && st.scu === shipFit.scu ? { raw: shipFit, name: ship?.name ?? shipFit.name, limit: !!shipNeed?.box } : undefined}
           link={linkTo(openNow)} onClose={() => setOpened(null)} onOpen={setOpened} onShip={pickShip}
           onOnly={() => { set({ from: openNow.at?.id ?? "", to: openNow.to?.id ?? "" }); setOpened(null); }}

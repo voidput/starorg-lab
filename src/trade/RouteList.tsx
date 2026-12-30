@@ -5,11 +5,11 @@ import type { ReactNode } from "react";
 import { Tag } from "../ui/Tag.tsx";
 import { marginOf, there, type Pick } from "./detail.ts";
 import { fmtDist, fmtHops, fmtTime, num, partsOf, type Cap, type Pace, type Route } from "./model.ts";
-import { dayText, hourText, isOld, MARGIN_TIP, older, PART_COLOR, percent, RiskTag, short, signed } from "./bits.tsx";
+import { dayText, hourText, isOld, MARGIN_TIP, older, PART_COLOR, percent, RiskTag, rangeText, short, signed } from "./bits.tsx";
 
 export const CAP_TEXT: Record<Cap, string> = { hold: "", stock: "stock", demand: "demand", budget: "money" };
 export const CAP_TITLE: Record<Cap, string> = {
-  hold: "", stock: "Less than the hold: the seller had no more when last reported", demand: "Less than the hold: the buyer took no more when last reported", budget: "Less than the hold: the money buys no more",
+  hold: "", stock: "Less than the hold: the seller had no more when last reported, or at the month's lowest when planning on the worst case", demand: "Less than the hold: the buyer took no more when last reported", budget: "Less than the hold: the money buys no more",
 };
 export const routeKey = (r: Route) => `${r.buy.c}:${r.buy.t}:${r.sell.t}`;
 
@@ -108,7 +108,7 @@ export function RouteList({ list, hold, pace, back, start, now, first, onOpen, o
                 <Invest r={r} />
                 <div className="lg:text-right" title={`${num(r.cost)} aUEC to buy the load. At the month's worst prices ${signed(r.low)}, mean ${signed(r.mean)}, best ${signed(r.high)}`}>
                   <span className="text-sm font-semibold">{short(r.profit)}</span>
-                  <span className={`block text-xs ${r.low < 0 ? "text-critical-ink" : "text-muted"}`}>{r.low === r.high ? "one price" : `${short(r.low)} – ${short(r.high)}`}</span>
+                  <span className={`block text-xs ${r.low < 0 ? "text-critical-ink" : "text-muted"}`}>{rangeText(r)}</span>
                 </div>
                 <div className="lg:text-right"><span className="text-sm">{fmtTime(r.secs)}</span>
                   <span className="block text-xs text-muted">{fmtDist(r.dist)}{r.jumps ? ` · ${fmtHops(r.hops, r.jumps).split(" · ")[1]}` : ""}</span>

@@ -12,6 +12,8 @@ export function short(v: number): string {
   const a = Math.abs(v), s = v < 0 ? "−" : "";
   return a >= 999_500 ? `${s}${(a / 1e6).toFixed(a >= 99.95e6 ? 0 : a >= 9.995e6 ? 1 : 2)} M` : a >= 1000 ? `${s}${Math.round(a / 1000)} k` : `${s}${Math.round(a)}`;
 }
+/** what stands under a profit: the month's worst to best, or how much more the best prices pay when the profit is the worst case already */
+export const rangeText = (x: { profit: number; low: number; high: number }) => (x.low === x.high ? "one price" : short(x.low) === short(x.high) ? "hardly varies" : Math.abs(x.profit - x.low) < 1 ? `up to ${short(x.high)}` : `${short(x.low)} – ${short(x.high)}`);
 export const hourText = (profit: number, secs: number | undefined) => { const h = perHour(profit, secs); return h === undefined ? "—" : short(h); };
 export const MARGIN_TIP = "Margin: profit as a share of the money invested in the load";
 export const percent = (v: number | undefined) => (v === undefined ? "—" : `${v < 0 ? "−" : ""}${(Math.abs(v) * 100).toFixed(Math.abs(v) < 0.0995 ? 1 : 0)} %`);

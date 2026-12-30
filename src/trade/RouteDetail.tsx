@@ -6,6 +6,7 @@ import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { baysOf, planOf, type Ship as CargoShip } from "../cargo/model.ts";
 import { Button } from "../ui/Button.tsx";
 import { Note } from "../ui/Card.tsx";
+import { Combobox } from "../ui/Combobox.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { TabList, TabPanel } from "../ui/Tabs.tsx";
 import { Tag } from "../ui/Tag.tsx";
@@ -78,8 +79,8 @@ function Goods({ parts, side, ship, now }: { parts: Part[]; side: "buy" | "sell"
             <p className="m-0 mt-1 pl-4.5 font-mono text-xs text-muted tabular-nums">{split(p.units, boxOf(p, ship)).map(([s, n]) => `${n} × ${s}`).join(", ")} SCU</p>
             <Prices o={o} side={side} />
             <p className="m-0 mt-1 pl-4.5 text-xs text-muted">
-              {reported ? <>{side === "buy" ? "Stock" : "Takes"} {num(reported)} SCU{share !== undefined && share > 0.8 && <span className="text-warning-ink"> · this load is {Math.round(share * 100)} % of it</span>}</>
-                : <span className="text-warning-ink">{side === "buy" ? "No stock reported" : "How much it takes is not reported"}</span>}
+              {reported ? <>{side === "buy" ? "Stock" : "Takes"} {num(reported)} SCU{side === "buy" && o.stockLow > 0 && o.stockLow < o.stock && <span className="text-warning-ink"> · down to {num(o.stockLow)} this month</span>}{share !== undefined && share > 0.8 && <span className="text-warning-ink"> · this load is {Math.round(share * 100)} % of it</span>}</>
+                : <span className="text-warning-ink">{side === "buy" ? "Sold out in the last report" : "How much it takes is not reported"}</span>}
               {" · "}<span className={isOld(o.day, now) ? "text-warning-ink" : ""}>{dayText(o.day, now) === "today" ? "reported today" : `reported ${dayText(o.day, now)} ago`}</span>
             </p>
           </li>
@@ -126,6 +127,16 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
   const mine = ship ? ships.findIndex((s) => s.id === ship.raw.id) : -1;
   const shown = all ? ships : ships.filter((s, i) => i < SHOWN || i === mine || fleet.includes(s.id));
   const load = pace ? loadSecs(r, pace) : 0;
+  // the ships that can fly this run, the player's own first, to put the load in
+  const owned = ships.filter((s) => fleet.includes(s.id));
+  const cannot = haulers.filter((h) => fleet.includes(h.id) && !owned.some((s) => s.id === h.id));
+  const pickHold = ships.length > 0 && (
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      {owned.slice(0, 8).map((s) => <Button key={s.id} size="xs" variant={s.id === ship?.raw.id ? "primary" : "secondary"} aria-pressed={s.id === ship?.raw.id} onClick={() => onShip(s.id)} title={`${num(s.hold)} SCU, on your My ships list`}>{s.name}</Button>)}
+      <span className="block w-72 max-w-full"><Combobox aria-label="Ship to load" options={ships.map((s) => ({ value: s.id, label: `${s.name} · ${num(s.hold)} SCU` }))} value={mine >= 0 ? ship!.raw.id : ""} onValueChange={(id) => { if (id) onShip(id); }} placeholder="Pick a ship to load…" /></span>
+      {cannot.length > 0 && <span className="basis-full text-xs text-muted" title="No pad or dock large enough at one of the places, boxes it does not take, or no profit with its hold">Not on this run: {cannot.map((h) => h.name).join(", ")}</span>}
+    </div>
+  );
   const contraband = parts.filter((p) => market.illegal?.[p.commodity.toLowerCase()]);
   const copy = () => navigator.clipboard?.writeText(link).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", link));
 
@@ -200,6 +211,7 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
             </div>}
             {tab === "hold" && <section className="inset-panel min-w-0 p-3">
                 <SectionHeading as="h3" action={ship && <span className="font-mono text-xs text-muted tabular-nums">{num(r.units)} / {num(ship.raw.scu)} SCU</span>}>{ship ? `In the ${ship.name}` : "In the hold"}</SectionHeading>
+                {pickHold}
                 {held && ship ? <>
                   <Suspense fallback={<div className="h-[max(16rem,calc(100dvh-25rem))] rounded-lg bg-void/60" />}>
                     <Scene ships={held.ships} label={`The load in the cargo grids of the ${ship.name}`} className="h-[max(16rem,calc(100dvh-25rem))] w-full overflow-hidden rounded-lg" />
@@ -213,7 +225,7 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
                   )}
                   {held.left > 0 && <p className="m-0 mt-1 text-xs text-warning-ink">{num(held.left)} SCU found no room in the grids in these boxes.</p>}
                   <Note>One way to load it. The grids stand side by side; where each sits in the ship is not in the data.</Note>
-                </> : <p className="m-0 text-sm text-muted">Pick a ship to see the load in its grids. The Ships tab has them too.</p>}
+                </> : <p className="m-0 text-sm text-muted">{ships.length > 0 ? `The hold is typed in as ${num(ask.scu)} SCU, so there are no grids to draw. Pick a ship and the run is worked out for it.` : "No ship can load at both places."}</p>}
               </section>}
             {tab === "ships" && (ships.length > 0 ? <Panel title="The same run in other ships" aside={mine >= 0 ? <Tag tone="info">yours is {mine + 1} of {ships.length}</Tag> : undefined}>
                   <ol className="m-0 list-none gap-x-6 p-0 lg:columns-2">

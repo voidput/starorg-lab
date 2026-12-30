@@ -24,7 +24,16 @@ highest** (of the last month), and every route shows its profit three ways:
 | Best | the lowest price | the highest price |
 | Last report | the last report | the last report |
 
-**Prices, time & risk** picks which one ranks the routes (mean by default); worst and best are always shown beside it.
+**Prices, time & risk** picks which one the whole page counts with: routes, round trips, My ships and
+the order of the Prices tab. **Worst is the default**: buy at the month's highest, sell at its lowest, so a profit shown is
+the least the month's reports support and a run that loses there is left out. What the best prices would pay stands under
+it ("up to"); with another price chosen, the worst to the best. Ranked by profit, also the default, the page shows
+the highest profit in the worst case. Settings saved before 2026-12-30, when the mean and Best overall were the
+defaults, are moved to these once.
+
+Worst counts on the month's lowest stock too (`stockOf`), not on the last report: small stocks are bought up between
+reports. On 2026-12-30 Megumi had 6 SCU of copper where a two-day-old report said 457; the month's lowest was 3. The other
+prices load what the last report had. Demand is the last report or the month's mean at every price.
 
 ## Data
 
@@ -39,7 +48,8 @@ never calls UEX and keeps the baked file, like `map-uex.json` and `resources-uex
 
 Shape: `{source, url, fetched, range, commodities: [name], terminals: [[id, name]], rows}`, a row being
 `[commodity, terminal, largest box, day, buy, buy lowest, buy mean, buy highest, stock, stock mean, sell, sell lowest,
-sell mean, sell highest, demand, demand mean]`. `buy` is what a player pays there, `sell` what a player gets. `range`
+sell mean, sell highest, demand, demand mean, stock lowest]`. Stock lowest is the month's, 0 when not known: then the
+last report counts. `buy` is what a player pays there, `sell` what a player gets. `range`
 is `month`, or `last` when baked from a list without the range.
 
 `illegal` is `{commodity in lower case: [jurisdictions]}`: what a jurisdiction's own record prohibits or controls, from
@@ -50,17 +60,17 @@ Ships (hold, grids, bounding box) and pad sizes come from `public/cargo.json`. B
 
 **Get current prices** asks `api.uexcorp.space/2.0/commodities_prices_all` once from the browser, only on the press,
 and sends nothing about the player or the page. That list has the last report and a mean only, so `fromUex` keeps the
-baked lowest and highest and widens them by the new report. If UEX does not answer, the baked copy stays in use.
+baked lowest and highest, of price and stock, and widens them by the new report. If UEX does not answer, the baked copy stays in use.
 
 ## Routes
 
 `routes` (`src/trade/model.ts`): every buy-here-sell-there pair of one commodity that pays at the chosen price, best
 first, at most 150. The load is the hold, cut to the stock on offer, to what the buyer took, and to what the money
-buys (the cut is marked). Stock and demand are the last report, else the month's mean; 0 means not reported and cuts
-nothing. A losing pair is shown only when commodity, start and destination are all set. **Least profit** leaves out
+buys (the cut is marked). Stock is the month's lowest at the Worst price, else the last report;
+demand is the last report, else the month's mean. A demand of 0 means not reported and cuts nothing. A losing pair is shown only when commodity, start and destination are all set. **Least profit** leaves out
 routes that pay less at the chosen price, **Least worst profit** those that pay less at the month's worst prices.
 Both are per leg: a round trip with one leg under either is left out. They are checked on the whole load, so a
-small commodity can still top up a mixed one. Ranking: best overall (default, below), profit per hour, profit, profit
+small commodity can still top up a mixed one. Ranking: profit (default), best overall (below), profit per hour, profit
 per Gm (a hop under 1 Gm counts as 1 Gm), or profit per aUEC spent.
 
 Distance (`src/trade/world.ts`) is the straight line between the two map places; across systems, to the gateway of
@@ -91,7 +101,9 @@ What a route leaves out or marks:
   pick, and scores a fifth lower.
 - **Demand not reported**: about two thirds of the buyers in UEX have a price and no figure for what they take. The
   load is not cut there, but the route is marked, never low risk, and scores a fifth lower. `known=1` leaves them out.
-- **Sold out**: a seller with stock this month and none in its last report is skipped. No figure at all is not sold out.
+- **Sold out**: a seller with no stock in its last report is skipped. UEX has a stock for every seller; 0 comes only with
+  its status 1, "Out of Stock (Empty)" (checked 2026-12-30: all 7 such sellers, and no other). A buyer's 0 is different:
+  it stands beside "empty" terminals that want cargo, so it means no figure.
 - **Whole boxes**: a ship whose grids take one box size carries a multiple of it.
 
 ## One route opened
@@ -100,7 +112,7 @@ A row, a pick or a leg of a round trip opens the route view (`RouteDetail.tsx`, 
 sell and the way back as a timeline with each commodity's boxes, month range, stock and demand; the money and where the
 time goes; what the figures rest on; up to four other buyers of the load (`others`); the load in the ship's grids
 (`stow`, drawn by the cargo page's `Scene`); and the same goods in every ship that can load there (`compare`; Wikelo's
-editions are left out, a click picks the ship). `stow` breaks boxes that find no room into smaller ones, so the hold can
+editions are left out, a click picks the ship). The Hold tab has its own ship picker, the player's ships first. `stow` breaks boxes that find no room into smaller ones, so the hold can
 show smaller boxes than the timing counts. The copied link has `open`.
 
 ## My ships
@@ -111,13 +123,14 @@ largest modules; the ship picked on the bar keeps the modules picked), delivered
 Every leg shows its load, investment, margin, profit and time; a leg opens with that ship picked. One ship's legs are open at a time. The list is kept in
 the browser (`lab:trade:fleet:v1`) and is not in the link. The same ships are marked in a route's Ships tab.
 
-**Per hour** (`bestPlan`, the default) looks for the circle of at most 2 to 6 places (default 4, kept in
-`lab:trade:circle:v1`) that earns most per hour. Any leg can be flown empty when that is quicker money, so a run out
+**Profit** (the default) and **Per hour** (`bestPlan`) look for the circle of at most 2 to 6 places (default 4, kept in
+`lab:trade:circle:v1`) that earns most in one round, or most per hour, at the price of the month chosen: by default the
+worst case. More places give more profit in a longer round, so compare rounds of different lengths by the hour. Any leg can be flown empty when that is quicker money, so a run out
 with an empty way back and a round trip with every leg loaded are measured alike, and the result is never below the
 best single run. No place is passed twice, so no stock is counted twice in a round.
 
 - It is exact among the loads the page builds, not a sample: for a rate R, profit - R x seconds is added up round a
-  circle, and R is raised to the best circle's own rate until no circle is above 0. The Round trips tab instead tries
+  circle, and R is raised to the best circle's own rate until no circle is above 0. The most profit is that search at R = 0. The Round trips tab instead tries
   the best-paying legs only and never flies empty.
 - A leg between two places can take the best-paying load or a smaller one that is quicker to load.
 - **Buy at** makes the round pass that place and buy there; **Sell at** pass that place and sell there. The start
@@ -127,7 +140,7 @@ best single run. No place is passed twice, so no stock is counted twice in a rou
 - Flying the same round again and again empties the seller and fills the buyer. How fast either recovers is not in the
   data, so the rate holds for a first round.
 
-**Profit, Margin, Best overall** (`shipBest`) rank single runs, flown back empty, as on the Routes tab.
+**Margin, Best overall** (`shipBest`) rank single runs, flown back empty, as on the Routes tab.
 
 Ships are worked out one after another with the page free in between, about 0.1 s each.
 
@@ -142,6 +155,8 @@ and the game (`ALSO`, `loose`); a ship with no cargo grid, or not in the game ye
 
 ## Avoid, buffer, leg time
 
+- **Stay in one system** (`stay=1`, on the bar): no route, round-trip leg or empty flight goes to another system; any
+  system can win. With a system picked it is that one; with **Where you are now** set, that place's system.
 - **Avoid a place** (`avoid`, up to 12 place ids): no route buys or sells there, no round trip passes it.
 - **Stations only** (`stations=1`): only places where the star map lists a hangar or a loading dock (`Spot.hub`).
   In the baked data that is every station, gateway and city (50 trade places) and no outpost (60).
@@ -204,7 +219,7 @@ using stage-one acceleration only.
 ## Round trips
 
 `loops`: the best loops found over 2 to 8 places (2 = there and back), or over every length at once ("Any length",
-`stops=any`), with their own sort (`lsort`, same choices as the routes, best overall by default). Up to five places
+`stops=any`), with their own sort (`lsort`, same choices as the routes, profit by default). Up to five places
 7 legs are tried from each place, then 5, 4 and 3 for six, seven and eight: eight is the most the search does while
 the page stays quick (about 1.6 s for every length), so longer loops are the best found, not proven best. A loop's
 return is its profit over the most money tied up at once (the dearest leg). Best overall scores a trip on its whole
@@ -246,8 +261,9 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `c` | commodity name as UEX spells it |
 | `from`, `to` | map place ids (`map.json` locations) |
 | `sys` | both ends inside `Stanton`, `Pyro` or `Nyx` |
-| `price` | `low`, `mean` (default), `high`, `last` |
-| `sort` | `score` (default, best overall), `hour`, `profit`, `gm`, `margin` |
+| `stay` | `1` = never change system, whichever it is |
+| `price` | `low` (default, the worst case), `mean`, `high`, `last`. A link made before 2026-12-30 without it meant the mean |
+| `sort` | `profit` (default), `score` (best overall), `hour`, `gm`, `margin`. A link made before 2026-12-30 without it meant `score` |
 | `mix` | `0` = one commodity a route, no mixed loads |
 | `min` | least profit of a route in aUEC |
 | `minworst` | least profit at the month's worst prices in aUEC |

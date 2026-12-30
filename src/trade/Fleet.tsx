@@ -12,14 +12,14 @@ import { Combobox, type ComboOption } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
-import { hourText, Pager, RiskTag, short } from "./bits.tsx";
+import { BASIS_TIP, hourText, Pager, rangeText, RiskTag, short } from "./bits.tsx";
 import type { Hauler } from "./detail.ts";
 import { matchFleet, MAX_FLEET, readFleet, type Owned } from "./fleet.ts";
-import { fmtDist, fmtHops, fmtTime, num, type Ask, type Market, type Route, type Sort, type World } from "./model.ts";
+import { BASIS_LABEL, fmtDist, fmtHops, fmtTime, num, type Ask, type Market, type Route, type Sort, type World } from "./model.ts";
 import { byBest, DEFAULT_CIRCLE, MAX_CIRCLE, MIN_CIRCLE, shipBest, type Berth, type Plan } from "./plan.ts";
 import { Invest, Load } from "./RouteList.tsx";
 
-const BY = [{ value: "hour", label: "Per hour" }, { value: "profit", label: "Profit" }, { value: "margin", label: "Margin" }, { value: "score", label: "Best overall" }] as const;
+const BY = [{ value: "profit", label: "Profit" }, { value: "hour", label: "Per hour" }, { value: "margin", label: "Margin" }, { value: "score", label: "Best overall" }] as const;
 /** the most places in a round, kept in this browser like the list itself */
 const CIRCLE_KEY = "lab:trade:circle:v1";
 const circleOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= MIN_CIRCLE && v <= MAX_CIRCLE ? v : DEFAULT_CIRCLE);
@@ -51,7 +51,6 @@ function useFleetBest(market: Market, world: World, ask: Ask, ships: Hauler[], b
   return got;
 }
 
-const range = (x: { low: number; high: number }) => (x.low === x.high ? "one price" : short(x.low) === short(x.high) ? "hardly varies" : `${short(x.low)} – ${short(x.high)}`);
 const LEG = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-1.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_7rem_4.5rem]";
 /** the flights of a round, each with its load, investment, margin and profit */
 function Legs({ plan, ship, onOpen }: { plan: Plan; ship: Hauler; onOpen: (r: Route) => void }) {
@@ -65,7 +64,7 @@ function Legs({ plan, ship, onOpen }: { plan: Plan; ship: Hauler; onOpen: (r: Ro
             </button>
             <div className="min-w-0 max-md:col-span-2 max-md:row-start-2"><Load r={l.route} /></div>
             <div className="font-mono tabular-nums max-md:col-span-2 max-md:row-start-3"><Invest r={l.route} leg /></div>
-            <span className="text-right font-mono text-sm tabular-nums" title="Profit of this leg, and the month's worst to best">{short(l.route.profit)}<span className={`block text-xs ${l.route.low < 0 ? "text-critical-ink" : "text-muted"}`}>{range(l.route)}</span></span>
+            <span className="text-right font-mono text-sm tabular-nums" title="Profit of this leg, and the month's worst to best">{short(l.route.profit)}<span className={`block text-xs ${l.route.low < 0 ? "text-critical-ink" : "text-muted"}`}>{rangeText(l.route)}</span></span>
           </> : <span className="text-sm text-muted md:col-span-4">{l.at.name}<ArrowRight aria-label="to" className="mx-1.5 inline h-3 w-3" />{l.to.name}<span className="ml-2 text-xs">fly empty</span></span>}
           <span className={`text-right font-mono text-xs text-muted tabular-nums ${l.route ? "max-md:hidden" : ""}`} title={`This leg with loading and one stop, ${fmtDist(l.dist)}`}>{fmtTime(l.secs)}</span>
         </li>
@@ -83,7 +82,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
   /** the ship picked on the bar, offered as the first one to add */
   current: string; market: Market; world: World; ask: Ask; onOpen: (ship: string, r: Route) => void;
 }) {
-  const [by, setBy] = useState<Sort>("hour");
+  const [by, setBy] = useState<Sort>("profit");
   const mine = useMemo(() => haulers.filter((h) => fleet.includes(h.id)), [haulers, fleet]);
   const [most, setMost] = useState(() => circleOf(loadJson<{ most: number }>(CIRCLE_KEY).most));
   const { best, left } = useFleetBest(market, world, ask, mine, by, most);
@@ -130,9 +129,9 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
         <EmptyState title="No ships yet">Add the ships you have, or load them with My ships at the top, to see which one earns most and on which round.<span className="mt-3 flex flex-wrap justify-center gap-2">{now && <Button onClick={() => add(now.value)}>Add {now.label}</Button>}{importButton}</span></EmptyState>
       ) : <>
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">Best by</span><SegmentedControl aria-label="Rank my ships by" size="xs" value={by} onValueChange={setBy} options={[...BY]} />
-          {by === "hour" && <Select aria-label="Places in a round" size="sm" className="w-40" value={String(most)} onValueChange={(v) => { const n = circleOf(Number(v)); setMost(n); saveJson(CIRCLE_KEY, { most: n }); }}
+          {(by === "hour" || by === "profit") && <Select aria-label="Places in a round" size="sm" className="w-40" value={String(most)} onValueChange={(v) => { const n = circleOf(Number(v)); setMost(n); saveJson(CIRCLE_KEY, { most: n }); }}
             options={Array.from({ length: MAX_CIRCLE - MIN_CIRCLE + 1 }, (_, i) => ({ value: String(MIN_CIRCLE + i), label: i ? `Up to ${MIN_CIRCLE + i} places` : "There and back" }))} />}
-          <span className="text-xs text-muted">{by === "hour" ? "Whole rounds, each leg loaded or empty, whichever earns more an hour." : "Single runs, flown back empty."}</span>
+          <span className="text-xs text-muted">{by === "profit" ? "Whole rounds, the most profit in one round." : by === "hour" ? "Whole rounds, each leg loaded or empty, whichever earns more an hour." : "Single runs, flown back empty."} <b className="font-semibold text-fg/85" title={BASIS_TIP[ask.basis]}>{BASIS_LABEL[ask.basis]} prices</b></span>
           <span role="status" className="ml-auto text-xs text-muted">{left > 0 ? `Working out ${left} more…` : ""}</span></div>
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {shown.map(({ ship, plan: p }, i) => (
@@ -142,7 +141,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
                 {p && <><RiskTag x={p} />
                   <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-sm tabular-nums">
                     <span className="text-base font-semibold text-nominal-ink">{hourText(p.profit, p.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
-                    <span title="Profit of one round, and the month's worst to best"><b className="font-semibold">{short(p.profit)}</b> <span className="text-xs text-muted">({range(p)})</span></span>
+                    <span title="Profit of one round, and the month's worst to best"><b className="font-semibold">{short(p.profit)}</b> <span className="text-xs text-muted">({rangeText(p)})</span></span>
                     <span title={`One round: ${fmtDist(p.dist)} · ${fmtHops(p.hops, p.jumps)}`}>{fmtTime(p.secs)}</span>
                     <span className="text-muted" title="The dearest leg's load: the money you need at once">needs {short(p.cost)}</span>
                   </span></>}
