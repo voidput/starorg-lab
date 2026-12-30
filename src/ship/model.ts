@@ -9,7 +9,7 @@ import { stockStats, type Stats } from "../loadout/lib.ts";
 import { buildRows, type RankRow } from "../ranking/model.ts";
 import { buildRows as repairRows, DEFAULT as REPAIR, type RepairData, type RepairRow } from "../repair/model.ts";
 import type { RrrData, RrrShip } from "../rrr/model.ts";
-import { matchFleet } from "../trade/fleet.ts";
+import { idOfName, isSpecial } from "../shared/rsiNames.ts";
 import type { TtkShip } from "../ttkmodel.ts";
 
 /** the files of one game build; the ones after `cd` can be missing, and their parts of the page are then left out */
@@ -29,8 +29,6 @@ export interface ShipRow {
 const cleanName = (s: string) => s.replace(/\s+/g, " ").trim();
 /** satellites, sentries and mission props the files keep in the same list as ships */
 export const notShip = (id: string) => /^(probe_|EAObjective|Orbital_Sentry)/i.test(id);
-export const isSpecial = (id: string, name = "") => /_(Collector|Exec)(_|$)/i.test(id)
-  || /\b(Wikelo|PYAM|Teach's|Dunlevy|CitizenCon)\b|\((GS|TSG|BALLISTIC|S3 Bombs)\)| Alliance$/i.test(name);
 
 const MAKERS: Record<string, string> = {
   aegs: "Aegis Dynamics", anvl: "Anvil Aerospace", argo: "Argo Astronautics", banu: "Banu", brra: "Broad & Rabiee", cnou: "Consolidated Outland",
@@ -218,19 +216,10 @@ export const stateIn = (loc: { search: string; hash: string }): { st: ShipState;
 };
 /** the end of the address for a state */
 export const addressOf = (st: ShipState, hash: boolean): string => { const q = toQuery(st); return q ? `${hash && st.ship ? "#" : "?"}${q}` : ""; };
-/** names of the RSI site the shared matcher (../trade/fleet.ts) does not reach, letters and digits only -> record id */
-const RSI_NAMES: Record<string, string> = {
-  aresion: "CRUS_Starfighter_Ion", aresinferno: "CRUS_Starfighter_Inferno", f7cmsuperhornetheartseekermki: "ANVL_Hornet_F7CM_Heartseeker", mpuvtractor: "ARGO_MPUV_1T", dragonflyblack: "DRAK_Dragonfly", pirategladius: "AEGS_Gladius_PIR",
-  m50: "ORIG_m50", c8rpisces: "ANVL_C8R_Pisces",
-};
 /** the ship an address means: its record id, else the RSI site's name, else its ship code; undefined = not in this build */
 export function resolveShip(rows: ShipRow[], ship: string, code = ""): ShipRow | undefined {
   if (!ship && !code) return undefined;
-  const also = RSI_NAMES[ship.toLowerCase().replace(/[^a-z0-9]/g, "")];
-  const hit = rows.find((r) => r.id === ship) ?? rows.find((r) => r.id === also);
-  if (hit) return hit;
-  // plain hulls before special editions, so a name both could mean opens the hull
-  const [id] = matchFleet([{ name: ship, code }], [...rows.filter((r) => !r.special), ...rows.filter((r) => r.special)]).ids;
+  const id = rows.some((r) => r.id === ship) ? ship : idOfName(rows, ship, code);
   return rows.find((r) => r.id === id);
 }
 

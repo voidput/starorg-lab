@@ -14,6 +14,8 @@ import { Checkbox } from "../ui/Checkbox.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
+import { MyShipsButton } from "../ui/MyShips.tsx";
+import { mineFirst, useMyIds } from "../shared/myShips.ts";
 import { PageShell } from "../ui/PageShell.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
@@ -91,9 +93,10 @@ export function App() {
     const bays = baysOf(ship);
     return [{ key: `${i}:${v.id}`, name: ship.name, scu: ship.scu, bays, plan: planOf(bays), boxes: packing.boxes }];
   }), [rows]);
-  const shipOpts = useMemo(() => (Array.isArray(data?.ships) ? data.ships : [])
+  const myIds = useMyIds(data?.ships);
+  const shipOpts = useMemo(() => mineFirst((Array.isArray(data?.ships) ? data.ships : [])
     .map((s) => ({ value: s.id, label: `${s.name} · ${s.scu} SCU${s.mods?.length ? `, ${fitted(s, bestMods(s)).scu} with modules` : ""}`, group: s.role || "Other" }))
-    .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), [data]);
+    .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), myIds), [data, myIds]);
 
   const systems = useMemo(() => [...new Set((Array.isArray(data?.places) ? data.places : []).map((p) => p.sys))].sort(), [data]);
   const sys = systems.includes(system) ? system : ALL_SYSTEMS;
@@ -134,6 +137,7 @@ export function App() {
   const appBar = (
     <AppBar page="cargo" title="Cargo grids" version={version} summary={summary}
       actions={<>
+        <MyShipsButton on="On this page your ships come first in the ship picker." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to these ships and their boxes" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
         <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Back to one Caterpillar with a full load (keeps LIVE / PTU)" onClick={() => set({ vehicles: [{ id: DEFAULT_SHIP, counts: null, limit: false }] })} />
       </>} />

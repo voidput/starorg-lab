@@ -17,6 +17,8 @@ import { Combobox } from "../ui/Combobox.tsx";
 import { DataTable, type Column } from "../ui/DataTable.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { Filter, FilterBar } from "../ui/FilterBar.tsx";
+import { MyShipsButton, MyShipsFilter } from "../ui/MyShips.tsx";
+import { useMyIds } from "../shared/myShips.ts";
 import { PageShell } from "../ui/PageShell.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Tag } from "../ui/Tag.tsx";
@@ -109,7 +111,8 @@ export function App() {
   const loading = !!chan && !!data && data.channel !== chan.id;
   const rows = useMemo(() => (shown ? buildRows(shown, st.guns) : []), [shown, st.guns]);
   const f = useDeferredValue(st);
-  const list = useMemo(() => sortRows(filterRows(rows, f), f.sort, f.dir), [rows, f]);
+  const ids = useMyIds(rows), [own, setOwn] = useState(false), mine = own && ids.size > 0;
+  const list = useMemo(() => sortRows(filterRows(rows, f).filter((r) => !mine || ids.has(r.id)), f.sort, f.dir), [rows, f, mine, ids]);
   const roles = useMemo(() => [...new Set(rows.map((r) => r.role).filter(Boolean))].sort(), [rows]);
   const sizes = useMemo(() => [...new Set(rows.map((r) => r.size).filter((z): z is number => z != null))].sort((a, b) => a - b), [rows]);
   const cols = useMemo(() => columnsFor(st), [st.cols, st.guns, st.channel]);
@@ -121,8 +124,8 @@ export function App() {
     return g;
   }, [st.cols]);
 
-  const filtered = st.q.trim() !== "" || st.sizes.length > 0 || st.role !== "" || st.armed;
-  const resetFilters = () => set({ q: "", sizes: [], role: "", armed: false });
+  const filtered = st.q.trim() !== "" || st.sizes.length > 0 || st.role !== "" || st.armed || mine;
+  const resetFilters = () => { set({ q: "", sizes: [], role: "", armed: false }); setOwn(false); };
   const toggleSize = (z: number) => set({ sizes: st.sizes.includes(z) ? st.sizes.filter((x) => x !== z) : [...st.sizes, z].sort((a, b) => a - b) });
   const toggleGroup = (g: string, on: boolean) => set({ cols: GROUPS.map((x) => x.id).filter((x) => (x === g ? on : st.cols.includes(x))) });
   const copyLink = () => {
@@ -143,6 +146,7 @@ export function App() {
   const appBar = (
     <AppBar page="ranking" title="Ship ranking" version={version} summary={summary}
       actions={<>
+        <MyShipsButton on="On this page it adds a filter for your ships to the table." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this exact view: version, sort, filters, columns, gun set" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
         <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Back to the default sort, filters and columns (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
       </>} />
@@ -177,6 +181,7 @@ export function App() {
               <Combobox aria-label="Role" size="sm" className="w-44" value={st.role} onValueChange={(v) => set({ role: v })}
                 options={[{ value: "", label: "all roles" }, ...roles.map((r) => ({ value: r, label: r }))]} />
             </Filter>
+            <MyShipsFilter checked={own} onChange={setOwn} />
             <Checkbox label="armed only" help="Only ships with at least one stock gun in the gun set" checked={st.armed} onCheckedChange={(v) => set({ armed: v })} />
           </FilterBar>
           <FilterBar>

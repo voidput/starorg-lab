@@ -11,6 +11,7 @@ import type { TtkData } from "../ttkmodel.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Card } from "../ui/Card.tsx";
+import { MyShipsButton } from "../ui/MyShips.tsx";
 import { PageShell } from "../ui/PageShell.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import { useArt } from "./Art.tsx";
@@ -92,10 +93,10 @@ export function App() {
         version={{ value: ch, onChange: (id) => set({ channel: id }), hint: "Game data every figure is read from.",
           options: lo.list.map((c) => ({ id: c.id, label: c.label, title: `${c.label} game data ${c.build ?? ""}` })), note: <span title="game data build">{files?.cd.L.build ?? "loading…"}</span> }}
         summary={ship ? <span className="whitespace-nowrap text-fg/85">{ship.name}{copied && <span className="sr-only"> · link copied</span>}</span> : undefined}
-        actions={asked ? <>
+        actions={<><MyShipsButton on="On this page it adds a filter for your ships to the list of all ships." />{asked && <>
           <ActionButton icon={<ArrowLeft aria-hidden className="h-3.5 w-3.5" />} label="All ships" hint="Back to the list of every ship" onClick={() => open("")} />
           <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this ship and tab" onClick={copy} confirm={copied ? "Link copied" : undefined} />
-        </> : undefined} />
+        </>}</>} />
       <PageShell banner={err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : undefined}>
         {!files && !err && <Card><p className="m-0 text-sm text-muted">Loading game data…</p></Card>}
         {files && !files.cd.T && <Alert tone="warning" title="Combat data missing">The Time to kill data for this game version did not load or is from another build, so gun, missile and shield figures are left out.</Alert>}

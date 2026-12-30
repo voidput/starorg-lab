@@ -13,6 +13,8 @@ import type { TtkData } from "../ttkmodel.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Card } from "../ui/Card.tsx";
+import { MyShipsButton } from "../ui/MyShips.tsx";
+import { mineFirst, useMyIds } from "../shared/myShips.ts";
 import { Combobox } from "../ui/Combobox.tsx";
 import { DefList } from "../ui/DefList.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
@@ -66,7 +68,8 @@ export function App() {
   const ship = cd ? shipOf(cd.L, build.ship) : undefined;
   const stats = useMemo(() => (cd ? statsOf(cd, build) : null), [data, key]);
   const stock = useMemo(() => (cd && ship ? stockStats(cd, ship) : null), [data, build.ship]);
-  const options = useMemo(() => (data ? shipOptions(data.L.ships) : []), [data]);
+  const myIds = useMyIds(data?.L.ships);
+  const options = useMemo(() => (data ? mineFirst(shipOptions(data.L.ships), myIds) : []), [data, myIds]);
 
   const setShip = useCallback((id: string) => setBuild((b) => stockBuild(b.ch, id)), []);
   const setChannel = useCallback((ch: string) => setBuild((b) => ({ ...b, ch })), []);
@@ -96,6 +99,7 @@ export function App() {
           note: data ? <span>{data.L.build}</span> : <span>loading…</span>,
         } : undefined}
         actions={<>
+          <MyShipsButton on="On this page your ships come first in the ship picker." />
           <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link that opens this page on the same ship, build and game version" onClick={share} disabled={!stats} confirm={copied ? "Link copied" : undefined} />
           <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Forget the saved build and open a stock Gladius" onClick={resetAll} />
         </>}

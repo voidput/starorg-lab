@@ -6,6 +6,7 @@
 - [Cargo grids](cargo-grids.md)
 - [Trade routes](trade-routes.md)
 - [Ship pages](ship-pages.md)
+- [My ships](my-ships.md)
 - [Quick wheel](quick-wheel.md)
 - [Mining and resources](mining-and-resources.md)
 - [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)

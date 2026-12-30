@@ -15,6 +15,8 @@ import { Checkbox } from "../ui/Checkbox.tsx";
 import { DataTable, type Column } from "../ui/DataTable.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { Filter, FilterBar } from "../ui/FilterBar.tsx";
+import { MyShipsButton, MyShipsFilter } from "../ui/MyShips.tsx";
+import { useMyIds } from "../shared/myShips.ts";
 import { PageShell } from "../ui/PageShell.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { SliderRow } from "../ui/Slider.tsx";
@@ -90,12 +92,13 @@ export function App() {
   const per = shown && tool ? hpPerUnit(tool, shown) : 0;
   const rows = useMemo(() => (shown && tool ? buildRows(shown, tool, st) : []), [shown, tool, st.hull, st.armor, st.comps, st.dmg]);
   const f = useDeferredValue(st);
-  const list = useMemo(() => sortRows(filterRows(rows, f), f.sort, f.dir), [rows, f]);
+  const ids = useMyIds(rows), [own, setOwn] = useState(false), mine = own && ids.size > 0;
+  const list = useMemo(() => sortRows(filterRows(rows, mine ? { ...f, set: "all" } : f).filter((r) => !mine || ids.has(r.id)), f.sort, f.dir), [rows, f, mine, ids]);
   const sizes = useMemo(() => [...new Set(rows.filter((r) => st.set === "all" || r.fighter).map((r) => r.size).filter((z): z is number => z != null))].sort((a, b) => a - b), [rows, st.set]);
   const cols = useMemo(() => (tool ? columnsFor(st, tool, per) : []), [tool, per, st.hull, st.armor, st.comps]);
 
-  const filtered = st.q.trim() !== "" || st.sizes.length > 0;
-  const resetFilters = () => set({ q: "", sizes: [] });
+  const filtered = st.q.trim() !== "" || st.sizes.length > 0 || mine;
+  const resetFilters = () => { set({ q: "", sizes: [] }); setOwn(false); };
   const toggleSize = (z: number) => set({ sizes: st.sizes.includes(z) ? st.sizes.filter((x) => x !== z) : [...st.sizes, z].sort((a, b) => a - b) });
   const copyLink = () => {
     navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", location.href));
@@ -115,6 +118,7 @@ export function App() {
   const appBar = (
     <AppBar page="repair" title="Repair costs" version={version} summary={summary}
       actions={<>
+        <MyShipsButton on="On this page it adds a filter for your ships to the table." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this exact view" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
         <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Back to the default tool, damage, filters and sort (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
       </>} />
@@ -164,6 +168,7 @@ export function App() {
                 {sizes.map((z) => <Button key={z} size="xs" active={st.sizes.includes(z)} onClick={() => toggleSize(z)} aria-label={`Size ${z}`}>{z}</Button>)}
               </span>
             </Filter>
+            <MyShipsFilter checked={own} onChange={setOwn} />
           </FilterBar>
           <DataTable
             caption="Repair cost per ship" columns={cols} rows={list} rowKey={(r) => r.id} presorted
