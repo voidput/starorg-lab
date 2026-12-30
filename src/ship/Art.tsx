@@ -1,8 +1,7 @@
-// The ship on screen: hologram views, the hull in a paint's colours, and small pictures for lists.
+// The ship on screen: the hull in a paint's colours, and small pictures for lists.
 import { useEffect, useRef, useState } from "react";
-import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { cn } from "../ui/tokens.ts";
-import { boxFits, paintPixels, picture, SHEET, sheetCell, type Hull, type HullFile, type Paint, type PaintFile } from "./art.ts";
+import { paintPixels, picture, SHEET, sheetCell, type Hull, type HullFile, type Paint, type PaintFile } from "./art.ts";
 
 export interface Art { hulls: HullFile | null; paints: PaintFile | null }
 /** both files, once a page; a missing one only leaves its pictures out */
@@ -74,31 +73,18 @@ export function Swatch({ paint, className }: { paint: Paint; className?: string 
   return <span aria-hidden className={cn("inline-flex h-3 w-9 shrink-0 overflow-hidden rounded-sm border border-line", className)}>{paint.colours.map((c, i) => <span key={i} className="flex-1" style={{ background: `#${c}` }} />)}</span>;
 }
 
-export type View = "hero" | "side" | "top" | "front" | "paint";
-const VIEWS: { value: View; label: string }[] = [{ value: "hero", label: "Hologram" }, { value: "side", label: "Side" }, { value: "top", label: "Top" }, { value: "front", label: "Front" }];
-
-interface StageProps { name: string; hull: Hull | undefined; own: boolean; dim: [number, number, number] | null; paint: Paint | undefined; view: View; onView: (v: View) => void }
-export function Stage({ name, hull, own, dim, paint, view, onView }: StageProps) {
-  if (!hull) return <div className="grid h-full min-h-40 place-items-center rounded-lg border border-line-soft bg-tactical-grid text-sm text-muted">No picture of this ship yet.</div>;
-  const v = view === "paint" && !paint ? "hero" : view, lines = v === "side" && boxFits(hull, dim) ? dim : null;
-  const fit = "max-h-full max-w-full object-contain", fill = "h-full w-full object-contain";
+interface StageProps { name: string; hull: Hull | undefined; own: boolean; paint: Paint | undefined; /** the paint's colours are known */ swatch: boolean }
+export function Stage({ name, hull, own, paint, swatch }: StageProps) {
+  if (!hull || !paint) return <div className="grid h-full min-h-40 place-items-center rounded-lg border border-line-soft bg-tactical-grid text-sm text-muted">No picture of this ship yet.</div>;
   return (
     <figure className="m-0 flex h-full min-w-0 flex-col">
       <div className="hud-reticle-brackets ship-stage min-h-0 flex-1 overflow-hidden rounded-lg">
-        <div key={`${hull.dir}-${v}`} className="ship-reveal absolute inset-0 flex items-center justify-center p-4 sm:p-6">
-          {v === "paint" && paint ? <PaintedHull dir={hull.dir} paint={paint} width={720} label={`${name} in ${paint.name}`} className={fill} />
-            : lines ? (
-              <span className="relative flex max-h-full max-w-[88%] items-center">
-                <img src={picture(hull.dir, v)} alt={`${name} from the side`} className={cn(fit, "ship-holo")} />
-                <span className="absolute inset-x-0 -bottom-6 flex items-center gap-2 font-mono text-xs tabular-nums text-accent-300"><i className="h-px flex-1 bg-accent/60" />{lines[1]} m<i className="h-px flex-1 bg-accent/60" /></span>
-                <span className="absolute inset-y-0 -right-7 flex flex-col items-center gap-1 font-mono text-xs tabular-nums text-accent-300"><i className="w-px flex-1 bg-accent/60" /><span className="[writing-mode:vertical-rl]">{lines[2]} m</span><i className="w-px flex-1 bg-accent/60" /></span>
-              </span>
-            ) : <img src={picture(hull.dir, v)} alt={`${name}, ${v === "hero" ? "from ahead and below" : `from the ${v}`}`} className={cn(fill, "ship-holo")} />}
+        <div key={hull.dir} className="ship-reveal absolute inset-0 flex items-center justify-center p-4 sm:p-6">
+          <PaintedHull dir={hull.dir} paint={paint} width={720} label={`${name} in ${paint.name}`} className="h-full w-full object-contain" />
         </div>
       </div>
-      <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-        <SegmentedControl aria-label="View of the ship" size="xs" value={v} onValueChange={(x) => onView(x as View)} options={paint ? [...VIEWS, { value: "paint", label: "Painted" }] : VIEWS} />
-        {v === "paint" && paint ? <span className="inline-flex items-center gap-2"><Swatch paint={paint} />{paint.name}</span> : !own && <span>Shown on the standard hull</span>}
+      <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        {swatch && <Swatch paint={paint} />}<span>{paint.name}</span>{!own && <span className="ml-auto">Shown on the standard hull</span>}
       </figcaption>
     </figure>
   );

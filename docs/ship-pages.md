@@ -35,16 +35,14 @@ other ships this one equals or beats. A gun, hold or drive the ship lacks counts
 
 ## Pictures
 
-`public/hulls/<id>/{hero,side,top,front,thumb}.webp` and `public/hulls.json` come from `scripts/build_hulls.py`
-(`npm run bake:hulls`). It colours and shrinks the 2D hologram renders of Hullprint, read from
-`~/git/hullprint/site/ships` (`--src` for another place). A special edition without renders of its own shows the hull its
-id starts with, and the page says so. Ships without any render get "No picture of this ship yet".
+Every picture shows the ship in its factory paint. They are drawn by `scripts/build_paints.py --render`, see Paints:
+`lit.webp` and `zones.webp` make the big picture, `thumb.webp` is the small one for lists.
+
+`public/hulls.json` names the hull each ship shows (`npm run bake:hulls`). A special edition without a hull of its own shows
+the one its id starts with, and the page says so. A ship without a hull gets "No picture of this ship yet".
 
 `public/hull-sheet.webp` has the small picture of every hull in one file, for the "my ships" filter
 ([why](my-ships.md)). `build_hulls.py --sheet` writes only that file.
-
-The length and height lines in the side view appear only when the game's box has the proportions of the picture. Some
-boxes are measured with wings or legs in another position, or have their axes swapped.
 
 Only flat pictures of at most 720 px are published, so nobody can take a ship model from the site. No 3D model may go into
 this repository or `public/`; `tests/ship.test.ts` fails if one does. Exports are made in `.tmp/` and deleted after each render.
@@ -64,10 +62,12 @@ multiplies them with a paint's colours (`paintPixels` in `src/ship/art.ts`). It 
 can be stopped and started again; `JOBS` sets how many run at once (default 6). `drawn` in `paints.json` lists the hulls
 that have both pictures. The others show their paints as colour swatches.
 
+A ship's page opens with the factory look. `fixed` in `paints.json` lists drawn hulls with no panels a paint
+could colour; they show the colours of the picture itself. A ship whose factory colours are not known is shown in
+grey, and the page says so.
+
 A paint marked "with a pattern" swaps the hull's material for one of its own: camouflage, stripes, decals, or colours on
 other panels. The picture shows its three colours on the standard panels, not the pattern. PTU pages show LIVE paints.
-
-`build_hulls.py` empties `public/hulls`, so the paint pictures have to be drawn again after it.
 
 ## Links in
 

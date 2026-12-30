@@ -2,7 +2,7 @@
 // Run: node --no-warnings tests/ship.test.ts
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { shipPage } from "../src/shared/shipPage.ts";
-import { boxFits, hullOf, SHEET, sheetCell, sheetOrder, paintPixels, paintsOf, type HullFile, type PaintFile } from "../src/ship/art.ts";
+import { factoryLook, hullOf, SHEET, sheetCell, sheetOrder, paintPixels, paintsOf, type HullFile, type PaintFile } from "../src/ship/art.ts";
 import {
   addressOf, AXES, buildShips, family, findShips, METRICS, metric, parseState, peersOf, placeOf, resolveShip, rivals, shapeOf, shipNames, standouts, stateIn, toolLinks, toQuery, valueOf, type Files,
 } from "../src/ship/model.ts";
@@ -70,21 +70,23 @@ ok(shapeOf(bare.find((r) => r.id === "AEGS_Gladius")!, bare)[AXES.findIndex((a) 
 
 // pictures and paints
 const hulls = load("hulls.json") as HullFile, paints = load("paints.json") as PaintFile, file = (dir: string, v: string) => existsSync(new URL(`../public/hulls/${dir}/${v}.webp`, import.meta.url));
-ok(Object.keys(hulls).length > 250 && Object.values(hulls).every(([d]) => ["hero", "side", "top", "front", "thumb"].every((v) => file(d, v))), "every hull in hulls.json has its five pictures");
+ok(Object.keys(hulls).length > 250 && Object.values(hulls).every((d) => ["lit", "zones", "thumb"].every((v) => file(d, v))), "every hull in hulls.json has its three pictures");
 ok(paints.drawn.every((d) => file(d, "lit") && file(d, "zones")), "every hull marked as drawn has both paint pictures");
 ok(paints.build === files.cd.L.build, "paints are of the same build as the ships");
 ok(Object.values(paints.ships).flat().every((i) => paints.paints[i]?.slice(1, 4).every((c) => /^[0-9a-f]{6}$/.test(String(c)))), "every paint has three colours");
 // flat pictures only: nothing under public/ may be a 3D model somebody could take and use
 const served = readdirSync(new URL("../public/", import.meta.url), { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
 ok(!served.some((f) => /\.(glb|gltf|stl|obj|fbx|blend|ply|3mf|usd[acz]?|dae|cga|cgf|skin)$/i.test(f.name)), "no 3D model file is served");
-ok(served.filter((f) => /[\\/]hulls([\\/]|$)/.test(f.parentPath)).every((f) => /^(hero|side|top|front|thumb|lit|zones)\.webp$/.test(f.name)), "public/hulls holds only the known flat pictures");
+ok(served.filter((f) => /[\\/]hulls([\\/]|$)/.test(f.parentPath)).every((f) => /^(thumb|lit|zones)\.webp$/.test(f.name)), "public/hulls holds only the known flat pictures");
 const order = sheetOrder(hulls), dim = webpSize("hull-sheet.webp");
 ok(dim[0] === SHEET.w * SHEET.cols && dim[1] === SHEET.h * Math.ceil(order.length / SHEET.cols), "the sheet of all hulls has a cell for each (build_hulls.py --sheet)");
 ok(sheetCell(order, order[0])?.position === "0% 0%" && sheetCell(order, order[SHEET.cols - 1])?.position === "100% 0%" && !sheetCell(order, "nope"), "cells are found by folder name");
 const looks = paintsOf(paints, "DRAK_Cutlass_Black");
 ok(looks[0].name === "Factory look" && looks.some((l) => l.name === "Cutlass Coalfire" && l.colours[1] === "aa0000"), "the Cutlass Black's looks");
+const opens = (id: string) => factoryLook(paints, id, hullOf(hulls, id)?.dir);
+ok(opens("DRAK_Cutlass_Black")?.name === "Factory look" && opens("ORIG_300i")?.name === "Factory look" && opens("AEGS_Javelin")?.name.includes("not known") && !factoryLook(null, "x", "x"), "a page opens on the factory paint, in grey when its colours are not known");
+ok(Object.keys(hulls).every((id) => opens(id)), "every ship with a picture opens painted");
 ok(paintsOf(paints, "nope").length === 0 && hullOf(null, "x") === undefined, "unknown ships have no picture and no paints");
-ok(boxFits({ dir: "x", ratio: 4 }, [10, 40, 10]) && !boxFits({ dir: "x", ratio: 1.3 }, [25, 51, 14]), "size lines only when the box matches the picture");
 const px = paintPixels(new Uint8ClampedArray([128, 128, 128, 255, 128, 128, 128, 255, 9, 9, 9, 0]), new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0]), ["ff0000", "00ff00", "0000ff"]);
 ok(px[0] > 100 && px[1] === 0 && px[4] === px[5] && px[4] > 100 && px[11] === 0, "a primary panel takes the first colour, a bare one keeps its own");
 
