@@ -133,13 +133,11 @@ Ships are worked out one after another with the page free in between, about 0.1 
 
 Ships are added by hand or come from **RSI+** (`fleet.ts`), two ways:
 
-- **File**: *Import from RSI+* reads the JSON of RSI+'s My ships, Export fleet (HangarXPLOR's shape; FleetView files work
+- **File**: *Import a file* reads the JSON of RSI+'s My ships, Export fleet (HangarXPLOR's shape; FleetView files work
   too). Only ship names and codes are read, in the browser; pledges, prices and nicknames are ignored.
-- **Link**: `trade.html#ships=Hull%20B,Caterpillar` (names as RSI writes them, URL-encoded, comma separated). The part
-  after `#` never reaches a server, and the page drops it from the address. RSI+ opens this link; it needs no access to the Lab.
+- **My ships button**: the list every page shares, loaded from RSI+ on a click ([My ships](my-ships.md)).
 
-An empty list is filled at once; a list with ships in it is only changed by *Add new* or *Replace my list*, so a link
-from someone else cannot overwrite it. Names are matched to `cargo.json` with the known differences between the RSI site
+An empty list is filled at once; a list with ships in it is only changed by *Add new* or *Replace my list*. Names are matched to `cargo.json` with the known differences between the RSI site
 and the game (`ALSO`, `loose`); a ship with no cargo grid, or not in the game yet, is listed as left out.
 
 ## Avoid, buffer, leg time

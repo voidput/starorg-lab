@@ -1,10 +1,10 @@
 // The ships a player has, read from RSI+ (the StarOrg family's extension for the RSI site) and matched to the Lab's
 // cargo ships. Two ways in: a fleet file (HangarXPLOR's JSON, which RSI+, FleetYards and FleetView files share the
-// names of), and a link RSI+ opens with the names after the "#", which no server sees. Only ship names and codes are
+// names of), and the "My ships" list every page shares (../shared/myShips.ts). Only ship names and codes are
 // read: pledges, prices, insurance and nicknames in a file are ignored. Pure: tests/trade.test.ts.
 
 export const FLEET_KEY = "lab:trade:fleet:v1", MAX_FLEET = 60;
-/** a file or a link longer than this many ships is cut */
+/** a file longer than this many ships is cut */
 const MAX_ROWS = 1000;
 const ID = /^[A-Za-z0-9_.-]{1,80}$/;
 /** ids of a saved list: `{ ships: [...] }`, or the list itself */
@@ -28,13 +28,6 @@ export function readFleet(raw: unknown): Owned[] | undefined {
   }
   return out.length ? out : undefined;
 }
-/** "#ships=Hull%20B,Caterpillar": the ships RSI+ sends in the part of a link that stays in the browser */
-export function fleetOfHash(hash: string): Owned[] | undefined {
-  const v = new URLSearchParams(hash.replace(/^#/, "")).get("ships");
-  const names = v ? v.split(",").map(text).filter(Boolean).slice(0, MAX_ROWS) : [];
-  return names.length ? names.map((name) => ({ name, code: "" })) : undefined;
-}
-
 const plain = (s: string) => s.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toLowerCase();
 /** a name without what one side writes and the other leaves out: "Mk IV", "Starlifter", a paint's edition, a snub aboard */
 const loose = (s: string) => plain(s.replace(/\bBest In Show Edition.*$|\bw\/.*$|\b(?:Carbon|Talus)\b/gi, "").replace(/\bMk\s*(?:[IVX]+|\d+)\b/gi, "").replace(/\b(?:Starlifter|Edition)\b/gi, ""));

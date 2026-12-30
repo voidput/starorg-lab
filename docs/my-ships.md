@@ -12,6 +12,7 @@ The "My ships" button in the top bar loads the ships a player has. Every page wi
 | Page | What the list does |
 |---|---|
 | Ships, Ship ranking, Repair costs | a "my ships" filter |
+| Trade routes | the cargo ships go to its My ships tab, which ranks the best round for each |
 | Cargo grids, RRR calculator, Loadout | own ships first in the ship pickers |
 
 ## Least data
@@ -19,7 +20,7 @@ The "My ships" button in the top bar loads the ships a player has. Every page wi
 The list holds ship names, nothing else: no counts, prices, pledges or codes. It stays in the browser
 (`localStorage`, `lab:myships:v1`). Never put it in an address, a request, a log or a copied link; for the same reason
 the "my ships" filter is not part of a page's address. A ship the player picks on a page is in that page's link, as
-before.
+before. The trade page keeps its own list of cargo ships beside this one, also in the browser only.
 
 ## Messages with RSI+
 

@@ -1,8 +1,9 @@
 // The "My ships" tab: the ships a player has, and the best round each could fly now, best ship first (plan.ts). Ships are added by
-// hand, from an RSI+ fleet file, or sent by RSI+ (fleet.ts). The list is kept in this browser only and is not in the
+// hand, from an RSI+ fleet file, or from the list all pages share (../shared/myShips.ts). The list is kept in this browser only and is not in the
 // page's link: a link to a route should not say what its sender flies.
 import { ArrowRight, ChevronDown, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { shipPage } from "../shared/shipPage.ts";
 import { loadJson, saveJson } from "../shared/persist.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -75,7 +76,7 @@ function Legs({ plan, ship, onOpen }: { plan: Plan; ship: Hauler; onOpen: (r: Ro
 
 export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, world, ask, onOpen }: {
   fleet: string[]; onFleet: (ids: string[]) => void; haulers: Hauler[];
-  /** ships that came with the link RSI+ opened */
+  /** ships of the shared "My ships" list */
   sent: Owned[] | undefined;
   /** ships on a page */
   rows: number;
@@ -100,8 +101,8 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
     if (!fleet.length && m.ids.length) onFleet(m.ids);
     setGot({ ...m, from });
   };
-  const seen = useRef(false);
-  useEffect(() => { if (sent && !seen.current) { seen.current = true; take(sent, "RSI+"); } });
+  const seen = useRef<Owned[] | undefined>(undefined);
+  useEffect(() => { if (sent && seen.current !== sent) { seen.current = sent; take(sent, "your list"); } });
   const open = (f: File | undefined) => {
     if (!f) return;
     f.text().then((t) => { const owned = readFleet(JSON.parse(t)); if (!owned) throw new Error("no ships"); take(owned, f.name); })
@@ -110,7 +111,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
   const fresh = got ? got.ids.filter((id) => !fleet.includes(id)) : [], gone = got ? fleet.filter((id) => !got.ids.includes(id)) : [];
   const options: ComboOption[] = haulers.filter((h) => h.scu > 0 && !fleet.includes(h.id)).map((h) => ({ value: h.id, label: `${h.name} · ${num(h.scu)} SCU` }));
   const add = (id: string) => { if (id) onFleet([...fleet.filter((x) => x !== id), id]); };
-  const importButton = <Button onClick={() => file.current?.click()} title="The JSON file RSI+ saves under My ships, Export fleet. HangarXPLOR and FleetView files work too. It is read in this browser and sent nowhere." icon={<Upload aria-hidden className="h-3.5 w-3.5" />}>Import from RSI+</Button>;
+  const importButton = <Button onClick={() => file.current?.click()} title="The JSON file RSI+ saves under My ships, Export fleet. HangarXPLOR and FleetView files work too. It is read in this browser and sent nowhere." icon={<Upload aria-hidden className="h-3.5 w-3.5" />}>Import a file</Button>;
   const now = options.find((o) => o.value === current);
   return (
     <Card id="s-fleet" title="My ships" description="The best round each of your ships could fly with the money and filters above, each with its own hold, quantum drive, box sizes and landing pads. Kept in this browser only."
@@ -126,7 +127,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
         <Button size="icon" variant="ghost" aria-label="Close" onClick={() => setGot(null)} icon={<X aria-hidden className="h-3.5 w-3.5" />} />
       </div>}
       {mine.length === 0 ? (
-        <EmptyState title="No ships yet">Add the ships you have, or import them from RSI+, to see which one earns most and on which round.<span className="mt-3 flex flex-wrap justify-center gap-2">{now && <Button onClick={() => add(now.value)}>Add {now.label}</Button>}{importButton}</span></EmptyState>
+        <EmptyState title="No ships yet">Add the ships you have, or load them with My ships at the top, to see which one earns most and on which round.<span className="mt-3 flex flex-wrap justify-center gap-2">{now && <Button onClick={() => add(now.value)}>Add {now.label}</Button>}{importButton}</span></EmptyState>
       ) : <>
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">Best by</span><SegmentedControl aria-label="Rank my ships by" size="xs" value={by} onValueChange={setBy} options={[...BY]} />
           {by === "hour" && <Select aria-label="Places in a round" size="sm" className="w-40" value={String(most)} onValueChange={(v) => { const n = circleOf(Number(v)); setMost(n); saveJson(CIRCLE_KEY, { most: n }); }}
@@ -137,7 +138,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
           {shown.map(({ ship, plan: p }, i) => (
             <li key={ship.id} className="inset-panel relative p-3">
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pr-10">
-                <span className="text-sm font-semibold"><span className="mr-2 font-mono text-xs font-normal text-muted">{at * rows + i + 1}</span>{ship.name}<span className="ml-2 font-mono text-xs font-normal text-muted tabular-nums">{num(ship.scu)} SCU</span></span>
+                <span className="text-sm font-semibold"><span className="mr-2 font-mono text-xs font-normal text-muted">{at * rows + i + 1}</span><a href={shipPage(ship.id)} title={`Everything about the ${ship.name}`} className="text-fg no-underline hover:text-accent-300 hover:underline">{ship.name}</a><span className="ml-2 font-mono text-xs font-normal text-muted tabular-nums">{num(ship.scu)} SCU</span></span>
                 {p && <><RiskTag x={p} />
                   <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-sm tabular-nums">
                     <span className="text-base font-semibold text-nominal-ink">{hourText(p.profit, p.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
