@@ -3,7 +3,7 @@
 // Pure: tests/trade.test.ts.
 import { BOX, SIZES, pack, type Counts, type Placed, type Ship as CargoShip, type Size } from "../cargo/model.ts";
 import {
-  LAWLESS, bestLegs, boxOf, demandOf, loadSecs, partsOf, perHour, routes, scoreOf, sellAt, split, stockOf, unfit, buyAt,
+  LAWLESS, bestLegs, boxOf, demandOf, feeOf, loadSecs, partsOf, perHour, routes, scoreOf, sellAt, split, stockOf, unfit, buyAt,
   type Ask, type Basis, type Legs, type Market, type Need, type Pace, type Part, type Route, type Spot, type World,
 } from "./model.ts";
 
@@ -63,6 +63,28 @@ export const wayBack = (legs: Legs, r: Route): Route | undefined => (r.at && r.t
 export const investAt = (r: Route, b: Basis) => partsOf(r).reduce((a, p) => a + p.units * buyAt(p.buy, b), 0);
 /** profit as a share of the money invested in the load, 0.33 = 33 % */
 export const marginOf = (profit: number, invested: number): number | undefined => (invested > 0 ? profit / invested : undefined);
+/**
+ * The route with other amounts bought (SCU by commodity, the rest as planned): what the player found in stock, or wants
+ * to spend. Whole boxes only for a ship that takes one size, and never more than the hold, the first commodities first.
+ * Stock, demand and money are not limits here: the player is at the terminal and knows better than the last report.
+ */
+export function resize(r: Route, amounts: Record<string, number>, ask: Ask): Route {
+  const whole = Math.max(1, ask.need?.box ?? 0);
+  let room = Math.max(ask.scu, r.units);
+  const parts = partsOf(r).map((p): Part => {
+    let units = Math.min(Math.max(0, Math.floor(amounts[p.commodity] ?? p.units)), room);
+    units -= units % whole;
+    room -= units;
+    const at = (b: Basis) => units * (sellAt(p.sell, b) - buyAt(p.buy, b));
+    return { ...p, units, cost: units * buyAt(p.buy, ask.basis), profit: at(ask.basis), low: at("low"), mean: at("mean"), high: at("high") };
+  });
+  const sum = (f: (p: Part) => number) => parts.reduce((a, p) => a + f(p), 0), units = sum((p) => p.units);
+  // nothing bought is nothing loaded: no fee
+  const fee = r.fee === undefined || !ask.pace ? undefined : units ? feeOf(parts, ask.pace) : 0, off = fee ?? 0;
+  const out: Route = { ...r, parts, units, cap: "hold", cost: sum((p) => p.cost), profit: sum((p) => p.profit) - off, low: sum((p) => p.low) - off, mean: sum((p) => p.mean) - off, high: sum((p) => p.high) - off, fee };
+  if (r.secs !== undefined && r.fly !== undefined && ask.pace) out.secs = 2 * r.fly + (units ? loadSecs(out, ask.pace) : 0) + 2 * ask.pace.stop;
+  return out;
+}
 /** out and back, both ways loaded: the profit of both, and one flight each way instead of an empty one */
 export function there(r: Route, back: Route, p: Pace | undefined): { profit: number; secs: number | undefined; hour: number | undefined } {
   const profit = r.profit + back.profit;

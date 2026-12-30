@@ -377,12 +377,18 @@ function blend(list: Route[], ask: Ask): Route[] {
   if ((!ask.min && !ask.minLow) || (ask.commodity && ask.from && ask.to)) return out;
   return out.filter((r) => r.profit >= (ask.min ?? 0) && r.low >= (ask.minLow ?? 0));
 }
+/** aUEC the auto-loading of a load costs: the base once, and every box; undefined = the fee is not known */
+export function feeOf(parts: Pick<Part, "units" | "buy" | "sell">[], p: Pace): number | undefined {
+  const h = p.handling;
+  if (!h || h.fee === undefined) return undefined;
+  return parts.reduce((a, x) => a + split(x.units, boxOf(x, p.box)).reduce((b, [size, n]) => b + n * (h.box[String(size)]?.[2] ?? 0), 0), h.fee);
+}
 /** takes the auto-loading fee of every load off its profits; a route that no longer pays is left out, unless it was asked for */
 function charge(list: Route[], ask: Ask): Route[] {
   const h = ask.pace?.handling;
   if (!h || h.fee === undefined) return list;
   for (const r of list) {
-    const fee = (r.parts ?? [r]).reduce((a, p) => a + split(p.units, boxOf(p, ask.pace!.box)).reduce((b, [size, n]) => b + n * (h.box[String(size)]?.[2] ?? 0), 0), h.fee);
+    const fee = feeOf(r.parts ?? [r], ask.pace!)!;
     r.fee = fee; r.profit -= fee; r.low -= fee; r.mean -= fee; r.high -= fee;
   }
   return ask.commodity && ask.from && ask.to ? list : list.filter((r) => r.profit > 0);
