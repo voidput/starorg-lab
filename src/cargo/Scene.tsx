@@ -11,7 +11,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { SIZES, type Bay, type Placed, type Plan, type Size } from "./model.ts";
 import { BACKDROP, FLOOR_LINE, INK, SIZE_COLOR } from "./colors.ts";
 
-export interface SceneShip { key: string; name: string; scu: number; bays: Bay[]; plan: Plan; boxes: Placed[] }
+export interface SceneShip { key: string; name: string; scu: number; bays: Bay[]; plan: Plan; /** `tint` = a colour of its own instead of its size's */
+  boxes: (Placed & { tint?: string })[] }
 export interface SceneHandle { resetView(): void; snapshot(): Promise<Blob | null> }
 
 /** gap between two ships on the floor, in cells */
@@ -87,7 +88,7 @@ const lines = (pos: number[], color: string, opacity: number) =>
 
 function build(ships: SceneShip[]): { group: Group; bounds: Stage["bounds"] } {
   const group = new Group();
-  const boxes: { size: Size; cx: number; cy: number; cz: number; w: number; h: number; l: number }[] = [];
+  const boxes: { size: Size; tint?: string; cx: number; cy: number; cz: number; w: number; h: number; l: number }[] = [];
   const edge: number[] = [], cell: number[] = [], frame: number[] = [];
   let ox = 0, depth = 0, height = 0;
   for (const s of ships) {
@@ -104,7 +105,7 @@ function build(ships: SceneShip[]): { group: Group; bounds: Stage["bounds"] } {
     });
     for (const p of s.boxes) {
       const at = s.plan.spots[p.bay], x0 = ox + at.x + p.x, z0 = -(at.y + p.y);
-      boxes.push({ size: p.size, cx: x0 + p.w / 2, cy: p.z + p.h / 2, cz: z0 - p.l / 2, w: p.w, h: p.h, l: p.l });
+      boxes.push({ size: p.size, tint: p.tint, cx: x0 + p.w / 2, cy: p.z + p.h / 2, cz: z0 - p.l / 2, w: p.w, h: p.h, l: p.l });
       const e = SEAM / 2;
       pushEdges(edge, x0 + e, p.z + e, z0 - p.l + e, x0 + p.w - e, p.z + p.h - e, z0 - e);
     }
@@ -126,7 +127,7 @@ function build(ships: SceneShip[]): { group: Group; bounds: Stage["bounds"] } {
     boxes.forEach((b, i) => {
       m.makeScale(b.w - SEAM, b.h - SEAM, b.l - SEAM).setPosition(b.cx, b.cy, b.cz);
       mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, col.set(SIZE_COLOR[b.size]));
+      mesh.setColorAt(i, col.set(b.tint ?? SIZE_COLOR[b.size]));
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -260,7 +261,7 @@ export function Scene({ ships, ref, label, className }: { ships: SceneShip[]; re
 
   return (
     <div ref={host} role="img" aria-label={label} className={className}>
-      {failed && <p className="m-0 p-4 text-sm text-muted">This browser could not start WebGL, so the 3D view is off. The table below has the same numbers.</p>}
+      {failed && <p className="m-0 p-4 text-sm text-muted">This browser could not start WebGL, so the 3D view is off. The numbers are on the page as text.</p>}
     </div>
   );
 }

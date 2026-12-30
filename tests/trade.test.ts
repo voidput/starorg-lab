@@ -6,6 +6,9 @@ import {
   age, ANY_STOPS, board, buyAt, cleanState, DEFAULT, demandOf, driveOf, flight, fmtHops, fmtTime, fromUex, handling, loops, perHour, riskOf, scoreOf, type Pace, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
   type Ask, type Loop, type Market, type World,
 } from "../src/trade/model.ts";
+import { boxOf, partsOf, split } from "../src/trade/model.ts";
+import { compare, others, picks, stow, there } from "../src/trade/detail.ts";
+import { pack, scuOf, type CargoData } from "../src/cargo/model.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
@@ -232,7 +235,7 @@ ok(one > 130 && one < 160, `one hop of 22.88 Gm with the Kama is about 2.5 min, 
 eq(Math.round(flight({ legs: [22.88e9, 22.88e9], jumps: 1 }, pace) - 2 * one), 144, "a jump adds the tunnel and a cooldown between the two hops");
 eq([flight({ legs: [], jumps: 0 }, pace), flight({ legs: [0], jumps: 0 }, pace)], [0, 0], "no way to go, no time");
 eq([driveOf([1, 2, 3]), driveOf([1, 2, 3, 0, 5]), driveOf("x")], [undefined, undefined, undefined], "not a drive");
-eq([handling(4608, 32, pace.handling), handling(100, 8, pace.handling), handling(100, 8, undefined), handling(0, 8, pace.handling)], [240 + 144 * 36, 240 + 13 * 16, 0, 0], "auto-loading: a base and a time per box, both ends");
+eq([handling(4608, 32, pace.handling), handling(100, 8, pace.handling), handling(100, 8, undefined), handling(0, 8, pace.handling)], [240 + 144 * 36, 240 + 12 * 16 + 0, 0, 0], "auto-loading: a base and a time per box, both ends");
 const timed = routes(m, world, ask({ commodity: "Carbon", pace }))[0];
 eq([timed.hops, timed.jumps, Math.round(timed.secs! - (2 * timed.fly! + handling(timed.units, 32, pace.handling) + 600))], [1, 0, 0], "a round: out and back, loading, a stop at each end");
 ok(routes(m, world, ask({ commodity: "Carbon" }))[0].secs === undefined, "no pace asked, no time");
@@ -256,10 +259,10 @@ const order = (sort: Ask["sort"]) => routes(NF, nf, ask({ scu: 100, sort, pace }
 eq([order("profit"), order("hour"), order("score")], ["lost far near", "near far lost", "near far lost"], "time ranks the near place first and the unknown distance last");
 // the far place pays 10 % more for a jump and twice the time: the jump cut decides, and with no cut the profit does
 const nfRoutes = (jumpRisk: number) => routes(NF, nf, ask({ scu: 100, sort: "score", pace: { ...pace, jumpRisk } }));
-eq([nfRoutes(40).map((r) => r.to!.id).join(" "), nfRoutes(0).map((r) => r.to!.id).join(" "), nfRoutes(40).map((r) => [r.thin, Math.round(r.trust! * 100)])], ["near far lost", "far near lost", [[true, 80], [true, 43], [true, 80]]], "a jump to another system and its second hop cut the score; one price all month is thin");
+eq([nfRoutes(40).map((r) => r.to!.id).join(" "), nfRoutes(0).map((r) => r.to!.id).join(" "), nfRoutes(40).map((r) => [r.thin, Math.round(r.trust! * 100)])], ["near far lost", "far near lost", [[true, 64], [true, 35], [true, 64]]], "a jump to another system and its second hop cut the score; one price all month is thin");
 // where the ship is now: the way to the buy place is shown and counts; a loop is entered at its nearest place
 const led = routes(NF, nf, ask({ scu: 100, sort: "score", pace, start: "far" }))[0];
-ok(led.lead?.hops === 2 && led.lead.jumps === 1 && led.lead.secs > 0 && Math.round(led.trust! * 100) === 43, "a start: the flight to the buy place, its jump and hop cuts too");
+ok(led.lead?.hops === 2 && led.lead.jumps === 1 && led.lead.secs > 0 && Math.round(led.trust! * 100) === 35, "a start: the flight to the buy place, its jump and hop cuts too");
 ok(routes(NF, nf, ask({ scu: 100, pace, start: "lost" }))[0].lead === undefined && routes(NF, nf, ask({ scu: 100, pace }))[0].lead === undefined, "a start the map cannot place, or none: no way to the start");
 const rwh: World = { ...rw, hops: (a, b) => (a === b ? { legs: [], jumps: 0 } : { legs: [a === "c" || b === "c" ? 1e9 : 10e9], jumps: 0 }) };
 eq([loops(ring, rwh, ask({ scu: 10, pace, start: "c" }), 3).map(path), loops(ring, rwh, ask({ scu: 10, pace }), 3).map(path), loops(ring, rwh, ask({ scu: 10, pace, start: "c" }), 3)[0].lead?.secs], [["c-Z a-X b-Y"], ["a-X b-Y c-Z"], 0], "a loop starts at the place nearest to the ship");
@@ -302,6 +305,52 @@ ok(anyLen.length > 0 && anyLen.every((l) => l.legs.length >= 2 && l.legs.length 
 ok(tookAny < 6000, `loops of every length over the baked market took ${Math.round(tookAny)} ms`);
 ok(new Set(anyLen.map((l) => l.legs.length)).size > 1 && anyLen.some((l) => l.legs.length <= 4), `any length is not only the longest trips: ${anyLen.map((l) => l.legs.length).join(",")}`);
 console.log(`  loops of every length: ${Math.round(tookAny)} ms, lengths in order ${anyLen.map((l) => l.legs.length).join(",")}`);
+
+// what the comparison with other route planners turned up: boxes, fees, unreported demand, contraband, sold out
+eq([split(100, 32), split(100, 8), split(7, 0), split(0, 32)], [[[32, 3], [4, 1]], [[8, 12], [4, 1]], [[4, 1], [2, 1], [1, 1]], []], "a load as boxes, the largest first, none over the limit");
+const T = (rows: number[][], names = ["X", "Y"], illegal?: Record<string, string[]>) => parseMarket({ ...RAW, commodities: names, illegal, terminals: [[1, "A"], [2, "B"], [3, "C"]],
+  rows: rows.map(([c, t, buy, stock, stockMean, sell, demand]) => [c, t, 32, "2026-01-01", buy, buy, buy, buy, stock, stockMean, sell, sell, sell, sell, demand, demand]) });
+const FEE = { load: 100, unload: 50, fee: 1000, box: { 32: [10, 10, 100], 8: [4, 4, 30] } };
+const feePace: Pace = { ...pace, handling: FEE };
+const two = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500]]);
+const [paid] = routes(two, rw, ask({ scu: 64, pace: feePace })), [small] = routes(two, rw, ask({ scu: 64, pace: { ...feePace, box: 8 } }));
+eq([paid.fee, paid.profit, paid.low, partsOf(paid)[0].profit], [1200, 5200, 5200, 6400], "the auto-loading fee is taken off the profit, not off the prices shown");
+eq([small.fee, boxOf(small, 8), small.secs! - paid.secs!], [1240, 8, 24], "a ship that takes only small boxes pays and waits for more of them");
+eq(routes(T([[0, 0, 10, 5, 5, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu: 64, pace: feePace })).length, 0, "a load that does not earn its fee is left out");
+const doubt = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 0], [0, 2, 0, 0, 0, 100, 500]]);
+eq([routes(doubt, rw, ask({ scu: 64 })).map((r) => !!r.unsure).sort(), routes(doubt, rw, ask({ scu: 64, known: true })).map((r) => r.to!.id)], [[false, true], [routes(doubt, rw, ask({ scu: 64 })).find((r) => !r.unsure)!.to!.id]], "a buyer with no demand reported is marked, or left out when asked");
+eq(routes(T([[0, 0, 10, 0, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu: 64 })).length, 0, "stock this month and none in the last report: sold out");
+eq(routes(T([[0, 0, 10, 0, 0, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu: 64 })).length, 1, "no stock figure at all is not sold out");
+eq(routes(two, rw, ask({ scu: 100, need: { dock: false, pad: 0, box: 32 } }))[0].units, 96, "a ship of one box size carries whole boxes");
+const neon = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500]], ["Neon", "Y"], { neon: ["UEE"] });
+const inPyro: World = { ...rw, spot: (t) => { const s = rw.spot(t); return s && { ...s, sys: "Pyro" }; } };
+eq([routes(neon, rw, ask({ scu: 9 })).length, routes(neon, rw, ask({ scu: 9, legal: true })).length, routes(neon, inPyro, ask({ scu: 9, legal: true })).length, routes(neon, rw, ask({ scu: 9, legal: true, commodity: "neon" })).length], [1, 0, 1, 1], "contraband is left out, but not inside Pyro nor when picked by name");
+eq(routes(two, rw, ask({ scu: 9, skip: ["x"] })).length, 0, "a commodity left out");
+const link = "?skip=" + encodeURIComponent("Gold") + "&legal=0&known=1&unload=0", back = parseState(link, {});
+eq([back.skip, back.legal, back.known, back.unload, parseState(toQuery(back), {}).skip, toQuery(DEFAULT)], [["Gold"], false, true, false, ["Gold"], ""], "the new filters are in the link");
+ok(Object.keys(baked.illegal ?? {}).includes("neon") && Object.keys(baked.illegal ?? {}).every((n) => baked.commodities.some((c) => c.toLowerCase() === n)), "the baked contraband names commodities of the list");
+
+// one route opened
+const cargo = read("cargo.json") as CargoData;
+for (const s of cargo.ships.filter((x) => x.scu > 0)) {
+  const units = s.scu, held = stow(s, [{ ...partsOf(paid)[0], units }]);
+  const inside = held.boxes.reduce((a, b) => a + b.size, 0);
+  ok(inside + held.left === units && held.boxes.length <= units, `${s.name}: every SCU is in a box or counted as left (${inside} + ${held.left} of ${units})`);
+  ok(held.left === pack(s, { counts: held.counts.reduce((a, c) => a.map((v, i) => v + c[i])) }).left.reduce((a, n, i) => a + n * [1, 2, 4, 8, 16, 24, 32][i], 0), `${s.name}: the boxes named are the boxes packed`);
+}
+const cat = cargo.ships.find((s) => s.id === "DRAK_Caterpillar")!, mixedHold = stow(cat, [{ ...partsOf(paid)[0], units: 70 }, { ...partsOf(paid)[0], commodity: "Y", units: 33 }]);
+eq([mixedHold.counts.map(scuOf), [0, 1].map((k) => mixedHold.boxes.filter((b) => b.part === k).reduce((a, b) => a + b.size, 0)), mixedHold.left], [[70, 33], [70, 33], 0], "each commodity keeps its own SCU in the hold");
+const sure = routes(doubt, rw, ask({ scu: 64, pace })).find((r) => !r.unsure)!;
+const other = others(doubt, rw, ask({ scu: 64, pace }), sure);
+eq(other.map((o) => [o.spot.id, o.got, o.profit, o.unsure]), [[rw.spot(2)!.id, 7040, 6400, true]], "another buyer for the load, its doubt marked");
+const ranks = compare(two, rw, ask({ scu: 64, pace }), paid, [{ id: "s", name: "Small", scu: 8, pace }, { id: "b", name: "Big", scu: 320, pace }, { id: "n", name: "None", scu: 0, pace }]);
+eq(ranks.map((s) => [s.id, s.route.units]), [["b", 320], ["s", 8]], "ships ranked by what they earn an hour");
+const goods2 = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500], [1, 0, 10, 500, 500, 0, 0], [1, 1, 0, 0, 0, 900, 500]]);
+const cheap = routes(goods2, rw, ask({ scu: 64, pace })).find((r) => r.commodity === "X")!;
+eq(compare(goods2, rw, ask({ scu: 64, pace }), cheap, [{ id: "a", name: "A", scu: 64, pace }]).map((x) => [x.route.commodity, x.route.profit]), [["X", cheap.profit]], "the comparison keeps the route's goods, though another pays better");
+eq(there(paid, paid, feePace).secs, 2 * (paid.fly! + handling(64, 32, FEE) + 300), "both ways loaded: one flight and one loading each way, a stop at each end");
+const best3 = picks(routes(baked, { spot: (t) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 }, ask({ scu: 96, pace })));
+ok(best3.length >= 1 && best3.length <= 3 && new Set(best3.map((p) => p.route)).size === best3.length && best3.flatMap((p) => p.for).length === 3, "three kinds of best, each route once");
 
 if (fails) { console.error(`trade: ${fails} failed`); process.exit(1); }
 console.log("trade: all ok");

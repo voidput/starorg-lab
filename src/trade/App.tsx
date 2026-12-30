@@ -2,8 +2,9 @@
 // commodity prices players report to UEX. Every price has the last report and the last month's lowest / mean / highest,
 // so a route shows what it pays at worst, on average and at best, not one number.
 // Data: public/trade.json (scripts/build_trade.py), ships from public/hauling.json, places and distances from
-// public/map.json. Routes, state and the link: ./model.ts; places: ./world.ts.
-import { ArrowRight, Link2, RefreshCw, RotateCcw, Target, X } from "lucide-react";
+// public/map.json. Routes, state and the link: ./model.ts; places: ./world.ts; the rows: ./RouteList.tsx; one route
+// opened: ./RouteDetail.tsx with ./detail.ts.
+import { ArrowRight, Link2, RefreshCw, RotateCcw, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { anchorOf, indexMap } from "../map/data.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
@@ -12,7 +13,7 @@ import { ActionButton, AppBar } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, Note } from "../ui/Card.tsx";
 import { Checkbox } from "../ui/Checkbox.tsx";
-import { bestMods, fitted, modsOf, modsText, onlySize, padOf, parseMods, type CargoData, type Ship as CargoShip } from "../cargo/model.ts";
+import { bestMods, fitted, largestBox, modsOf, modsText, onlySize, padOf, parseMods, type CargoData, type Ship as CargoShip } from "../cargo/model.ts";
 import { Combobox, type ComboOption } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
@@ -23,9 +24,13 @@ import { Select } from "../ui/Select.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  age, auec, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, riskOf, RISK_LABEL, THIN_TRUST, HOP_TRUST, TIME_POWER, type Risk, type Lead, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, perHour, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, routes, STALE_DAYS, stockOf, toQuery,
-  type Basis, type Cap, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World,
+  age, auec, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_SKIP, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, THIN_TRUST, UNSURE_TRUST, HOP_TRUST, TIME_POWER, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, partsOf, routes, STALE_DAYS, stockOf, toQuery,
+  type Ask, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World,
 } from "./model.ts";
+import { BASIS_TIP, dayText, hourText, RiskTag, short, signed } from "./bits.tsx";
+import { backLegs, picks as picksOf, wayBack, type Hauler } from "./detail.ts";
+import { RouteDetail } from "./RouteDetail.tsx";
+import { CAP_TEXT, CAP_TITLE, Load, Picks, RouteList } from "./RouteList.tsx";
 import { worldOf } from "./world.ts";
 
 const UEX_LIVE = "https://api.uexcorp.space/2.0/commodities_prices_all";
@@ -33,18 +38,10 @@ const th = "px-2 py-1.5 text-left text-xs font-medium text-muted";
 const td = "px-2 py-1.5 font-mono text-[13px] tabular-nums whitespace-nowrap";
 const tdText = "px-2 py-1.5 text-[13px]";
 const ANY = "any";
-const CAP_TEXT: Record<Cap, string> = { hold: "", stock: "stock", demand: "demand", budget: "money" };
-const CAP_TITLE: Record<Cap, string> = {
-  hold: "", stock: "Less than the hold: the seller had no more when last reported", demand: "Less than the hold: the buyer took no more when last reported", budget: "Less than the hold: the money buys no more",
-};
-const BASIS_TIP: Record<Basis, string> = {
-  low: "Pay the month's highest price, get its lowest: what the run pays when the terminals are against you",
-  mean: "The month's mean price at both ends", high: "Pay the month's lowest price, get its highest", last: "The price of the last report at both ends",
-};
-/** the profit columns of the routes table; "last" only when it is the price chosen */
-const COLS: Basis[] = ["low", "mean", "high", "last"];
-const COL_LABEL: Record<Basis, string> = { low: "worst", mean: "mean", high: "best", last: "last" };
 const SORT_LABEL: Record<Sort, string> = { score: "Best overall", hour: "Profit per hour", profit: "Profit", gm: "Profit per Gm", margin: "Profit per aUEC spent" };
+const SORT_SHORT: Record<Sort, string> = { score: "Best overall", hour: "Per hour", profit: "Profit", gm: "Per Gm", margin: "Return" };
+/** rows drawn before "Show more" */
+const PAGE = 30;
 const SCORE_TIP = "Profit first, then jumps, then distance and stops: worst-price profit × return on investment, cut per jump to another system, a little per extra quantum hop and for thin prices; time is a tie-break";
 
 /** `cargo` and `need` are the ship's as delivered; `raw` has its modules, `most` its hold with the largest of each bay */
@@ -58,32 +55,6 @@ function needOf(s: CargoShip, pads: CargoData["pads"]): Need {
 }
 const needText = (n: Need) => (n.dock ? `loading docks only, ${n.box} SCU boxes only` : n.pad === Infinity ? "no hangar or pad size holds it" : n.pad <= 1 ? "any hangar or pad" : `a ${PAD_RANKS[n.pad]} hangar or pad, or larger`);
 interface Loaded { market: Market; ships: Ship[]; world: World; mapBuild: string; pads: CargoData["pads"]; drive?: { n: string; v: number[] }; loading?: CargoData["loading"]; spots: { id: string; name: string; sys: string }[] }
-
-const dayText = (day: string, now: Date) => {
-  const a = age(day, now);
-  return a === undefined ? "—" : a === 0 ? "today" : a === 1 ? "1 day" : `${a} days`;
-};
-/** the older of a route's two reports */
-const older = (r: Route) => [r.buy.day, r.sell.day].filter(Boolean).sort()[0] ?? "";
-const hourText = (profit: number, secs: number | undefined) => { const h = perHour(profit, secs); return h === undefined ? "—" : `${h < 0 ? "−" : ""}${num(Math.round(Math.abs(h) / 1000) * 1000)}`; };
-const RISK_TIP = "Low: the month's worst prices still pay three quarters of the mean profit. High: under 40 %, or a loss. A jump to another system, one price all month, or a report over a month old is never low.";
-const RISK_TONE: Record<Risk, "nominal" | "warning" | "critical"> = { low: "nominal", medium: "warning", high: "critical" };
-function RiskTag({ x }: { x: { low: number; mean: number; jumps?: number; thin?: boolean } }) {
-  const risk = riskOf(x);
-  const why = [x.low <= 0 ? "loses at the month's worst prices" : `the worst prices pay ${Math.round((x.low / Math.max(x.mean, 1)) * 100)} % of the mean`,
-    x.jumps ? `${x.jumps} jump${x.jumps === 1 ? "" : "s"} to another system` : "", x.thin ? "thin prices: one price all month, or an old report" : ""].filter(Boolean).join("; ");
-  return <><Tag tone={RISK_TONE[risk]} title={why}>{RISK_LABEL[risk]}</Tag>{x.thin && <Tag className="ml-1" title="One price reported all month at both ends (a single report or a steady price: the data cannot tell), or a report over a month old. The score is cut by a fifth.">thin</Tag>}</>;
-}
-function LeadText({ lead }: { lead: Lead | undefined }) {
-  if (!lead) return <span title="The map has no position for one of the two places">—</span>;
-  return <>{lead.secs > 0 ? fmtTime(lead.secs) : "here"}{lead.secs > 0 && <span className="block text-xs text-muted">{fmtDist(lead.dist)}{lead.jumps ? ` · ${fmtHops(lead.hops, lead.jumps)}` : ""}</span>}</>;
-}
-/** the commodities of a mixed load after the first, one a line */
-function Parts({ r }: { r: Route }) {
-  if (!r.parts) return null;
-  return <span className="block text-xs text-muted">{r.parts.map((p, i) => <span key={p.commodity} className="block whitespace-nowrap" title={`${p.commodity}: buy ${num(p.cost / p.units)}, sell ${num((p.cost + p.profit) / p.units)} aUEC a SCU`}>{i ? "+ " : ""}{num(p.units)} {p.commodity}</span>)}</span>;
-}
-const signed = (v: number) => `${v < 0 ? "−" : ""}${num(Math.abs(v))}`;
 
 function Clearable({ label, value, onClear, children }: { label: string; value: string; onClear: () => void; children: React.ReactNode }) {
   return (
@@ -139,6 +110,10 @@ export function App() {
   const [copied, setCopied] = useState(false);
   const [live, setLive] = useState<{ state: "idle" | "asking" | "failed"; why?: string }>({ state: "idle" });
   const asking = useRef<AbortController | null>(null);
+  const [opened, setOpened] = useState<Route | null>(null);
+  const [rows, setRows] = useState(PAGE);
+  // a link that opens a route: `open` is its first commodity, from and to are its places
+  const toOpen = useRef(new URLSearchParams(location.search).get("open"));
   const now = useMemo(() => new Date(), [got]);
 
   // the prices, the ships (for the hold) and the map (where terminals are, how far apart)
@@ -189,15 +164,48 @@ export function App() {
   }, [holdOfShip, set]);
   // how fast a round goes: the ship's drive as delivered, else the one most ships have; the rest are the page's assumptions
   const driveName = shipNow?.raw.qd ? shipNow.raw.qdn ?? "" : got?.drive?.n ?? "";
+  // a hold typed in with no ship: any box; a ship: the largest its grids take
+  const boxMax = useMemo(() => (shipFit ? largestBox(shipFit) : 0), [shipFit]);
+  const today = now.toISOString().slice(0, 10);
+  // without waiting for the unloading, only the loading takes time; the fee is the same
+  const boxTimes = useMemo(() => {
+    const l = got?.loading;
+    return !l || st.unload ? l : { ...l, unload: 0, box: Object.fromEntries(Object.entries(l.box).map(([k, v]) => [k, [v[0], 0, ...v.slice(2)]])) };
+  }, [got, st.unload]);
   const pace: Pace | undefined = useMemo(() => {
     const drive = driveOf(shipNow?.raw.qd) ?? driveOf(got?.drive?.v);
-    return drive ? { drive, tunnel: st.tunnel, stop: st.stop, handling: got?.loading, jumpRisk: st.jump, today: now.toISOString().slice(0, 10) } : undefined;
-  }, [shipNow, got, st.tunnel, st.stop, st.jump, now]);
+    return drive ? { drive, tunnel: st.tunnel, stop: st.stop, handling: boxTimes, jumpRisk: st.jump, today, box: boxMax } : undefined;
+  }, [shipNow, got, st.tunnel, st.stop, st.jump, today, boxTimes, boxMax]);
   // the round trips are the slow part (every length takes a second or two): they follow the fields, a moment behind
   const lazy = useDeferredValue(st), lazyKey = JSON.stringify(lazy);
-  const list = useMemo(() => (market && world ? routes(market, world, { ...st, need, pace }) : []), [market, world, saved, need, pace]);
+  const ask: Ask = useMemo(() => ({ ...(JSON.parse(saved) as TradeState), need, pace }), [saved, need, pace]);
+  const list = useMemo(() => (market && world ? routes(market, world, ask) : []), [market, world, ask]);
+  const top = useMemo(() => (list.length > 3 ? picksOf(list) : []), [list]);
+  useEffect(() => setRows(PAGE), [saved]);
+  useEffect(() => {
+    if (!toOpen.current || !list.length || shipHold.current) return;
+    const want = toOpen.current.toLowerCase();
+    toOpen.current = null;
+    setOpened(list.find((r) => r.commodity.toLowerCase() === want) ?? list[0]);
+  }, [list]);
+  // what to carry on the way back, whatever the filter of commodity and places
+  const legs = useMemo(() => (market && world ? backLegs(market, world, { ...lazy, need, pace }) : null), [market, world, lazyKey, need, pace]);
+  const back = useCallback((r: Route) => (legs ? wayBack(legs, r) : undefined), [legs]);
+  // every ship as the comparison flies it: the one picked with its modules, the others as delivered; Wikelo's
+  // editions of a ship haul like the ship itself and would only fill the list
+  const fitOn = st.fit, tunnel = st.tunnel, stop = st.stop, jumpRisk = st.jump;
+  const haulers: Hauler[] = useMemo(() => (got?.ships ?? []).filter((s) => s.id === shipFit?.id || !/ Wikelo .*Special$/.test(s.name)).map((s) => {
+    const raw = shipFit && s.id === shipFit.id ? shipFit : s.cargo ? s.raw : fitted(s.raw, bestMods(s.raw)), drive = driveOf(s.raw.qd) ?? driveOf(got?.drive?.v);
+    return { id: s.id, name: s.name, scu: raw.scu, need: fitOn ? needOf(raw, got?.pads) : undefined, pace: drive && { drive, tunnel, stop, jumpRisk, handling: boxTimes, today, box: largestBox(raw) } };
+  }), [got, shipFit, fitOn, tunnel, stop, jumpRisk, boxTimes, today]);
+  // an opened route is worked out again when the ship or a setting changes under it
+  const openNow = useMemo(() => {
+    if (!opened || !market || !world || !opened.at || !opened.to) return opened;
+    const same = routes(market, world, { ...ask, commodity: "", from: opened.at.id, to: opened.to.id, sys: "", min: 0, minLow: 0, legMax: 0 });
+    return same.find((r) => r.commodity === opened.commodity) ?? same[0] ?? opened;
+  }, [opened, market, world, ask]);
   const round = useMemo(() => (market && world ? loops(market, world, { ...lazy, sort: lazy.lsort, need, pace }, lazy.stops) : []), [market, world, lazyKey, need, pace]);
-  const wider = useMemo(() => (market && world && need ? routes(market, world, { ...st, pace }).length : 0), [market, world, saved, need, pace]);
+  const wider = useMemo(() => (market && world && need ? routes(market, world, { ...ask, need: undefined }).length : 0), [market, world, ask, need]);
   const prices = useMemo(() => (market && st.commodity ? board(market, st.commodity) : null), [market, st.commodity]);
 
   const askUex = () => {
@@ -222,6 +230,8 @@ export function App() {
   };
 
   const best = list[0];
+  const pickShip = (id: string) => { const s = got?.ships.find((x) => x.id === id); if (s) set({ ship: id, mods: s.cargo ? "" : modsText(bestMods(s.raw)), scu: s.cargo || s.most }); };
+  const skip = (name: string) => set({ skip: [...st.skip.filter((x) => x.toLowerCase() !== name.toLowerCase()), name].slice(-MAX_SKIP) });
   const summary = best ? <span className="text-fg/85">{best.commodity}: {auec(best.profit)}{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
   const appBar = (
     <AppBar page="trade" title="Trade routes" summary={summary}
@@ -258,7 +268,7 @@ export function App() {
         <SectionHeading>Ship and money</SectionHeading>
         <div className="flex flex-col gap-2">
           <Clearable label="ship" value={st.ship} onClear={() => set({ ship: "" })}>
-            <Combobox aria-label="Ship" options={shipOpts} value={ship ? st.ship : ""} onValueChange={(id) => { const s = got.ships.find((x) => x.id === id); if (s) set({ ship: id, mods: s.cargo ? "" : modsText(bestMods(s.raw)), scu: s.cargo || s.most }); }} placeholder="Pick a ship for its hold…" />
+            <Combobox aria-label="Ship" options={shipOpts} value={ship ? st.ship : ""} onValueChange={pickShip} placeholder="Pick a ship for its hold…" />
           </Clearable>
           <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-scu"><span>Hold <span className="text-muted">SCU</span></span>
             <NumberField id="trade-scu" min={1} max={MAX_SCU} value={st.scu} onValueChange={(n) => set({ scu: n ?? DEFAULT.scu, ship: n === shipFit?.scu ? st.ship : "" })} className="w-32" />
@@ -315,6 +325,19 @@ export function App() {
               ))}
             </ul>
           )}
+          {st.skip.length > 0 && (
+            <ul className="m-0 flex list-none flex-wrap items-center gap-1 p-0" aria-label="Commodities left out">
+              <li className="text-xs text-muted">Left out:</li>
+              {st.skip.map((n) => (
+                <li key={n}><Button size="xs" variant="secondary" title="Put this commodity back" aria-label={`Put ${n} back`} onClick={() => set({ skip: st.skip.filter((x) => x !== n) })}
+                  icon={<X aria-hidden className="h-3 w-3" />}>{n}</Button></li>
+              ))}
+            </ul>
+          )}
+          <Checkbox label={<span className="text-sm">No contraband</span>} checked={st.legal} onCheckedChange={(legal) => set({ legal })}
+            help="Leaves out what a jurisdiction's own record in the game files prohibits or controls, such as Neon or Osoian Hides. A run that stays inside Pyro is kept: the jurisdictions there list none. A commodity you pick by name is always shown." />
+          <Checkbox label={<span className="text-sm">Only buyers with reported demand</span>} checked={st.known} onCheckedChange={(known) => set({ known })}
+            help="Most buyers have a price in UEX but no figure for how much they take. Those are marked “demand ?” and score a fifth lower; this leaves them out." />
           <Checkbox label={<span className="text-sm">Stations only</span>} checked={st.hubs} onCheckedChange={(hubs) => set({ hubs })}
             help="Only places where the star map lists a hangar or a loading dock: stations, gateways and cities. Leaves out outposts with open landing pads, where cargo is loaded by hand or with a small freight elevator." />
           <Select aria-label="Star system" value={st.sys || ANY} onValueChange={(v) => set({ sys: v === ANY ? "" : v })}
@@ -326,7 +349,7 @@ export function App() {
         <SectionHeading>Price of the month</SectionHeading>
         <SegmentedControl aria-label="Price of the month" fullWidth size="xs" value={st.basis} onValueChange={(basis) => set({ basis })}
           options={BASES.map((b) => ({ value: b, label: BASIS_LABEL[b], tip: BASIS_TIP[b] }))} />
-        <Note>{BASIS_TIP[st.basis]}. The table shows worst and best beside it.</Note>
+        <Note>{BASIS_TIP[st.basis]}. The list shows worst to best under it.</Note>
       </div>
       <div>
         <SectionHeading>Round time</SectionHeading>
@@ -341,6 +364,8 @@ export function App() {
             <NumberField id="trade-tunnel" min={0} max={MAX_SECS} step={30} value={st.tunnel} onValueChange={(n) => set({ tunnel: n ?? DEFAULT.tunnel })} className="w-32" />
           </label>
         </div>
+        <Checkbox className="mt-2" label={<span className="text-sm">Wait for the unloading</span>} checked={st.unload} onCheckedChange={(unload) => set({ unload })}
+          help="Counts the auto-unloading time at the place you sell. Turn it off if you do not wait for it." />
         <Note>{pace ? <>Quantum drive: <b>{driveName}</b>{ship?.raw.qd ? ", as the ship is delivered" : ", the one most ships are delivered with"}. Stop and jump times are estimates; set your own.</> : "No quantum drive data: round times are not worked out."}</Note>
       </div>
       <div>
@@ -351,96 +376,57 @@ export function App() {
         <label className="flex items-center justify-between gap-2 text-sm" htmlFor="trade-jump" title="Taken off a route's Best overall score for every jump to another system. A chosen setting, not game data: it does not know which system is more dangerous."><span>Jump risk <span className="text-muted">% a jump</span></span>
           <NumberField id="trade-jump" min={0} max={MAX_JUMP_RISK} step={5} value={st.jump} onValueChange={(n) => set({ jump: n ?? DEFAULT_JUMP_RISK })} className="w-32" />
         </label>
-        <div className="mt-3 flex items-center justify-between gap-2 text-sm"><span id="trade-sort" title={SCORE_TIP}>Best by</span>
-          <Select aria-labelledby="trade-sort" size="sm" value={st.sort} onValueChange={(v) => set({ sort: v as Sort })} className="w-48"
-            options={(Object.keys(SORT_LABEL) as Sort[]).map((s) => ({ value: s, label: SORT_LABEL[s] }))} />
-        </div>
       </div>
     </div>
   );
 
-  const filterText = [st.commodity && !unknownCommodity ? st.commodity : "", st.from ? `from ${placeName(st.from)}` : "", st.to ? `to ${placeName(st.to)}` : "", st.sys ? `inside ${st.sys}` : ""].filter(Boolean).join(", ");
+  /** the address that opens a route with this page's settings */
+  const linkTo = (r: Route) => {
+    const q = new URLSearchParams(toQuery({ ...st, commodity: "", from: r.at?.id ?? "", to: r.to?.id ?? "" }));
+    q.set("open", partsOf(r)[0].commodity);
+    return `${location.origin}${location.pathname}?${q}`;
+  };
+  const filterText = [st.commodity && !unknownCommodity ? st.commodity : "", st.from ? `from ${placeName(st.from)}` : "", st.to ? `to ${placeName(st.to)}` : "", st.sys ? `inside ${st.sys}` : "", st.skip.length ? `without ${st.skip.length === 1 ? st.skip[0] : `${st.skip.length} commodities`}` : ""].filter(Boolean).join(", ");
   return (
     <TooltipProvider>
       {appBar}
       <PageShell banner={banner} rail={rail} railTitle="Ship & route">
         <div className="flex min-w-0 flex-col gap-4">
           <Card id="s-routes" title="Routes"
-            description={`${list.length === MAX_ROUTES ? `The best ${MAX_ROUTES}` : list.length} route${list.length === 1 ? "" : "s"} for ${num(st.scu)} SCU${st.budget ? ` and ${auec(st.budget)}` : ""}${filterText ? `: ${filterText}` : ""}${need && ship ? `, where the ${ship.name} can load` : ""}. ${st.sort === "score" ? "Best overall first (ranked on the month's worst prices)" : `Best ${SORT_LABEL[st.sort].toLowerCase()} at the ${BASIS_LABEL[st.basis].toLowerCase()} price first`}; profit of the same load at the month's worst, mean and best prices.`}>
+            description={`${list.length === MAX_ROUTES ? `The best ${MAX_ROUTES}` : list.length} route${list.length === 1 ? "" : "s"} for ${num(st.scu)} SCU${st.budget ? ` and ${auec(st.budget)}` : ""}${filterText ? `: ${filterText}` : ""}${need && ship ? `, where the ${ship.name} can load` : ""}. ${st.sort === "score" ? "Best overall first (ranked on the month's worst prices)" : `Best ${SORT_LABEL[st.sort].toLowerCase()} at the ${BASIS_LABEL[st.basis].toLowerCase()} price first`}. Open a route for the whole run.`}>
             {list.length ? (
-              <div className="max-h-[70vh] overflow-auto">
-                <table className="w-full border-collapse">
-                  <thead className="sticky top-0 z-10 bg-card">
-                    <tr className="border-b border-line">
-                      <th scope="col" className={th}>Commodity</th><th scope="col" className={th}>Buy at</th><th scope="col" className={th}>Sell at</th>
-                      <th scope="col" className={`${th} text-right`}>SCU</th>
-                      <th scope="col" className={th} title={RISK_TIP}>Risk</th>
-                      <th scope="col" className={`${th} text-right`} title={`Profit at the ${BASIS_LABEL[st.basis].toLowerCase()} price for every hour of rounds`} aria-sort={st.sort === "hour" ? "descending" : undefined}>Per hour</th>
-                      <th scope="col" className={`${th} text-right`} title="Load, fly out, unload, fly back empty, with a stop at each end" aria-sort={st.sort === "score" ? "descending" : undefined}>Round</th>
-                      <th scope="col" className={`${th} text-right`} title={`Profit at the ${BASIS_LABEL[st.basis].toLowerCase()} price per aUEC invested`}>Return</th>
-                      {st.start && <th scope="col" className={`${th} text-right`} title={`The one flight from ${startName} to the buy place`}>To start</th>}
-                      <th scope="col" className={`${th} text-right`} title={`What the load costs to buy at the ${BASIS_LABEL[st.basis].toLowerCase()} price`}>Investment</th>
-                      {COLS.filter((c) => c !== "last" || st.basis === "last").map((c) => (
-                        <th key={c} scope="col" className={`${th} text-right ${c === st.basis ? "text-fg" : ""}`} title={BASIS_TIP[c]} aria-sort={c === st.basis && st.sort === "profit" ? "descending" : undefined}>Profit {COL_LABEL[c]}</th>
-                      ))}
-                      <th scope="col" className={`${th} text-right`} title="One way: the straight line, the quantum hops and the jump points">Distance</th>
-                      <th scope="col" className={`${th} text-right`} title="The older of the two price reports">Reported</th>
-                      <th scope="col" className={th}><span className="sr-only">Show only this route</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {list.map((r) => {
-                      const day = older(r), a = age(day, now), box = Math.min(r.buy.box || 32, r.sell.box || 32);
-                      const only = st.commodity.toLowerCase() === r.commodity.toLowerCase() && !!r.at && st.from === r.at.id && !!r.to && st.to === r.to.id;
-                      return (
-                        <tr key={`${r.buy.c}:${r.buy.t}:${r.sell.t}`} className="border-b border-line/50">
-                          <td className={`${tdText} whitespace-nowrap`}>{r.parts ? <b className="font-medium">Mixed load</b> : r.commodity}<Parts r={r} />{box < 32 && <Tag className="ml-1.5" title={`A terminal of this route trades it in boxes of at most ${box} SCU`}>≤ {box} SCU</Tag>}
-                            <span className="block font-mono text-xs tabular-nums sm:hidden"><b className={r.profit < 0 ? "text-critical-ink" : "text-fg"}>{signed(r.profit)}</b><span className="text-muted"> · {signed(r.low)} – {signed(r.high)}</span></span></td>
-                          <td className={`${tdText} whitespace-nowrap`}>{r.at?.name ?? r.buy.term}<span className="block font-mono text-xs text-muted tabular-nums">{num(r.cost / r.units)}</span></td>
-                          <td className={`${tdText} whitespace-nowrap`}>{r.to?.name ?? r.sell.term}{r.at && r.to && r.at.sys !== r.to.sys && <span className="text-muted"> · {r.to.sys}</span>}
-                            <span className="block font-mono text-xs text-muted tabular-nums">{num((r.cost + r.profit) / r.units)}</span></td>
-                          <td className={`${td} text-right`}>{num(r.units)}{r.cap !== "hold" && <Tag tone="warning" className="ml-1.5" title={CAP_TITLE[r.cap]}>{CAP_TEXT[r.cap]}</Tag>}</td>
-                          <td className={`${tdText} whitespace-nowrap`}><RiskTag x={r} /></td>
-                          <td className={`${td} text-right ${st.sort === "hour" ? "font-semibold text-fg" : ""}`}>{hourText(r.profit, r.secs)}</td>
-                          <td className={`${td} text-right`}>{fmtTime(r.secs)}</td>
-                          <td className={`${td} text-right`}>{r.cost > 0 ? `${signed((r.profit / r.cost) * 100)}%` : "—"}</td>
-                          {st.start && <td className={`${td} text-right`}><LeadText lead={r.lead} /></td>}
-                          <td className={`${td} text-right`}>{num(r.cost)}</td>
-                          {COLS.filter((c) => c !== "last" || st.basis === "last").map((c) => {
-                            const v = c === "low" ? r.low : c === "mean" ? r.mean : c === "high" ? r.high : r.profit;
-                            return <td key={c} className={`${td} text-right ${c === st.basis ? "font-semibold text-fg" : "text-muted"} ${v < 0 ? "!text-critical-ink" : ""}`}
-                              title={c === "low" && v < 0 ? "Loses money at the month's worst prices" : undefined}>{signed(v)}</td>;
-                          })}
-                          <td className={`${td} text-right`}>{fmtDist(r.dist)}{r.hops !== undefined && (r.hops > 1 || !!r.jumps) && <span className="block text-xs text-muted">{fmtHops(r.hops, r.jumps)}</span>}</td>
-                          <td className={`${td} text-right ${a !== undefined && a > STALE_DAYS ? "text-warning-ink" : ""}`}>{dayText(day, now)}</td>
-                          <td className="px-1 py-1 text-right">
-                            {r.at && r.to && !only && <Button size="icon" variant="ghost" aria-label={`Show only ${r.commodity} from ${r.at.name} to ${r.to.name}`} title="Show only this route and its prices"
-                              onClick={() => set({ commodity: r.commodity, from: r.at!.id, to: r.to!.id })} icon={<Target aria-hidden className="h-3.5 w-3.5" />} />}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <Picks picks={top} onOpen={setOpened} />
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-muted" title={SCORE_TIP}>Best by</span>
+                  <div className="min-w-0 max-w-full overflow-x-auto"><SegmentedControl aria-label="Best by" size="xs" value={st.sort} onValueChange={(sort) => set({ sort })}
+                    options={(Object.keys(SORT_SHORT) as Sort[]).map((k) => ({ value: k, label: SORT_SHORT[k], tip: k === "score" ? SCORE_TIP : SORT_LABEL[k] }))} /></div>
+                </div>
+                <RouteList list={list.slice(0, rows)} hold={st.scu} pace={pace} back={back} start={st.start ? startName : ""} now={now} onOpen={setOpened} onSkip={skip} />
+                {list.length > rows && <div className="mt-3 text-center"><Button onClick={() => setRows(rows + PAGE)}>Show {Math.min(PAGE, list.length - rows)} more of {list.length}</Button></div>}
+              </>
             ) : (
               <EmptyState title="No route pays">{filterText ? `Nothing reported pays for ${filterText} at the ${BASIS_LABEL[st.basis].toLowerCase()} price. Clear a filter, or try another price of the month.` : "No price pair pays with this hold and money."}{need && wider > 0 ? ` ${wider} more route${wider === 1 ? "" : "s"} at places or in boxes the ship cannot use.` : ""}</EmptyState>
             )}
-            <Note>
-              Prices in aUEC per SCU after each place; <b>Investment</b> is what the load costs to buy. <b>Worst</b> pays the month's highest price and gets its lowest; <b>best</b> the other way round. A terminal's price falls as it fills up and
-              rises as it empties, so a large load sold in one go often gets less than the last report. The load is the hold, cut to the stock, to what the buyer took and to the money
-              (marked). A <b>mixed load</b>: a commodity short of stock (or of a buyer) is filled up with the others going between the same two places, best-paying first, however little they pay; the prices after the places are the load's average, hover a line for each commodity's own.
-              Distance is the straight line from the game map; across systems it runs through the gateways. Profit per Gm counts a hop under 1 Gm as 1 Gm.
-              {" "}<b>Round</b> is one full turn: auto-load, quantum out (spool-up and travel per hop, a cooldown between hops, the jump time per jump point), unload, quantum back empty, and a stop at each end.
-              A planet in the way that forces an extra hop is not counted, nor the auto-loading fee. <b>Per hour</b> is the profit over that time.
-              {" "}<b>Best overall</b> counts profit most, then jumps, then distance and stops: worst-price profit × (worst-price profit ÷ investment), cut by {st.jump} % for every jump to another system,
-              by {Math.round((1 - HOP_TRUST) * 100)} % for every quantum hop after the first and by {Math.round((1 - THIN_TRUST) * 100)} % for thin prices, ÷ (round hours)^{TIME_POWER}, so time is little more than a tie-break
-              (a round ten times as long loses a fifth). A round trip is scored on its whole profit × return ÷ its legs: one more good leg lifts it, a weak one does not.
-              A route that loses at the worst prices comes after every one that does not, one with no known distance last.
-              {" "}<b>Risk</b> compares the worst-price profit with the mean; a jump or thin prices are never low. <b>Thin</b>: one price all month at both ends (one report or a steady price, the data cannot tell) or a report over a month old.
-              The jump cut is a setting, not game data: piracy and how dangerous a system is are not in the data.
-              {st.start ? ` To start is the one flight from ${startName} to the buy place: its time is added once and its jumps are cut like the route's.` : ""}
-            </Note>
+            <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted hover:text-fg">How it is counted</summary>
+              <Note>
+                <b>Profit</b> is at the {BASIS_LABEL[st.basis].toLowerCase()} price with the auto-loading fee taken off; under it the same load at the month's worst prices (pay the highest, get the lowest) and at its best. Fuel and landing are not counted.
+                A terminal's price falls as it fills up and rises as it empties, so a large load sold in one go often gets less than the last report. The load is the hold, cut to the stock, to what the buyer took and to the money (marked).
+                A load of several commodities: one short of stock (or of a buyer) is filled up with the others going between the same two places, best-paying first.
+              </Note>
+              <Note>
+                <b>Round</b> is one full turn: auto-load, quantum out (spool-up and travel per hop, a cooldown between hops, the jump time per jump point), {st.unload ? "unload, " : ""}quantum back empty, and a stop at each end. Loading goes in the largest boxes both terminals trade and the ship takes.
+                A planet in the way that forces an extra hop is not counted. <b>Per hour</b> is the profit over that round, empty way back included; <b>way back</b> is the best load for it, and what both ways loaded pay an hour. Distance is the straight line from the game map; across systems it runs through the gateways. Per Gm counts a hop under 1 Gm as 1 Gm.
+              </Note>
+              <Note>
+                <b>Best overall</b> counts profit most, then jumps, then distance and stops: worst-price profit × (worst-price profit ÷ money needed), cut by {st.jump} % for every jump to another system,
+                by {Math.round((1 - HOP_TRUST) * 100)} % for every quantum hop after the first, by {Math.round((1 - THIN_TRUST) * 100)} % for thin prices and by {Math.round((1 - UNSURE_TRUST) * 100)} % when a buyer has no demand reported, ÷ (round hours)^{TIME_POWER}, so time is little more than a tie-break.
+                A round trip is scored on its whole profit × return ÷ its legs. A route that loses at the worst prices comes after every one that does not, one with no known distance last.
+              </Note>
+              <Note>
+                <b>Risk</b> compares the worst-price profit with the mean: low from three quarters up, high under 40 % or at a loss; a jump, thin prices or an unreported demand are never low. <b>Thin</b>: one price all month at both ends, or a report over a month old.
+                The jump cut is a setting, not game data: piracy and how dangerous a system is are not in the data. A terminal that had stock this month and none in its last report counts as sold out.
+              </Note>
+            </details>
           </Card>
 
           <Card id="s-loops" title="Round trips"
@@ -454,64 +440,37 @@ export function App() {
             {round.length ? (
               <ol className="m-0 flex max-h-[70vh] list-none flex-col gap-2 overflow-auto p-0">
                 {round.map((l, i) => {
-                  const shown = COLS.filter((c) => c !== "last" || st.basis === "last");
-                  const of = (x: { low: number; mean: number; high: number; profit: number }, c: Basis) => (c === "low" ? x.low : c === "mean" ? x.mean : c === "high" ? x.high : x.profit);
                   const invested = l.legs.reduce((a, r) => a + r.cost, 0);
+                  const range = (x: { low: number; high: number }) => <span className={`block text-xs font-normal ${x.low < 0 ? "text-critical-ink" : "text-muted"}`}>{short(x.low)} – {short(x.high)}</span>;
                   return (
-                    <li key={l.legs.map((x) => `${x.buy.t}:${x.buy.c}`).join(">")} className="inset-panel shrink-0 overflow-x-auto p-2">
-                      <table className="w-full border-collapse">
-                        <thead>
-                          <tr className="border-b border-line">
-                            <th scope="col" className={th}><span className="mr-2 font-mono text-muted">{i + 1}</span>Buy at</th><th scope="col" className={th}>Sell at</th><th scope="col" className={th}>Commodity</th>
-                            <th scope="col" className={`${th} text-right`}>SCU</th>
-                            <th scope="col" className={`${th} text-right`} title={`What the leg's load costs to buy at the ${BASIS_LABEL[st.basis].toLowerCase()} price`}>Investment</th>
-                            {shown.map((c) => <th key={c} scope="col" className={`${th} text-right ${c === st.basis ? "text-fg" : ""}`} title={BASIS_TIP[c]}>Profit {COL_LABEL[c]}</th>)}
-                            <th scope="col" className={`${th} text-right`}>Return</th>
-                            <th scope="col" className={`${th} text-right`} title="The leg's quantum flight; the round's total adds loading and a stop at every place">Time</th>
-                            <th scope="col" className={`${th} text-right`}>Per hour</th><th scope="col" className={`${th} text-right`}>Distance</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {st.start && (
-                            <tr className="border-b border-line/50 bg-line-soft/40">
-                              <td className={`${tdText} whitespace-nowrap`}><span className="mr-1.5 text-xs text-muted">Get there</span>{startName}{l.approach && <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num(l.approach.cost / l.approach.units)}</span>}</td>
-                              <td className={`${tdText} whitespace-nowrap`}><ArrowRight aria-hidden className="mr-1.5 inline h-3 w-3 text-muted" />{l.legs[0].at!.name}{l.approach && <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num((l.approach.cost + l.approach.profit) / l.approach.units)}</span>}</td>
-                              <td className={`${tdText} whitespace-nowrap ${l.approach ? "" : "text-muted"}`} title={l.approach ? "A load that pays on the way there. Not in the round trip's totals." : undefined}>{l.lead && l.lead.secs === 0 ? "you are there" : l.approach ? l.approach.commodity : "empty"}</td>
-                              <td className={`${td} text-right`}>{l.approach ? num(l.approach.units) : "—"}</td>
-                              <td className={`${td} text-right`}>{l.approach ? num(l.approach.cost) : "—"}</td>
-                              {shown.map((c) => <td key={c} className={`${td} text-right text-muted`}>{l.approach ? signed(of(l.approach, c)) : "—"}</td>)}
-                              <td className={`${td} text-right`}>{l.approach && l.approach.cost > 0 ? `${signed((l.approach.profit / l.approach.cost) * 100)}%` : "—"}</td>
-                              <td className={`${td} text-right text-muted`}>{l.lead ? (l.lead.secs > 0 ? fmtTime(l.lead.secs) : "—") : <span title="The map has no position for one of the two places">unknown</span>}</td><td className={`${td} text-right text-muted`}>—</td>
-                              <td className={`${td} text-right`}>{fmtDist(l.lead?.dist)}{l.lead && (l.lead.hops > 1 || !!l.lead.jumps) && <span className="block text-xs text-muted">{fmtHops(l.lead.hops, l.lead.jumps)}</span>}</td>
-                            </tr>
-                          )}
-                          {l.legs.map((r) => (
-                            <tr key={`${r.buy.t}:${r.sell.t}`} className="border-b border-line/50">
-                              <td className={`${tdText} whitespace-nowrap`}>{r.at!.name}<span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num(r.cost / r.units)}</span></td>
-                              <td className={`${tdText} whitespace-nowrap`}><ArrowRight aria-hidden className="mr-1.5 inline h-3 w-3 text-muted" />{r.to!.name}{r.at!.sys !== r.to!.sys && <span className="text-muted"> · {r.to!.sys}</span>}
-                                <span className="ml-1.5 font-mono text-xs text-muted tabular-nums">{num((r.cost + r.profit) / r.units)}</span></td>
-                              <td className={`${tdText} whitespace-nowrap`}>{r.parts ? <><b className="font-medium">Mixed load</b><Parts r={r} /></> : r.commodity}</td>
-                              <td className={`${td} text-right`}>{num(r.units)}{r.cap !== "hold" && <Tag tone="warning" className="ml-1.5" title={CAP_TITLE[r.cap]}>{CAP_TEXT[r.cap]}</Tag>}</td>
-                              <td className={`${td} text-right`}>{num(r.cost)}</td>
-                              {shown.map((c) => <td key={c} className={`${td} text-right ${c === st.basis ? "text-fg" : "text-muted"} ${of(r, c) < 0 ? "!text-critical-ink" : ""}`}>{signed(of(r, c))}</td>)}
-                              <td className={`${td} text-right`}>{r.cost > 0 ? `${signed((r.profit / r.cost) * 100)}%` : "—"}</td>
-                              <td className={`${td} text-right text-muted`}>{fmtTime(r.fly)}</td><td className={`${td} text-right text-muted`}>—</td>
-                              <td className={`${td} text-right`}>{fmtDist(r.dist)}{r.hops !== undefined && (r.hops > 1 || !!r.jumps) && <span className="block text-xs text-muted">{fmtHops(r.hops, r.jumps)}</span>}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr>
-                            <th scope="row" colSpan={3} className="px-2 py-1.5 text-left text-[13px] font-semibold">Round trip <span className="font-normal text-muted">· {l.legs.length} places · </span><RiskTag x={l} /></th>
-                            <td className={`${td} text-right text-muted`}>{num(l.legs.reduce((a, r) => a + r.units, 0))}</td>
-                            <td className={`${td} text-right`} title={`All legs bought: ${num(invested)} aUEC. You need the dearest leg's money at once.`}>{num(l.cost)}</td>
-                            {shown.map((c) => <td key={c} className={`${td} text-right font-semibold ${c === st.basis ? "text-fg" : "text-fg/80"} ${of(l, c) < 0 ? "!text-critical-ink" : ""}`}>{signed(of(l, c))}</td>)}
-                            <td className={`${td} text-right`}>{l.cost > 0 ? `${signed((l.profit / l.cost) * 100)}%` : "—"}</td>
-                            <td className={`${td} text-right font-semibold`}>{fmtTime(l.secs)}</td><td className={`${td} text-right font-semibold text-fg`}>{hourText(l.profit, l.secs)}</td>
-                            <td className={`${td} text-right`}>{fmtDist(l.dist)}{l.hops !== undefined && <span className="block text-xs text-muted">{fmtHops(l.hops, l.jumps)}</span>}</td>
-                          </tr>
-                        </tfoot>
-                      </table>
+                    <li key={l.legs.map((x) => `${x.buy.t}:${x.buy.c}`).join(">")} className="inset-panel p-3">
+                      <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <span className="text-sm font-semibold"><span className="mr-2 font-mono text-xs font-normal text-muted">{i + 1}</span>{l.legs.length} places</span><RiskTag x={l} />
+                        <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-sm tabular-nums">
+                          <span className="text-base font-semibold text-nominal-ink">{hourText(l.profit, l.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
+                          <span title={`Worst ${signed(l.low)}, mean ${signed(l.mean)}, best ${signed(l.high)}`}><b className="font-semibold">{short(l.profit)}</b> <span className="text-xs text-muted">({short(l.low)} – {short(l.high)})</span></span>
+                          <span title={`${fmtDist(l.dist)} · ${fmtHops(l.hops, l.jumps)}`}>{fmtTime(l.secs)}</span>
+                          <span className="text-muted" title={`The dearest leg's load: the money you need at once. All legs bought: ${num(invested)} aUEC`}>needs {short(l.cost)}</span>
+                        </span>
+                      </div>
+                      {st.start && (
+                        <p className="m-0 border-t border-line-soft py-1.5 text-[13px] text-muted">Get there: {startName} <ArrowRight aria-label="to" className="mx-1 inline h-3 w-3" /> {l.legs[0].at!.name}, {l.lead ? l.lead.secs > 0 ? `${fmtTime(l.lead.secs)}, ` : "you are there" : "way unknown, "}
+                          {l.lead && l.lead.secs === 0 ? "" : l.approach ? <button type="button" className="rounded text-fg underline decoration-line underline-offset-2 hover:text-accent-300" title="A load that pays on the way there. Not in the round trip's totals." onClick={() => setOpened(l.approach!)}>{num(l.approach.units)} {l.approach.commodity}, +{short(l.approach.profit)}</button> : "empty"}</p>
+                      )}
+                      <ol className="m-0 list-none p-0">
+                        {l.legs.map((r) => (
+                          <li key={`${r.buy.t}:${r.sell.t}`} className="border-t border-line-soft">
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-1.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_7rem_4.5rem]">
+                              <button type="button" onClick={() => setOpened(r)} title="Open this leg" className="min-w-0 rounded text-left text-sm hover:text-accent-300 pointer-coarse:min-h-11">
+                                <span className="truncate">{r.at!.name}</span><ArrowRight aria-label="to" className="mx-1.5 inline h-3 w-3 text-muted" /><span>{r.to!.name}</span>{r.at!.sys !== r.to!.sys && <span className="text-xs text-muted"> {r.to!.sys}</span>}
+                              </button>
+                              <div className="flex min-w-0 items-center gap-1.5 max-md:col-span-2 max-md:row-start-2"><Load r={r} />{r.cap !== "hold" && <Tag tone="warning" title={CAP_TITLE[r.cap]}>{CAP_TEXT[r.cap]}</Tag>}</div>
+                              <span className="text-right font-mono text-sm tabular-nums" title={`${num(r.cost)} aUEC to buy`}>{short(r.profit)}{range(r)}</span>
+                              <span className="text-right font-mono text-xs text-muted tabular-nums max-md:hidden" title={`Quantum flight, ${fmtDist(r.dist)}`}>{fmtTime(r.fly)}</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
                     </li>
                   );
                 })}
@@ -520,8 +479,8 @@ export function App() {
               <EmptyState title="No round trip">{`No loop over ${st.stops === ANY_STOPS ? "any number of" : st.stops} places pays on every leg${filterText ? ` for ${filterText}` : ""}. Try fewer places, or clear a filter.`}</EmptyState>
             )}
             <Note>
-              Every leg carries cargo and no place is passed twice. The round trip's <b>investment</b> is its dearest leg: the money you need at once; its return is the whole profit on that. A start (<b>Buy at</b>) is where the loop begins; a destination (<b>Sell at</b>) is a place it must pass. The money is the same
-              for every leg: profit made on the way is not spent. From each place only its {7} best legs are tried, so a better loop through a weak leg can be missed.
+              Every leg carries cargo and no place is passed twice. The round trip's <b>investment</b> is its dearest leg: the money you need at once. A start (<b>Buy at</b>) is where the loop begins; a destination (<b>Sell at</b>) is a place it must pass. The money is the same
+              for every leg: profit made on the way is not spent. From each place only its 7 best legs are tried, so a better loop through a weak leg can be missed.
             </Note>
           </Card>
 
@@ -552,6 +511,13 @@ export function App() {
           </Card>
         </div>
       </PageShell>
+      {openNow && (
+        <RouteDetail key={`${openNow.at?.id}>${openNow.to?.id}>${openNow.commodity}`} route={openNow} back={back(openNow)} market={market} world={world} ask={ask} pace={pace} haulers={haulers} now={now}
+          ship={shipFit && st.scu === shipFit.scu ? { raw: shipFit, name: ship?.name ?? shipFit.name, limit: !!shipNeed?.box } : undefined}
+          link={linkTo(openNow)} onClose={() => setOpened(null)} onOpen={setOpened} onShip={pickShip}
+          onOnly={() => { set({ from: openNow.at?.id ?? "", to: openNow.to?.id ?? "" }); setOpened(null); }}
+          onAvoid={(id) => { set({ avoid: [...st.avoid.filter((x) => x !== id), id].slice(-MAX_AVOID), from: st.from === id ? "" : st.from, to: st.to === id ? "" : st.to }); setOpened(null); }} />
+      )}
     </TooltipProvider>
   );
 }

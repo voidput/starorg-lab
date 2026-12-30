@@ -1,7 +1,7 @@
 ---
 title: "Trade routes: UEX prices with a month's range, routes, round trips, ship limits"
 tags: [docs, trade, cargo, uex, data, links]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Trade routes
@@ -35,11 +35,15 @@ never calls UEX and keeps the baked file, like `map-uex.json` and `resources-uex
 
     npm run bake:trade            # asks UEX
     uv run python scripts/build_trade.py --from saved.json
+    uv run python scripts/build_trade.py --law   # the contraband list only, prices kept
 
 Shape: `{source, url, fetched, range, commodities: [name], terminals: [[id, name]], rows}`, a row being
 `[commodity, terminal, largest box, day, buy, buy lowest, buy mean, buy highest, stock, stock mean, sell, sell lowest,
 sell mean, sell highest, demand, demand mean]`. `buy` is what a player pays there, `sell` what a player gets. `range`
 is `month`, or `last` when baked from a list without the range.
+
+`illegal` is `{commodity in lower case: [jurisdictions]}`: what a jurisdiction's own record prohibits or controls, from
+`game-law.json` of sc-gamedata (`SC_GAMEDATA`). Without that dataset the baker keeps the list already in the file.
 
 Where a terminal is comes from the map: `public/map.json` `uex.terminals` joins the UEX terminal id to a map place.
 Ships (hold, grids, bounding box) and pad sizes come from `public/cargo.json`. Bake the map and the cargo file first.
@@ -62,9 +66,28 @@ per Gm (a hop under 1 Gm counts as 1 Gm), or profit per aUEC spent.
 Distance (`src/trade/world.ts`) is the straight line between the two map places; across systems, to the gateway of
 the other system and on from that system's gateway, the jump counting as nothing. Same rule as the hauling page.
 
-The table gives, per route: SCU carried, **investment** (what the load costs to buy at the chosen price), profit at
-the month's worst, mean and best prices as three columns (plus the last report when that is the price chosen), and
-the return (profit per aUEC invested).
+Each route is a row: the two places, the load by commodity, profit per hour, profit with the month's worst to best
+under it, the round's time, and the best load for the way back (`wayBack`, any commodity) with what both ways loaded
+pay an hour. Above the list: the best overall, the most per hour, and the surest (the highest worst-price profit with
+no jump, thin price or unreported demand). A cross on a commodity leaves it out of every route.
+
+What a route leaves out or marks:
+
+- **No contraband** (on by default, `legal=0` turns it off): commodities in `illegal` are left out, unless both places
+  are in Pyro, whose jurisdictions list none, or the commodity is picked by name.
+- **Demand not reported**: about two thirds of the buyers in UEX have a price and no figure for what they take. The
+  load is not cut there, but the route is marked, never low risk, and scores a fifth lower. `known=1` leaves them out.
+- **Sold out**: a seller with stock this month and none in its last report is skipped. No figure at all is not sold out.
+- **Whole boxes**: a ship whose grids take one box size carries a multiple of it.
+
+## One route opened
+
+A row, a pick or a leg of a round trip opens the route view (`RouteDetail.tsx`, worked out in `detail.ts`): buy, fly,
+sell and the way back as a timeline with each commodity's boxes, month range, stock and demand; the money and where the
+time goes; what the figures rest on; up to four other buyers of the load (`others`); the load in the ship's grids
+(`stow`, drawn by the cargo page's `Scene`); and the same goods in every ship that can load there (`compare`; Wikelo's
+editions are left out, a click picks the ship). `stow` breaks boxes that find no room into smaller ones, so the hold can
+show smaller boxes than the timing counts. The copied link has `open`.
 
 ## Avoid, buffer, leg time
 
@@ -98,8 +121,9 @@ A round is one full turn of a route: auto-load, quantum out, unload, quantum bac
 - **Drive**: the ship's as delivered (`qd`, `qdn` of `cargo.json`, from game-ships and game-ship-components). With a
   hold typed in and no ship: the drive most ships are delivered with (`drive` of `cargo.json`), named on the page.
 - **Loading** (`handling`): the game's auto-loading seconds of `cargo.json` `loading`, base plus a time per box, in
-  the largest box both terminals trade the commodity in, at both ends. The auto-loading fee is not taken off the
-  profit.
+  the largest box that both terminals trade the commodity in and the ship's grids take, at both ends. `unload=0` leaves
+  the unloading out. The auto-loading fee (base plus per box, same record) is taken off every profit, and a route that
+  no longer pays is dropped. Fuel and landing are not counted.
 - **Not in the game files, so editable** (rail, "Round time"): seconds at each stop (landing or docking, terminal,
   take-off, atmosphere; default 300) and seconds per jump point (default 240, about what players time a jump at). Links carry them as `stop`, `tunnel`.
 - **Per hour** = profit at the chosen price / round seconds x 3600.
@@ -109,16 +133,17 @@ A round is one full turn of a route: auto-load, quantum out, unload, quantum bac
   every one that does not; a route whose distance the map cannot give has no time and ranks last, under this and
   under per hour.
 - **Trust**: x (1 - jump risk) for every jump to another system (rail field "Jump risk", default 40 %, link key
-  `jump`), x 0.9 for every quantum hop of a flight after its first, and x 0.8 for **thin** prices. The jump cut is a
+  `jump`), x 0.9 for every quantum hop of a flight after its first, x 0.8 for **thin** prices, and x 0.8 when a buyer
+  has no demand reported. The jump cut is a
   chosen setting: piracy and how dangerous a system is are not in the data. Thin = one price all month at both ends,
   or a report older than 30 days. UEX's report counts (`*_users_rows`) are 0 on nearly every row, so one report
   cannot be told from a steady price; the page says so.
 - **Risk** (`riskOf`): low when the worst prices still pay 75 % of the mean profit, high under 40 % or at a loss,
-  medium between; never low with a jump or thin prices.
+  medium between; never low with a jump, thin prices or an unreported demand.
 - **Where you are now** (`start`, any map place with a position, not a filter): the one flight to the buy place is
-  shown as "To start"; its time is added once to the score's time and its jumps take the jump cut. A round trip is
+  shown under the round's time; its time is added once to the score's time and its jumps take the jump cut. A round trip is
   entered at the place quickest to reach (every place of a loop is a buy place). Unknown position: shown as unknown.
-  Each round-trip table then opens with a "Get there" row: that flight, and when the start sells something the
+  Each round trip then opens with a "Get there" line: that flight, and when the start sells something the
   first place buys, the best such load (`approach`), which is not in the trip's totals.
 - A round trip's time is every leg flown once and loaded, plus a stop at every place.
 
@@ -186,9 +211,14 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `jump` | percent off the score per jump to another system (default 40) |
 | `start` | where the ship is now, a map place id; not a filter |
 | `fit` | `0` = ignore the ship's limits |
+| `skip` | commodities left out, comma separated |
+| `legal` | `0` = show contraband too |
+| `known` | `1` = only buyers with a reported demand |
+| `unload` | `0` = do not count the unloading time |
+| `open` | opens a route: its first commodity's name; send `from` and `to` with it. Read once, not kept |
 
 Every key is optional. A link with any of them is a whole view: what it leaves out is the default, the saved view
 (`localStorage` `lab:trade:v1`) is not mixed in. StarOrg Codex's MCP answers and gamehail's Open Lab Page build these
 links.
 
-Code: `src/trade/` (`model.ts`, `world.ts`, `App.tsx`). Tests: `tests/trade.test.ts`.
+Code: `src/trade/` (`model.ts`, `detail.ts`, `world.ts`, `App.tsx`, `RouteList.tsx`, `RouteDetail.tsx`). Tests: `tests/trade.test.ts`.
