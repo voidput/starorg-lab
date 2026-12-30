@@ -1,11 +1,11 @@
-"""Ship paints for the ship pages: public/paints.json and the pictures public/hulls/<id>/{lit,zones}.webp.
+"""Ship paints for the ship pages: public/paints.json and the pictures public/hulls/<id>/{lit,zones,thumb}.webp.
 
   SC_GAMEDATA=~/git/sc-gamedata uv run --no-project --with pillow --with numpy python scripts/build_paints.py [--render] [--only ID ...]
 
 Without --render only the JSON is written (seconds). --render also exports each hull from Data.p4k with StarBreaker and
 renders it with Blender (scripts/render_paint.py, about 10 s a hull, JOBS at a time; BLENDER_BIN names another Blender, or a
 wrapper that runs it on another machine); hulls that have both pictures are
-skipped. Run scripts/records.py --channel live first, and scripts/build_hulls.py before --render (it empties public/hulls).
+skipped. Run scripts/records.py --channel live first, and scripts/build_hulls.py before --render.
 
 Which paint fits which ship: game-paints (sc-gamedata). A paint's colours: the ship record's SubGeometry entry whose Tags
 name the paint points at a TintPalette record with three entries, A, B and C (primary, secondary, tertiary). Which panel
@@ -28,6 +28,7 @@ from records import p4k_of, records_for, starbreaker
 
 ROOT = Path(__file__).resolve().parent.parent
 GAMEDATA = Path(os.environ.get("SC_GAMEDATA", ROOT.parent / "sc-gamedata"))
+NEUTRAL = "a0a0a0"  # a hull whose factory colours are not known; as in src/ship/art.ts
 JOBS = int(os.environ.get("JOBS", "6"))
 PX = 720
 
@@ -94,10 +95,44 @@ def build_json() -> dict:
             rows.append(add(name, cols, int(look["Material"]["path"].lower() != base["Material"]["path"].lower())))
         out[ship] = [add("Factory look", stock, 0), *sorted(dict.fromkeys(rows), key=lambda i: paints[i][0])]
     drawn = sorted(p.parent.name for p in (ROOT / "public/hulls").glob("*/zones.webp"))
-    doc = {"build": data["_build"], "paints": paints, "ships": out, "drawn": drawn}
+    # hulls no palette colours: lit.webp already shows them as they leave the factory
+    fixed = [h for h in drawn if painted_share(h) < 0.05]
+    doc = {"build": data["_build"], "paints": paints, "ships": out, "drawn": drawn, "fixed": fixed}
     (ROOT / "public/paints.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(out)} ships, {len(paints)} looks ({sum(p[4] for p in paints)} patterned), {len(drawn)} hulls drawn; {lost} ship and paint pairs without colours")
     return doc
+
+
+def painted_share(hull: str) -> float:
+    """share of the hull's picture that takes a paint's colours"""
+    import numpy as np
+    from PIL import Image
+
+    d = ROOT / "public/hulls" / hull
+    on = np.asarray(Image.open(d / "lit.webp").convert("RGBA"))[..., 3] > 60
+    return float((np.asarray(Image.open(d / "zones.webp").convert("RGB")).max(-1) > 0)[on].mean())
+
+
+def thumbs(doc: dict) -> None:
+    """public/hulls/<id>/thumb.webp: the small list pictures, in the factory paint (paintPixels of src/ship/art.ts), and
+    the sheet of all of them"""
+    import numpy as np
+    from PIL import Image
+    from build_hulls import sheet
+
+    for hull in doc["drawn"]:
+        d = ROOT / "public/hulls" / hull
+        lit = np.asarray(Image.open(d / "lit.webp").convert("RGBA")) / 255
+        zones = np.asarray(Image.open(d / "zones.webp").convert("RGB")) / 255
+        looks = doc["ships"].get(hull)
+        cols = np.array([[int(c[i : i + 2], 16) / 255 for i in (0, 2, 4)] for c in (doc["paints"][looks[0]][1:4] if looks else [NEUTRAL] * 3)])
+        tint = zones @ cols + np.clip(1 - zones.sum(-1, keepdims=True), 0, None)
+        shine = np.clip(lit[..., 1:2] - 0.7, 0, None) * 0.35
+        rgb = np.clip((lit[..., :3] * tint) ** 0.74 * 1.1 + shine, 0, 1)
+        im = Image.fromarray((np.dstack([rgb, lit[..., 3]]) * 255).round().astype("uint8"), "RGBA")
+        im.thumbnail((220, 220), Image.LANCZOS)
+        im.save(d / "thumb.webp", quality=72, alpha_quality=80, method=6)
+    sheet()
 
 
 def render(hull: str) -> str:
@@ -135,11 +170,11 @@ def main():
     args = ap.parse_args()
     if args.render:
         art = json.loads((ROOT / "public/hulls.json").read_text())
-        hulls = args.only or sorted({a for a, _ in art.values()})
+        hulls = args.only or sorted(set(art.values()))
         with ThreadPoolExecutor(JOBS) as ex:
             for line in filter(None, ex.map(render, hulls)):
                 print(line, flush=True)
-    build_json()
+    thumbs(build_json())
 
 
 if __name__ == "__main__":

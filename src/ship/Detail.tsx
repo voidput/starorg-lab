@@ -13,8 +13,8 @@ import type { SortState } from "../ui/DataTable.tsx";
 import { TabList, TabPanel, type TabDef } from "../ui/Tabs.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { Button } from "../ui/Button.tsx";
-import { PaintedHull, Stage, Swatch, Thumb, type Art, type View } from "./Art.tsx";
-import { hullOf, paintsOf, type Hull, type HullFile, type Paint } from "./art.ts";
+import { PaintedHull, Stage, Swatch, Thumb, type Art } from "./Art.tsx";
+import { factoryLook, hullOf, paintsOf, type Hull, type HullFile, type Paint } from "./art.ts";
 import { Shape } from "./Shape.tsx";
 import { Facts, figure, FigureRow, LINK, Model, ordinal, ShipLink } from "./bits.tsx";
 import {
@@ -37,9 +37,8 @@ export function Detail({ r, rows, files, art, st, set, onOpen }: Props) {
   const peers = useMemo(() => peersOf(rows, r, st.peers), [rows, r, st.peers]);
   const hull = hullOf(art.hulls, r.id), looks = useMemo(() => paintsOf(art.paints, r.id), [art.paints, r.id]);
   const canPaint = !!hull && !!art.paints?.drawn.includes(hull.dir);
-  const look = looks.find((p) => p.name === st.paint) ?? looks[0];
-  const [view, setView] = useState<View>(st.paint || st.tab === "paints" ? "paint" : "hero");
-  const wear = (p: Paint) => { set({ paint: p === looks[0] ? "" : p.name }); setView("paint"); };
+  const look = looks.find((p) => p.name === st.paint) ?? looks[0], shown = canPaint ? look ?? factoryLook(art.paints, r.id, hull.dir) : undefined;
+  const wear = (p: Paint) => { set({ paint: p === looks[0] ? "" : p.name }); };
   const tabs: TabDef<Tab>[] = [
     { id: "overview", label: "Overview" }, { id: "combat", label: "Combat", disabled: !r.ttk }, { id: "loadout", label: "Loadout" },
     { id: "cargo", label: "Cargo", disabled: !r.cargo }, { id: "upkeep", label: "Upkeep", disabled: !r.repair && !r.rrr }, { id: "paints", label: "Paints", disabled: looks.length < 2 }, { id: "compare", label: "Compare" },
@@ -70,9 +69,9 @@ export function Detail({ r, rows, files, art, st, set, onOpen }: Props) {
             </nav>
             <Combobox aria-label="Open another ship" className="w-full lg:mt-auto" value={r.id} onValueChange={onOpen} options={rows.map((x) => ({ value: x.id, label: x.name }))} />
           </div>
-          <div className="order-first h-72 min-w-0 sm:h-96 lg:order-none lg:h-auto lg:min-h-[26rem]"><Stage name={r.name} hull={hull} own={hull?.dir === r.id} dim={r.dim} paint={canPaint ? look : undefined} view={view} onView={setView} /></div>
+          <div className="order-first h-72 min-w-0 sm:h-96 lg:order-none lg:h-auto lg:min-h-[26rem]"><Stage name={r.name} hull={hull} own={hull?.dir === r.id} paint={shown} swatch={!!look} /></div>
         </div>
-        <TabList name="ship" label="Ship details" tabs={tabs} value={tab} onChange={(t) => { set({ tab: t }); if (t === "paints" && canPaint) setView("paint"); }} className="-mb-3 mt-4 flex gap-4 overflow-x-auto whitespace-nowrap border-t border-line-soft sm:-mb-4" />
+        <TabList name="ship" label="Ship details" tabs={tabs} value={tab} onChange={(t) => set({ tab: t })} className="-mb-3 mt-4 flex gap-4 overflow-x-auto whitespace-nowrap border-t border-line-soft sm:-mb-4" />
       </Card>
       <TabPanel name="ship" id={tab} className="flex min-w-0 flex-col gap-4">
         {tab === "overview" && <Overview r={r} rows={rows} peers={peers} among={among} value={st.peers} onPeers={(p) => set({ peers: p })} />}
