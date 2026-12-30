@@ -33,7 +33,9 @@ import {
 import { BASIS_TIP, dayText, hourText, Pager, rangeText, RiskTag, short, signed } from "./bits.tsx";
 import { backLegs, picks as picksOf, wayBack, type Hauler } from "./detail.ts";
 import { Fleet } from "./Fleet.tsx";
-import { cleanFleet, FLEET_KEY, fleetOfHash } from "./fleet.ts";
+import { useMyShips } from "../shared/myShips.ts";
+import { MyShipsButton } from "../ui/MyShips.tsx";
+import { cleanFleet, FLEET_KEY } from "./fleet.ts";
 import { RouteDetail } from "./RouteDetail.tsx";
 import { Invest, CAP_TEXT, CAP_TITLE, Load, Picks, RouteList } from "./RouteList.tsx";
 import { worldOf } from "./world.ts";
@@ -122,8 +124,10 @@ export function App() {
   const [st, setSt] = useState<TradeState>(() => parseState(location.search, loadJson(LS_KEY)));
   const [fleet, setFleet] = useState<string[]>(() => cleanFleet(loadJson(FLEET_KEY)));
   const keepFleet = (ids: string[]) => { const f = cleanFleet(ids); setFleet(f); saveJsonDebounced(FLEET_KEY, { ships: f }, 0); };
-  // ships RSI+ put behind the "#" of the link it opened; the address loses them with the first change below
-  const [sent] = useState(() => fleetOfHash(location.hash));
+  // the list all pages share: offered to an empty My ships tab, and whenever it is loaded anew while the page is open
+  const names = useMyShips(), first = useRef(names);
+  const fresh = names !== first.current && names.length > 0;
+  const sent = useMemo(() => (names.length && (fresh || !fleet.length) ? names.map((name) => ({ name, code: "" })) : undefined), [names]);
   const set = useCallback((p: Partial<TradeState>) => setSt((s) => ({ ...s, ...p })), []);
   const [got, setGot] = useState<Loaded | null>(null);
   // a link that names a ship and no hold means the ship's hold (with its modules), known once the ships are loaded
@@ -134,7 +138,8 @@ export function App() {
   const asking = useRef<AbortController | null>(null);
   const [opened, setOpened] = useState<Route | null>(null);
   // not part of the saved settings: another tab must not work the routes out again
-  const [view, setView] = useState<View>(() => { const t = new URLSearchParams(location.search).get("tab"); return fleetOfHash(location.hash) ? "ships" : VIEWS.find((v) => v === t) ?? "routes"; });
+  const [view, setView] = useState<View>(() => { const t = new URLSearchParams(location.search).get("tab"); return VIEWS.find((v) => v === t) ?? "routes"; });
+  useEffect(() => { if (fresh) setView("ships"); }, [names, fresh]);
   // the route fields stand on the bar where there is room, else among the filters
   const wide = useMediaQuery("(min-width: 64rem)");
   const [page, setPage] = useState(0);
@@ -176,7 +181,7 @@ export function App() {
     const q = new URLSearchParams(toQuery(s));
     if (view !== "routes") q.set("tab", view);
     const text = q.toString();
-    history.replaceState(null, "", `${location.pathname}${text ? `?${text}` : ""}${fleetOfHash(location.hash) ? "" : location.hash}`);
+    history.replaceState(null, "", `${location.pathname}${text ? `?${text}` : ""}${location.hash}`);
   }, [saved, view]);
 
   const market = got?.market, world = got?.world;
@@ -277,6 +282,7 @@ export function App() {
   const appBar = (
     <AppBar page="trade" title="Trade routes" summary={summary}
       actions={<>
+        <MyShipsButton on="On this page your cargo ships go to the My ships tab, which finds the best round for each." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this ship, money and route filter" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
         <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Any commodity, any place, worst-case prices" onClick={() => setSt(DEFAULT)} />
       </>} />

@@ -11,6 +11,7 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { SliderRow } from "../ui/Slider.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { Button } from "../ui/Button.tsx";
+import { shipPage } from "../shared/shipPage.ts";
 
 /** model switches + master mode as the page holds them (persisted in the saved view) */
 export interface ModelView {
@@ -51,6 +52,8 @@ export interface ControlsProps {
   onDec: (id: string) => void; onNoi: (id: string) => void; onMode: (m: Mode) => void;
   mv: ModelView; setMv: (p: Partial<ModelView>) => void;
   buildLine: string;
+  /** game version on screen, for the link to the ship page */
+  channel: string;
 }
 
 const ASPECTS = [["Nose", 0, 0], ["Side", 90, 0], ["Tail", 180, 0], ["Top", 0, 90], ["Oblique", 45, 30]] as const;
@@ -99,7 +102,7 @@ const Group = ({ title, extra, children, first }: { title: ReactNode; extra?: Re
 );
 
 /** Left control rail: attacker, target, signals, countermeasures, model switches. */
-export function Controls({ ix, sel, s, t, m, md, p, lock, r, sliders, dispatch, onShip, onAtk, onMis, onDec, onNoi, onMode, mv, setMv, buildLine }: ControlsProps) {
+export function Controls({ ix, sel, s, t, m, md, p, lock, r, sliders, dispatch, onShip, onAtk, onMis, onDec, onNoi, onMode, mv, setMv, buildLine, channel }: ControlsProps) {
   const S = (key: SliderKey) => {
     const d = SLIDERS[key];
     return (
@@ -175,7 +178,7 @@ export function Controls({ ix, sel, s, t, m, md, p, lock, r, sliders, dispatch, 
       <Group title="Target (who gets shot)">
         <Row label="Ship"><Combobox id="ship" aria-label="Target ship" options={shipOpts} value={sel.ship} onValueChange={onShip} /></Row>
         <Note className="font-mono">
-          {s.role ?? ""} · {s.bbox.y}×{s.bbox.x}×{s.bbox.z} m (L×W×H) · SCM {s.scm} m/s<br />
+          {s.role ?? ""} · {s.bbox.y}×{s.bbox.x}×{s.bbox.z} m (L×W×H) · SCM {s.scm} m/s · <a href={shipPage(s.id, channel)} className="text-accent-300 hover:underline">Ship page</a><br />
           base ({mv.mode.toUpperCase()}) IR {k(baseIR(s, mv.mode))} · EM {k(baseEM(s, mv.mode))} · CS side/nose/top {k((s.cs?.x ?? 0) * s.mult.cs)} / {k((s.cs?.y ?? 0) * s.mult.cs)} / {k((s.cs?.z ?? 0) * s.mult.cs)}<br />
           shield {k(s.shield)} + armor {k(s.armor)} · CMs: {cms}
         </Note>

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { k } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
+import { shipPage } from "../shared/shipPage.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -14,6 +15,8 @@ import { Checkbox } from "../ui/Checkbox.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
+import { MyShipsButton } from "../ui/MyShips.tsx";
+import { mineFirst, useMyIds } from "../shared/myShips.ts";
 import { PageShell } from "../ui/PageShell.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
@@ -77,9 +80,10 @@ export function App() {
   const perShip = useMemo(() => new Map(data ? ships.map(({ s }) => [s.id, linesFor(data, [[s.id, 1]], st).reduce((a, l) => a + l.scu, 0)]) : []), [data, fleetKey, st.dmg, st.fuel, st.ord, st.unit]);
   const carrierShip = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).find((s) => s.id === carrier?.id), [data, carrier?.id]);
   const offered = useMemo(() => (Array.isArray(data?.ships) ? data.ships : []).filter((s) => st.all || serviceable(s, carrierShip)), [data, carrierShip, st.all]);
-  const shipOpts = useMemo(() => offered.filter((s) => !st.fleet.some(([id]) => id === s.id))
-    .map((s) => ({ value: s.id, label: s.name, group: s.role || "Other" })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), [offered, fleetKey]);
-  const carrierOpts = useMemo(() => [...carriers].sort((a, b) => b.cargo - a.cargo).map((c) => ({ value: c.id, label: `${c.name} · ${scu(c.cargo)} SCU` })), [data]);
+  const myIds = useMyIds(data?.ships);
+  const shipOpts = useMemo(() => mineFirst(offered.filter((s) => !st.fleet.some(([id]) => id === s.id))
+    .map((s) => ({ value: s.id, label: s.name, group: s.role || "Other" })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)), myIds), [offered, fleetKey, myIds]);
+  const carrierOpts = useMemo(() => mineFirst([...carriers].sort((a, b) => b.cargo - a.cargo).map((c) => ({ value: c.id, label: `${c.name} · ${scu(c.cargo)} SCU` })), myIds), [data, myIds]);
 
   const setCount = (id: string, n: number | null) => set({ fleet: st.fleet.map(([x, c]) => [x, x === id ? Math.min(MAX_COUNT, Math.max(1, Math.round(n ?? 1))) : c] as [string, number]) });
   const copyLink = () => {
@@ -103,6 +107,7 @@ export function App() {
   const appBar = (
     <AppBar page="rrr" title="RRR calculator" version={version} summary={summary}
       actions={<>
+        <MyShipsButton on="On this page your ships come first in the carrier and fleet pickers." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this carrier, fleet and settings" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
         <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Empty fleet, default carrier and settings (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
       </>} />
@@ -280,7 +285,7 @@ export function App() {
                 <tbody>
                   {ships.map(({ s, n }) => (
                     <tr key={s.id} className="border-b border-line-soft">
-                      <th scope="row" className="px-2 py-1.5 text-left font-normal">{s.name}<span className="ml-2 text-xs text-muted">{s.role}</span>{!fitsIn(s, carrierShip) && <Tag tone={isFighter(s.role) ? "neutral" : "warning"} className="ml-2 px-1" title={isFighter(s.role) ? `Larger than ${Math.round(FIT_SHARE * 100)} % of the carrier on some axis: it would have to land on the deck or be serviced alongside` : "Neither a fighter nor small enough for this carrier by the page's rule"}>{isFighter(s.role) ? "may not fit inside" : "does not fit"}</Tag>}</th>
+                      <th scope="row" className="px-2 py-1.5 text-left font-normal"><a href={shipPage(s.id, st.channel)} className="hover:text-accent-300 hover:underline">{s.name}</a><span className="ml-2 text-xs text-muted">{s.role}</span>{!fitsIn(s, carrierShip) && <Tag tone={isFighter(s.role) ? "neutral" : "warning"} className="ml-2 px-1" title={isFighter(s.role) ? `Larger than ${Math.round(FIT_SHARE * 100)} % of the carrier on some axis: it would have to land on the deck or be serviced alongside` : "Neither a fighter nor small enough for this carrier by the page's rule"}>{isFighter(s.role) ? "may not fit inside" : "does not fit"}</Tag>}</th>
                       <td className="px-2 py-1"><NumberField size="sm" steppers min={1} max={MAX_COUNT} aria-label={`How many ${s.name}`} value={n} onValueChange={(v) => setCount(s.id, v)} className="w-24" /></td>
                       <td className={`${td} text-right`}>{k(s.hp)}</td>
                       <td className={`${td} text-right`}>{scu(s.fuel)} / {scu(s.qt)}</td>

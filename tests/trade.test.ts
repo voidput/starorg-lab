@@ -7,7 +7,7 @@ import {
   type Ask, type Loop, type Market, type World,
 } from "../src/trade/model.ts";
 import { boxOf, partsOf, split } from "../src/trade/model.ts";
-import { cleanFleet, fleetOfHash, matchFleet, readFleet } from "../src/trade/fleet.ts";
+import { cleanFleet, matchFleet, readFleet } from "../src/trade/fleet.ts";
 import { compare, investAt, marginOf, others, picks, stow, there } from "../src/trade/detail.ts";
 import { pack, scuOf, type CargoData } from "../src/cargo/model.ts";
 
@@ -400,13 +400,13 @@ eq([riskOf({ low: 100, mean: 100, pvp: true }), riskOf({ low: 100, mean: 100, la
 const placedAt = (ids: string[], sys: string): World => ({ spot: (t) => ({ id: ids[t - 1] ?? String(t), name: String(t), sys }), dist: () => 1e9 });
 const trusts = [placedAt(["a", "b"], "Stanton"), placedAt(["a", "b"], "Pyro"), placedAt([hotA, "b"], "Pyro")].map((w) => routes(baked, w, ask({ scu: 64, pace }))).map((l) => l.find((r) => !r.thin && !r.unsure && !r.jumps && l.length > 0));
 ok(trusts.every((r) => !r || !!r.trust), "every route keeps a trust");
-// ships from RSI+: a file in HangarXPLOR's shape, FleetView's, or the names behind a link's "#"
+// ships from RSI+: a file in HangarXPLOR's shape, or FleetView's
 const hulls = (read("cargo.json") as { ships: { id: string; name: string }[] }).ships;
 const xplor = readFleet([{ ship_code: "MISC_Hull_B", name: "Hull B", entity_type: "ship", pledge_cost: "$90.00 USD" }, { ship_code: "RSI_Constellation_Andromeda", name: "Constellation Andromeda", entity_type: "ship" }, { ship_code: "GAMA_Hy_n", name: "Hy\u016bn", entity_type: "ship" }, { ship_code: "AEGS_Eclipse", name: "Eclipse", entity_type: "ship" }, { name: "Hull B", type: "ship" }, { name: "A paint", type: "paint" }, null, 4]);
 eq(matchFleet(xplor!, hulls), { ids: ["MISC_Hull_B", "RSI_Constellation_Andromeda_GS", "GAMA_Hyun"], rest: ["Eclipse"] }, "an RSI+ file: its cargo ships once each, the rest named");
 eq(["Aurora Mk II", "Aurora Mk I MR", "A2 Hercules", "Hercules Starlifter C2", "Carrack w/C8X", "600i Explorer", "Mercury"].map((name) => matchFleet([{ name, code: "" }], hulls).ids[0]),
   ["RSI_Aurora_Mk2", "RSI_Aurora_GS_MR", "CRUS_Starlifter_A2", "CRUS_Starlifter_C2", "ANVL_Carrack", "ORIG_600i", "CRUS_Star_Runner"], "names the RSI site and the game write differently");
-eq([readFleet({ a: 1 }), readFleet([]), readFleet("x"), fleetOfHash(""), fleetOfHash("#s-routes"), fleetOfHash("#ships=Hull%20B,Caterpillar")?.map((o) => o.name)], [undefined, undefined, undefined, undefined, undefined, ["Hull B", "Caterpillar"]], "what is not a fleet is refused");
+eq([readFleet({ a: 1 }), readFleet([]), readFleet("x")], [undefined, undefined, undefined], "what is not a fleet is refused");
 eq([cleanFleet({ ships: ["A", "A", "<b>", 3] }), cleanFleet(["B"]), cleanFleet({}), cleanFleet(null)], [["A"], ["B"], [], []], "the saved list");
 
 if (fails) { console.error(`trade: ${fails} failed`); process.exit(1); }

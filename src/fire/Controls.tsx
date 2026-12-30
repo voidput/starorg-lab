@@ -14,6 +14,7 @@ import { Tag } from "../ui/Tag.tsx";
 import { hitTotal, k } from "./lib.ts";
 import { RangeRow } from "./RangeRow.tsx";
 import type { FireSettings } from "./App.tsx";
+import { shipPage } from "../shared/shipPage.ts";
 
 const PRIO_OPTS: { value: Priority; label: string }[] = [
   { value: "first", label: "Kill last" }, { value: "only", label: "Leave out" }, { value: "weight", label: "Cost penalty" }, { value: "off", label: "Ignore" },
@@ -66,7 +67,7 @@ export const Controls = memo(function Controls({ D, s, st, set, onShip, onGun, g
           <Combobox aria-label="Ship" options={shipOptions} value={st.ship} onValueChange={onShip} placeholder="Search ships…" />
         </FieldRow>
         <Note>
-          {s.role ?? ""}{s.size ? ` · size ${s.size}` : ""} · shields {k(s.shield)} · armor {k(s.armor.hp)} HP · armor takes {s.armor.mult.physical}× phys / {s.armor.mult.energy}× energy
+          {s.role ?? ""}{s.size ? ` · size ${s.size}` : ""} · shields {k(s.shield)} · armor {k(s.armor.hp)} HP · armor takes {s.armor.mult.physical}× phys / {s.armor.mult.energy}× energy · <a href={shipPage(s.id, D.channel)} className="text-accent-300 hover:underline">Ship page</a>
         </Note>
       </Group>
 

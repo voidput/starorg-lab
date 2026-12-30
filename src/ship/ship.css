@@ -1,0 +1,26 @@
+/* Ship pages: the hologram stage and its one entrance (a scan that draws the ship and its shape when a ship opens). */
+.ship-stage {
+  min-height: 15rem;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 55%, color-mix(in srgb, var(--color-accent) 20%, transparent), transparent 70%),
+    linear-gradient(to right, color-mix(in srgb, var(--color-accent) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-accent) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    color-mix(in srgb, var(--color-void) 60%, transparent);
+}
+.ship-holo { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--color-chart-1) 35%, transparent)); }
+.ship-reveal { animation: ship-scan 0.8s cubic-bezier(0.16, 1, 0.3, 1); }
+.ship-reveal::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--color-chart-1);
+  opacity: 0;
+  animation: ship-line 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ship-shape { transform-origin: 50% 50%; animation: ship-grow 0.8s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes ship-scan { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@keyframes ship-line { from { top: 0; opacity: 0.9; } to { top: 100%; opacity: 0; } }
+@keyframes ship-grow { from { transform: scale(0.2); } to { transform: none; } }
+/* HUD meter: a bar cut into cells */
+.ship-meter { mask-image: repeating-linear-gradient(to right, #000 0 calc(5% - 2px), transparent calc(5% - 2px) 5%); }
