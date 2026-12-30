@@ -69,6 +69,7 @@ fails otherwise).
 - `ViewPicker` (radio group, roving tabindex: arrows move focus, Enter / Space pick; never shrinks below its
   buttons).
 - `SearchBox` + `useSearchKeys` (`/` focuses, Escape clears, ArrowDown hands over to the list), `Highlight`.
+- `TabList` / `TabPanel` (tab strip or rail with badges; one tab stop, arrow keys, Home and End). Used by snares and trade.
 - `MoreFilters` (popover from 48rem up, Sheet below; count badge; Clear filters; `label="Filters"` is the phone finder: every filter in one Sheet).
 - `ProgressBar`, `OwnMark` (`src/ui/Progress.tsx`).
 - `DetailPanel` (side panel from 80rem up, Sheet below; Close, Escape, focus back to the opener), `useDetailWide`.

@@ -1,6 +1,6 @@
 import type { ComponentType, KeyboardEvent, ReactNode } from "react";
 
-import { cn } from "../../ui/tokens.ts";
+import { cn } from "./tokens.ts";
 
 export interface TabDef<T extends string> {
   id: T;

@@ -49,19 +49,13 @@ const Label = ({ children }: { children: ReactNode }) => <span className="mr-1.5
 export function Picks({ picks, onOpen }: { picks: Pick[]; onOpen: (r: Route) => void }) {
   if (!picks.length) return null;
   return (
-    <ul className="m-0 mb-3 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3" aria-label="Best routes">
+    <ul className="m-0 mb-3 flex list-none gap-2 overflow-x-auto p-0" aria-label="Best routes">
       {picks.map(({ route: r, for: why }) => (
-        <li key={why.join()} className="min-w-0">
-          <button type="button" onClick={() => onOpen(r)} className="inset-panel flex h-full w-full min-w-0 flex-col gap-1 p-3 text-left transition-colors hover:border-accent/60 hover:bg-elevated/40">
-            <span className="text-xs font-medium text-accent-300">{why.join(" · ")}</span>
-            <span className="flex w-full min-w-0 items-center gap-1.5 text-sm font-semibold">
-              <span className="min-w-0 truncate">{r.at?.name ?? r.buy.term}</span><ArrowRight aria-label="to" className="h-3.5 w-3.5 shrink-0 text-muted" /><span className="min-w-0 truncate">{r.to?.name ?? r.sell.term}</span>
-            </span>
-            <span className="w-full truncate text-xs text-muted">{partsOf(r).map((p) => p.commodity).join(" + ")} · {num(r.units)} SCU</span>
-            <span className="mt-auto flex w-full items-baseline justify-between gap-2 pt-1 font-mono tabular-nums">
-              <span className="text-lg font-semibold text-nominal-ink">{hourText(r.profit, r.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
-              <span className="text-xs text-muted">{short(r.profit)} in {fmtTime(r.secs)}</span>
-            </span>
+        <li key={why.join()} className="min-w-60 flex-1">
+          <button type="button" onClick={() => onOpen(r)} title={`${partsOf(r).map((p) => p.commodity).join(" + ")}, ${num(r.units)} SCU: ${short(r.profit)} in ${fmtTime(r.secs)}`}
+            className="inset-panel w-full min-w-0 px-3 py-2 text-left transition-colors hover:border-accent/60 hover:bg-elevated/40">
+            <span className="flex items-baseline justify-between gap-2"><span className="truncate text-xs font-medium text-accent-300">{why.join(" · ")}</span><span className="shrink-0 font-mono text-sm font-semibold text-nominal-ink tabular-nums">{hourText(r.profit, r.secs)}<span className="font-sans text-xs font-normal text-muted">/h</span></span></span>
+            <span className="flex min-w-0 items-center gap-1.5 text-[13px]"><span className="min-w-0 truncate">{r.at?.name ?? r.buy.term}</span><ArrowRight aria-label="to" className="h-3 w-3 shrink-0 text-muted" /><span className="min-w-0 truncate">{r.to?.name ?? r.sell.term}</span></span>
           </button>
         </li>
       ))}
@@ -71,8 +65,8 @@ export function Picks({ picks, onOpen }: { picks: Pick[]; onOpen: (r: Route) => 
 
 const COLS = "lg:grid lg:grid-cols-[1.75rem_minmax(0,1.35fr)_minmax(0,1.25fr)_6.5rem_8.5rem_6.5rem_minmax(0,1fr)_1rem] lg:items-center lg:gap-x-3";
 
-export function RouteList({ list, hold, pace, back, start, now, onOpen, onSkip }: {
-  list: Route[]; hold: number; pace: Pace | undefined; back: (r: Route) => Route | undefined; start: string; now: Date;
+export function RouteList({ list, hold, pace, back, start, now, first, onOpen, onSkip }: {
+  list: Route[]; /** routes on the pages before */ first: number; hold: number; pace: Pace | undefined; back: (r: Route) => Route | undefined; start: string; now: Date;
   onOpen: (r: Route) => void; onSkip: (name: string) => void;
 }) {
   return (
@@ -87,7 +81,7 @@ export function RouteList({ list, hold, pace, back, start, now, onOpen, onSkip }
           return (
             <li key={routeKey(r)} onClick={() => onOpen(r)} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 5.5rem" }}
               className={`inset-panel cursor-pointer px-3 py-2.5 transition-colors hover:border-accent/50 hover:bg-elevated/40 ${COLS}`}>
-              <span className="hidden text-right font-mono text-xs text-muted tabular-nums lg:block">{i + 1}</span>
+              <span className="hidden text-right font-mono text-xs text-muted tabular-nums lg:block">{first + i + 1}</span>
               <div className="min-w-0">
                 <button type="button" aria-label={`Open ${name}`} onClick={(e) => { e.stopPropagation(); onOpen(r); }} className="block w-full min-w-0 rounded text-left text-sm font-medium">
                   <span className="block truncate">{r.at?.name ?? r.buy.term}{r.at && <span className="ml-1.5 text-xs font-normal text-muted">{r.at.sys}</span>}</span>

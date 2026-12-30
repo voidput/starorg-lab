@@ -24,7 +24,7 @@ highest** (of the last month), and every route shows its profit three ways:
 | Best | the lowest price | the highest price |
 | Last report | the last report | the last report |
 
-The rail picks which one ranks the routes (mean by default); worst and best are always shown beside it.
+**Prices, time & risk** picks which one ranks the routes (mean by default); worst and best are always shown beside it.
 
 ## Data
 
@@ -71,6 +71,12 @@ under it, the round's time, and the best load for the way back (`wayBack`, any c
 pay an hour. Above the list: the best overall, the most per hour, and the surest (the highest worst-price profit with
 no jump, thin price or unreported demand). A cross on a commodity leaves it out of every route.
 
+The page is in tabs so that little needs scrolling: Routes, Round trips, Prices (any commodity, first the one filtered
+by or the best route's) and About (how it is counted, the source). Routes come in pages sized to the window. There
+is no side panel: the ship, hold, money, commodity and places are on a bar at the top, the rest behind **Filters** and
+**Prices, time & risk**. Every filter set there shows as a chip on the bar that removes it (on a phone the commodity
+and places are among the filters too). Round trips are worked out only once their tab was opened.
+
 What a route leaves out or marks:
 
 - **No contraband** (on by default, `legal=0` turns it off): commodities in `illegal` are left out, unless both places
@@ -82,7 +88,7 @@ What a route leaves out or marks:
 
 ## One route opened
 
-A row, a pick or a leg of a round trip opens the route view (`RouteDetail.tsx`, worked out in `detail.ts`): buy, fly,
+A row, a pick or a leg of a round trip opens the route view (`RouteDetail.tsx`, worked out in `detail.ts`), in the tabs Run, Hold, Ships and Other buyers: buy, fly,
 sell and the way back as a timeline with each commodity's boxes, month range, stock and demand; the money and where the
 time goes; what the figures rest on; up to four other buyers of the load (`others`); the load in the ship's grids
 (`stow`, drawn by the cargo page's `Scene`); and the same goods in every ship that can load there (`compare`; Wikelo's
@@ -124,7 +130,7 @@ A round is one full turn of a route: auto-load, quantum out, unload, quantum bac
   the largest box that both terminals trade the commodity in and the ship's grids take, at both ends. `unload=0` leaves
   the unloading out. The auto-loading fee (base plus per box, same record) is taken off every profit, and a route that
   no longer pays is dropped. Fuel and landing are not counted.
-- **Not in the game files, so editable** (rail, "Round time"): seconds at each stop (landing or docking, terminal,
+- **Not in the game files, so editable** ("Prices, time & risk"): seconds at each stop (landing or docking, terminal,
   take-off, atmosphere; default 300) and seconds per jump point (default 240, about what players time a jump at). Links carry them as `stop`, `tunnel`.
 - **Per hour** = profit at the chosen price / round seconds x 3600.
 - **Best overall** (`scoreOf`), in the order of what counts: profit, then jumps, then distance and stops.
@@ -132,7 +138,7 @@ A round is one full turn of a route: auto-load, quantum out, unload, quantum bac
   than a tie-break (ten times the time costs a fifth). A route that loses at the month's worst prices ranks below
   every one that does not; a route whose distance the map cannot give has no time and ranks last, under this and
   under per hour.
-- **Trust**: x (1 - jump risk) for every jump to another system (rail field "Jump risk", default 40 %, link key
+- **Trust**: x (1 - jump risk) for every jump to another system (field "Jump risk", default 40 %, link key
   `jump`), x 0.9 for every quantum hop of a flight after its first, x 0.8 for **thin** prices, and x 0.8 when a buyer
   has no demand reported. The jump cut is a
   chosen setting: piracy and how dangerous a system is are not in the data. Thin = one price all month at both ends,
@@ -215,6 +221,7 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `legal` | `0` = show contraband too |
 | `known` | `1` = only buyers with a reported demand |
 | `unload` | `0` = do not count the unloading time |
+| `tab` | `trips`, `prices` or `about`; absent = routes. Alone it keeps the saved settings |
 | `open` | opens a route: its first commodity's name; send `from` and `to` with it. Read once, not kept |
 
 Every key is optional. A link with any of them is a whole view: what it leaves out is the default, the saved view

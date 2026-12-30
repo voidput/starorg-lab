@@ -29,7 +29,7 @@ Static single-page app (Vite, React, TypeScript). No backend. Deployed to GitHub
 | `src/lib/spin.ts` | Places that turn with a body: `turned` positions for a set of turns, `nearestMarker` to a place, `hostOf` and `carried` for a ship at rest in a zone, `holdWindow`, `turnFrom` a position read in game and `turnMiss`, how far that reading can be from the place at best. |
 | `src/lib/view.ts` | Depth for the flat map: `frontSpan`, the part of a line passing in front of a sphere, and `behind` for a point. |
 | `src/lib/fleet.ts` | Several ships on one leg: `planFleet` gives each a role and a `Leg`; `entryPoints` and `ownHold` say where a snare leaves its catch and whether a dampener reaches it. |
-| `src/components/Tabs.tsx` | `TabList` / `TabPanel`: the left rail and the result tabs. One tab stop, arrow keys move. |
+| `src/ui/Tabs.tsx` | `TabList` / `TabPanel`: the left rail and the result tabs. One tab stop, arrow keys move. |
 | `src/lib/showlocation.ts` | Parse pasted in-game coordinates. |
 | `src/lib/hits.ts` | `snareHits`: the planner in reverse. Every destination with a route crossing a snare at a given point, by traffic weight, on the last run or the run to a stop-over. Shown in Scout for a pasted position. |
 | `src/components/MapView.tsx` | Canvas 2D map with an orthographic camera (pan, zoom, yaw, pitch). |

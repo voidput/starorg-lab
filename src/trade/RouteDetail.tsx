@@ -7,6 +7,7 @@ import { baysOf, planOf, type Ship as CargoShip } from "../cargo/model.ts";
 import { Button } from "../ui/Button.tsx";
 import { Note } from "../ui/Card.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
+import { TabList, TabPanel } from "../ui/Tabs.tsx";
 import { Tag } from "../ui/Tag.tsx";
 import { compare, demandShare, others, stockShare, stow, there, type Hauler } from "./detail.ts";
 import {
@@ -17,7 +18,7 @@ import { dayText, hourText, isOld, PART_COLOR, RiskTag, riskWhy, short, signed }
 import { CAP_TITLE, HoldBar } from "./RouteList.tsx";
 
 const Scene = lazy(() => import("../cargo/Scene.tsx").then((m) => ({ default: m.Scene })));
-const SHOWN = 8;
+const SHOWN = 20;
 
 const Row = ({ label, children, title }: { label: ReactNode; children: ReactNode; title?: string }) => (
   <div className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1.5 text-sm last:border-0" title={title}><dt className="text-muted">{label}</dt><dd className="m-0 text-right font-mono tabular-nums">{children}</dd></div>
@@ -88,6 +89,7 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
 }) {
   const [copied, setCopied] = useState(false);
   const [all, setAll] = useState(false);
+  const [tab, setTab] = useState<"run" | "hold" | "ships" | "buyers">("run");
   const from = r.at?.name ?? r.buy.term, to = r.to?.name ?? r.sell.term, parts = partsOf(r);
   const both = back && there(r, back, pace);
   const held = useMemo(() => {
@@ -116,9 +118,12 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
               <D.Close aria-label="Close" className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted hover:bg-elevated/60 hover:text-fg pointer-coarse:h-11 pointer-coarse:w-11"><X aria-hidden className="h-4 w-4" /></D.Close>
             </div>
           </header>
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain p-3 sm:p-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
-              <ol className="m-0 flex list-none flex-col gap-2 p-0 max-lg:order-2">
+          <TabList name="trade-route" label="Route" className="flex shrink-0 gap-5 overflow-x-auto border-b border-line-soft px-4" value={tab} onChange={setTab}
+            tabs={[{ id: "run", label: "Run" }, { id: "hold", label: "Hold" }, { id: "ships", label: "Ships", badge: ships.length }, { id: "buyers", label: "Other buyers", badge: buyers.length }]} />
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
+            <TabPanel name="trade-route" id={tab}>
+            {tab === "run" && <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+              <ol className="m-0 flex list-none flex-col gap-2 p-0">
                 <Stop kind="Buy" name={from} sys={r.at?.sys}>
                   <Goods parts={parts} side="buy" ship={pace?.box ?? 0} now={now} />
                   <div className="mt-2"><HoldBar r={r} hold={ask.scu} /><p className="m-0 mt-1 font-mono text-xs text-muted tabular-nums">{num(r.units)} of {num(ask.scu)} SCU{r.cap !== "hold" && <span className="font-sans"> · {CAP_TITLE[r.cap].toLowerCase()}</span>}</p></div>
@@ -135,31 +140,8 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
                   </Stop>
                 )}
               </ol>
-              <section className="inset-panel p-3 max-lg:order-3">
-                <SectionHeading as="h3" action={<RiskTag x={r} />}>What it rests on</SectionHeading>
-                <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-sm marker:text-muted">
-                  {riskWhy(r).map((w) => <li key={w}>{w}</li>)}
-                  {contraband.map((p) => <li key={p.commodity} className="text-warning-ink">{p.commodity} is contraband under {market.illegal![p.commodity.toLowerCase()].join(", ")}</li>)}
-                </ul>
-                {(r.at || r.to) && <div className="mt-2 flex flex-wrap gap-1.5">{[r.at, r.to].map((s) => s && <Button key={s.id} size="xs" onClick={() => onAvoid(s.id)}>Avoid {s.name}</Button>)}</div>}
-              </section>
-              {buyers.length > 0 && (
-                <div className="max-lg:order-5"><Panel title="If they will not take it">
-                  <ul className="m-0 list-none p-0">
-                    {buyers.map((b) => (
-                      <li key={b.spot.id} className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1.5 text-sm last:border-0">
-                        <span className="min-w-0"><span className="block truncate">{b.spot.name} <span className="text-xs text-muted">{b.spot.sys}</span></span>
-                          <span className="block text-xs text-muted">{b.dist !== undefined && b.dist > 0 ? `${fmtDist(b.dist)} on from ${to} · ` : ""}{b.units < r.units ? `takes ${num(b.units)} of ${num(r.units)} SCU` : b.unsure ? "demand not reported" : "takes all of it"}</span></span>
-                        <span className={`shrink-0 font-mono tabular-nums ${b.profit < 0 ? "text-critical-ink" : ""}`} title="Profit of the run sold there, whatever is left over counted as lost">{signed(b.profit)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Note>Profit if the load is sold there instead; what a place does not take counts as lost.</Note>
-                </Panel></div>
-              )}
-            </div>
-            <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
-              <section className="inset-panel p-3 max-lg:order-1">
+              <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
+              <section className="inset-panel p-3 max-lg:order-first">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="m-0 font-mono text-3xl font-semibold text-nominal-ink tabular-nums">{hourText(r.profit, r.secs)}<span className="ml-2 font-sans text-sm font-normal text-muted">aUEC an hour, flying back empty</span></p>
                 </div>
@@ -183,30 +165,39 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
                   </>
                 )}
               </section>
-              <section className="inset-panel min-w-0 p-3 max-lg:order-4">
+              <section className="inset-panel p-3">
+                <SectionHeading as="h3" action={<RiskTag x={r} />}>What it rests on</SectionHeading>
+                <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-sm marker:text-muted">
+                  {riskWhy(r).map((w) => <li key={w}>{w}</li>)}
+                  {contraband.map((p) => <li key={p.commodity} className="text-warning-ink">{p.commodity} is contraband under {market.illegal![p.commodity.toLowerCase()].join(", ")}</li>)}
+                </ul>
+                {(r.at || r.to) && <div className="mt-2 flex flex-wrap gap-1.5">{[r.at, r.to].map((s) => s && <Button key={s.id} size="xs" onClick={() => onAvoid(s.id)}>Avoid {s.name}</Button>)}</div>}
+              </section>
+              </div>
+            </div>}
+            {tab === "hold" && <section className="inset-panel min-w-0 p-3">
                 <SectionHeading as="h3" action={ship && <span className="font-mono text-xs text-muted tabular-nums">{num(r.units)} / {num(ship.raw.scu)} SCU</span>}>{ship ? `In the ${ship.name}` : "In the hold"}</SectionHeading>
                 {held && ship ? <>
-                  <Suspense fallback={<div className="h-64 rounded-lg bg-void/60 sm:h-72" />}>
-                    <Scene ships={held.ships} label={`The load in the cargo grids of the ${ship.name}`} className="h-64 w-full overflow-hidden rounded-lg sm:h-72" />
+                  <Suspense fallback={<div className="h-[max(16rem,calc(100dvh-25rem))] rounded-lg bg-void/60" />}>
+                    <Scene ships={held.ships} label={`The load in the cargo grids of the ${ship.name}`} className="h-[max(16rem,calc(100dvh-25rem))] w-full overflow-hidden rounded-lg" />
                   </Suspense>
                   <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs">
                     {parts.map((p, i) => <li key={p.commodity} className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: PART_COLOR[i % PART_COLOR.length] }} />{p.commodity}
                       <span className="font-mono text-muted tabular-nums">{held.counts[i].map((n, k) => (n ? `${n} × ${[1, 2, 4, 8, 16, 24, 32][k]}` : "")).filter(Boolean).reverse().join(", ")}</span></li>)}
                   </ul>
                   {pace && held.left === 0 && parts.some((p, i) => held.counts[i].reduce((x, n) => x + n, 0) > split(p.units, boxOf(p, pace.box)).reduce((x, [, n]) => x + n, 0)) && (
-                    <p className="m-0 mt-1 text-xs text-warning-ink">Not every box of the largest size fits: filling the hold takes smaller ones. The time and fee above count the largest, so loading takes longer and costs a little more.</p>
+                    <p className="m-0 mt-1 text-xs text-warning-ink">Not every box of the largest size fits: filling the hold takes smaller ones. The time and fee under Run count the largest, so loading takes longer and costs a little more.</p>
                   )}
                   {held.left > 0 && <p className="m-0 mt-1 text-xs text-warning-ink">{num(held.left)} SCU found no room in the grids in these boxes.</p>}
                   <Note>One way to load it. The grids stand side by side; where each sits in the ship is not in the data.</Note>
-                </> : <p className="m-0 text-sm text-muted">Pick a ship to see the load in its grids. The ships below can be picked too.</p>}
-              </section>
-              {ships.length > 0 && (
-                <div className="max-lg:order-6"><Panel title="The same run in other ships" aside={mine >= 0 ? <Tag tone="info">yours is {mine + 1} of {ships.length}</Tag> : undefined}>
-                  <ol className="m-0 flex list-none flex-col gap-1 p-0">
+                </> : <p className="m-0 text-sm text-muted">Pick a ship to see the load in its grids. The Ships tab has them too.</p>}
+              </section>}
+            {tab === "ships" && (ships.length > 0 ? <Panel title="The same run in other ships" aside={mine >= 0 ? <Tag tone="info">yours is {mine + 1} of {ships.length}</Tag> : undefined}>
+                  <ol className="m-0 list-none gap-x-6 p-0 lg:columns-2">
                     {shown.map((s) => {
                       const n = ships.indexOf(s);
                       return (
-                        <li key={s.id}>
+                        <li key={s.id} className="mb-1 break-inside-avoid">
                           <button type="button" onClick={() => onShip(s.id)} aria-pressed={n === mine} title={`Work the page out for the ${s.name}: ${auec(s.route.profit)} in ${fmtTime(s.route.secs)}`}
                             className={`relative flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-md px-2 text-left text-[13px] hover:bg-elevated/60 pointer-coarse:min-h-11 ${n === mine ? "outline outline-1 outline-accent" : ""}`}>
                             <span aria-hidden className="absolute inset-y-0 left-0 rounded-md bg-accent/20" style={{ width: `${(s.hour / ships[0].hour) * 100}%` }} />
@@ -220,9 +211,20 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
                   </ol>
                   {ships.length > SHOWN && <Button className="mt-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${ships.length}`}</Button>}
                   <Note>aUEC an hour with the same goods between these two places, each with its own hold, drive and box sizes, where it can load.</Note>
-                </Panel></div>
-              )}
-            </div>
+                </Panel> : <p className="m-0 text-sm text-muted">No ship can load at both places.</p>)}
+            {tab === "buyers" && (buyers.length > 0 ? <Panel title="If they will not take it">
+                  <ul className="m-0 list-none p-0">
+                    {buyers.map((b) => (
+                      <li key={b.spot.id} className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1.5 text-sm last:border-0">
+                        <span className="min-w-0"><span className="block truncate">{b.spot.name} <span className="text-xs text-muted">{b.spot.sys}</span></span>
+                          <span className="block text-xs text-muted">{b.dist !== undefined && b.dist > 0 ? `${fmtDist(b.dist)} on from ${to} · ` : ""}{b.units < r.units ? `takes ${num(b.units)} of ${num(r.units)} SCU` : b.unsure ? "demand not reported" : "takes all of it"}</span></span>
+                        <span className={`shrink-0 font-mono tabular-nums ${b.profit < 0 ? "text-critical-ink" : ""}`} title="Profit of the run sold there, whatever is left over counted as lost">{signed(b.profit)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Note>Profit if the load is sold there instead; what a place does not take counts as lost.</Note>
+                </Panel> : <p className="m-0 text-sm text-muted">No other place on the map is reported to buy this load.</p>)}
+            </TabPanel>
           </div>
         </D.Content>
       </D.Portal>
