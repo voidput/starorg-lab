@@ -19,7 +19,9 @@ The "My ships" button in the top bar loads the ships a player has. Every page wi
 
 The list holds ship names, nothing else: no counts, prices, pledges or codes. It stays in the browser
 (`localStorage`, `lab:myships:v1`). Never put it in an address, a request, a log or a copied link; for the same reason
-the "my ships" filter is not part of a page's address. A ship the player picks on a page is in that page's link, as
+the "my ships" filter is not part of a page's address. Do not load a file per ship on the list
+either, a picture for example: the requests would name the fleet. The filtered ship list takes its pictures from
+`public/hull-sheet.webp`, one file with every hull. A ship the player picks on a page is in that page's link, as
 before. The trade page keeps its own list of cargo ships beside this one, also in the browser only.
 
 ## Messages with RSI+

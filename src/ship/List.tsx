@@ -10,8 +10,8 @@ import { Filter, FilterBar } from "../ui/FilterBar.tsx";
 import { useMyIds } from "../shared/myShips.ts";
 import { MyShipsFilter } from "../ui/MyShips.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
-import { Thumb } from "./Art.tsx";
-import { hullOf, type HullFile } from "./art.ts";
+import { SheetThumb, Thumb } from "./Art.tsx";
+import { hullOf, sheetOrder, type HullFile } from "./art.ts";
 import { figure, ShipLink } from "./bits.tsx";
 import { findShips, metric, valueOf, type Find, type ShipRow } from "./model.ts";
 
@@ -26,6 +26,8 @@ export function ShipList({ rows, hulls, channel, onOpen }: { rows: ShipRow[]; hu
   const late = useDeferredValue(f);
   const ids = useMyIds(rows), [own, setOwn] = useState(false), mine = own && ids.size > 0;
   const list = useMemo(() => { const all = findShips(rows, mine ? { ...late, special: true } : late); return mine ? all.filter((r) => ids.has(r.id)) : all; }, [rows, late, mine, ids]);
+  // own ships come out of one sheet: a picture each would tell the server which ones they are
+  const order = useMemo(() => sheetOrder(hulls), [hulls]);
   const makers = useMemo(() => [...new Set(rows.map((r) => r.maker))].sort(), [rows]);
   const sizes = useMemo(() => [...new Set(rows.flatMap((r) => (r.size === null ? [] : [r.size])))].sort((a, b) => a - b), [rows]);
   // a page of cards at a time: the whole list is a long way down on a phone
@@ -55,7 +57,8 @@ export function ShipList({ rows, hulls, channel, onOpen }: { rows: ShipRow[]; hu
         {shown.map((r) => (
           <li key={r.id} className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_7rem] sm:[contain-intrinsic-size:auto_13rem]">
             <ShipLink r={r} channel={channel} onOpen={onOpen} className="inset-panel group grid h-full grid-cols-[minmax(0,1fr)_6rem] items-center gap-x-3 p-3 sm:block no-underline transition-colors hover:border-accent/60">
-              <span className="bg-tactical-grid order-last flex h-20 items-center justify-center rounded-md sm:mb-2 sm:h-24"><Thumb hull={hullOf(hulls, r.id)} className="h-full max-w-full transition-transform duration-300 ease-out group-hover:scale-105" /></span>
+              <span className="bg-tactical-grid order-last flex h-20 items-center justify-center rounded-md sm:mb-2 sm:h-24">{mine ? <SheetThumb hull={hullOf(hulls, r.id)} order={order} />
+                : <Thumb hull={hullOf(hulls, r.id)} className="h-full max-w-full transition-transform duration-300 ease-out group-hover:scale-105" />}</span>
               <span className="block min-w-0">
               <span className="block truncate text-sm font-semibold text-fg group-hover:text-accent-300" title={r.name}>{r.name}</span>
               <span className="block truncate text-xs text-muted">{[r.role, r.size !== null && `size ${r.size}`].filter(Boolean).join(" · ")}</span>

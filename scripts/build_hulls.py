@@ -1,4 +1,5 @@
-"""Ship pictures for the ship pages: public/hulls/<id>/{hero,side,top,front,thumb}.webp and public/hulls.json.
+"""Ship pictures for the ship pages: public/hulls/<id>/{hero,side,top,front,thumb}.webp public/hulls.json and
+public/hull-sheet.webp.
 
 Source: the 2D hologram renders of Hullprint (../hullprint/site/ships, the StarOrg ship-ID trainer; how they are made:
 its README). This only trims, colours and shrinks them. No 3D model is read or published.
@@ -50,10 +51,30 @@ def one(job: tuple[str, str, str]) -> tuple[str, float]:
     return Path(dst).name, round(ratio, 3)
 
 
+def sheet() -> None:
+    """public/hull-sheet.webp: the small picture of every hull in one file, in the order of the folder names. The "my ships"
+    filter shows these, so that the browser does not ask for the pictures of exactly the ships a player has."""
+    index = json.loads((ROOT / "public/hulls.json").read_text())
+    dirs = sorted({d for d, _ in index.values()})
+    w, h, cols = 160, 96, 14  # SHEET in src/ship/art.ts
+    out = Image.new("RGBA", (w * cols, h * -(-len(dirs) // cols)))
+    for i, d in enumerate(dirs):
+        im = Image.open(ROOT / f"public/hulls/{d}/thumb.webp").convert("RGBA")
+        im.thumbnail((w - 8, h - 4), Image.LANCZOS)
+        out.paste(im, (i % cols * w + (w - im.width) // 2, i // cols * h + (h - im.height) // 2))
+    path = ROOT / "public/hull-sheet.webp"
+    out.save(path, quality=58, alpha_quality=60, method=6)
+    print(f"{path.name}: {len(dirs)} hulls, {out.width}x{out.height}, {path.stat().st_size / 1e3:.0f} KB")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", type=Path, default=Path.home() / "git/hullprint/site/ships")
-    src = ap.parse_args().src
+    ap.add_argument("--sheet", action="store_true", help="only write hull-sheet.webp from the pictures that are there")
+    args = ap.parse_args()
+    if args.sheet:
+        return sheet()
+    src = args.src
     have = {p.name for p in src.iterdir() if (p / "fq_lo_holo.webp").exists()}
     ships = [s[0] for s in json.loads((ROOT / "public/ship-names.json").read_text())["ships"]]
     art = {}
@@ -67,6 +88,7 @@ def main():
         ratio = dict(ex.map(one, [(str(src / a), str(out / a), a) for a in used]))
     index = {s: [a, ratio[a]] for s, a in art.items() if a}
     (ROOT / "public/hulls.json").write_text(json.dumps(index, separators=(",", ":")) + "\n")
+    sheet()
     size = sum(f.stat().st_size for f in out.rglob("*.webp"))
     print(f"{len(index)} ships on {len(used)} hulls, {size / 1e6:.1f} MB; without a picture: {', '.join(s for s in ships if s not in index)}")
 

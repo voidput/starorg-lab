@@ -40,6 +40,9 @@ other ships this one equals or beats. A gun, hold or drive the ship lacks counts
 `~/git/hullprint/site/ships` (`--src` for another place). A special edition without renders of its own shows the hull its
 id starts with, and the page says so. Ships without any render get "No picture of this ship yet".
 
+`public/hull-sheet.webp` has the small picture of every hull in one file, for the "my ships" filter
+([why](my-ships.md)). `build_hulls.py --sheet` writes only that file.
+
 The length and height lines in the side view appear only when the game's box has the proportions of the picture. Some
 boxes are measured with wings or legs in another position, or have their axes swapped.
 

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { cn } from "../ui/tokens.ts";
-import { boxFits, paintPixels, picture, type Hull, type HullFile, type Paint, type PaintFile } from "./art.ts";
+import { boxFits, paintPixels, picture, SHEET, sheetCell, type Hull, type HullFile, type Paint, type PaintFile } from "./art.ts";
 
 export interface Art { hulls: HullFile | null; paints: PaintFile | null }
 /** both files, once a page; a missing one only leaves its pictures out */
@@ -62,6 +62,12 @@ export function PaintedHull({ dir, paint, width, label, className }: { dir: stri
 
 export function Thumb({ hull, className }: { hull: Hull | undefined; className?: string }) {
   return hull ? <img src={picture(hull.dir, "thumb")} alt="" loading="lazy" decoding="async" className={cn("object-contain", className)} /> : null;
+}
+
+/** the same picture out of the one sheet of all hulls: for lists of the player's own ships (docs/my-ships.md) */
+export function SheetThumb({ hull, order }: { hull: Hull | undefined; order: string[] }) {
+  const cell = hull && sheetCell(order, hull.dir);
+  return cell ? <span aria-hidden className="block w-full max-w-40" style={{ aspectRatio: `${SHEET.w} / ${SHEET.h}`, backgroundImage: `url(${import.meta.env.BASE_URL}hull-sheet.webp)`, backgroundSize: cell.size, backgroundPosition: cell.position }} /> : null;
 }
 
 export function Swatch({ paint, className }: { paint: Paint; className?: string }) {

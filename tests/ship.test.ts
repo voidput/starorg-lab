@@ -2,7 +2,7 @@
 // Run: node --no-warnings tests/ship.test.ts
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { shipPage } from "../src/shared/shipPage.ts";
-import { boxFits, hullOf, paintPixels, paintsOf, type HullFile, type PaintFile } from "../src/ship/art.ts";
+import { boxFits, hullOf, SHEET, sheetCell, sheetOrder, paintPixels, paintsOf, type HullFile, type PaintFile } from "../src/ship/art.ts";
 import {
   addressOf, AXES, buildShips, family, findShips, METRICS, metric, parseState, peersOf, placeOf, resolveShip, rivals, shapeOf, shipNames, standouts, stateIn, toolLinks, toQuery, valueOf, type Files,
 } from "../src/ship/model.ts";
@@ -13,6 +13,8 @@ const load = (f: string) => JSON.parse(readFileSync(new URL(`../public/${f}`, im
 const files: Files = { cd: { L: load("loadout.json"), T: load("ttk.json") }, cargo: load("cargo.json"), repair: load("repair.json"), rrr: load("rrr.json") };
 const rows = buildShips(files), get = (id: string) => rows.find((r) => r.id === id)!;
 
+/** size of a WebP with alpha (VP8X header) */
+const webpSize = (f: string) => { const b = readFileSync(new URL(`../public/${f}`, import.meta.url)); return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)]; };
 // the join
 ok(rows.length > 200 && new Set(rows.map((r) => r.id)).size === rows.length, `every ship once (${rows.length})`);
 ok(!rows.some((r) => /^(probe_|EAObjective|Orbital_Sentry)/.test(r.id)), "satellites, sentries and props have no page");
@@ -76,6 +78,9 @@ ok(Object.values(paints.ships).flat().every((i) => paints.paints[i]?.slice(1, 4)
 const served = readdirSync(new URL("../public/", import.meta.url), { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
 ok(!served.some((f) => /\.(glb|gltf|stl|obj|fbx|blend|ply|3mf|usd[acz]?|dae|cga|cgf|skin)$/i.test(f.name)), "no 3D model file is served");
 ok(served.filter((f) => /[\\/]hulls([\\/]|$)/.test(f.parentPath)).every((f) => /^(hero|side|top|front|thumb|lit|zones)\.webp$/.test(f.name)), "public/hulls holds only the known flat pictures");
+const order = sheetOrder(hulls), dim = webpSize("hull-sheet.webp");
+ok(dim[0] === SHEET.w * SHEET.cols && dim[1] === SHEET.h * Math.ceil(order.length / SHEET.cols), "the sheet of all hulls has a cell for each (build_hulls.py --sheet)");
+ok(sheetCell(order, order[0])?.position === "0% 0%" && sheetCell(order, order[SHEET.cols - 1])?.position === "100% 0%" && !sheetCell(order, "nope"), "cells are found by folder name");
 const looks = paintsOf(paints, "DRAK_Cutlass_Black");
 ok(looks[0].name === "Factory look" && looks.some((l) => l.name === "Cutlass Coalfire" && l.colours[1] === "aa0000"), "the Cutlass Black's looks");
 ok(paintsOf(paints, "nope").length === 0 && hullOf(null, "x") === undefined, "unknown ships have no picture and no paints");

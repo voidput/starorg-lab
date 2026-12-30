@@ -16,6 +16,18 @@ export function paintsOf(f: PaintFile | null, id: string): Paint[] {
 }
 export const picture = (dir: string, view: string) => `${import.meta.env.BASE_URL}hulls/${dir}/${view}.webp`;
 
+/** hull-sheet.webp holds the small picture of every hull (scripts/build_hulls.py): cells of w x h px, `cols` a row, by
+ *  folder name. One file for all, so asking for it does not tell the server which ships are looked at. */
+export const SHEET = { w: 160, h: 96, cols: 14 };
+export const sheetOrder = (f: HullFile | null): string[] => [...new Set(Object.values(f ?? {}).map(([d]) => d))].sort();
+/** background-size and background-position of a hull's cell, in percent so that any width works */
+export function sheetCell(order: string[], dir: string): { size: string; position: string } | undefined {
+  const i = order.indexOf(dir), rows = Math.ceil(order.length / SHEET.cols);
+  if (i < 0) return undefined;
+  const at = (n: number, of: number) => (of > 1 ? (n / (of - 1)) * 100 : 0);
+  return { size: `${SHEET.cols * 100}% ${rows * 100}%`, position: `${at(i % SHEET.cols, SHEET.cols)}% ${at(Math.floor(i / SHEET.cols), rows)}%` };
+}
+
 /** length and height lines go on the side view only when the game's box matches the picture: some boxes are measured with
  *  wings or legs folded the other way, or have their axes swapped */
 export const boxFits = (h: Hull, dim: [number, number, number] | null) => !!dim && Math.abs(h.ratio / (dim[1] / dim[2]) - 1) < 0.2;
