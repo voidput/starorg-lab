@@ -115,6 +115,11 @@ time goes; what the figures rest on; up to four other buyers of the load (`other
 editions are left out, a click picks the ship). The Hold tab has its own ship picker, the player's ships first. `stow` breaks boxes that find no room into smaller ones, so the hold can
 show smaller boxes than the timing counts. The copied link has `open`.
 
+Under each commodity in the Buy step a slider (up to the last reported stock) and a number (up to the room in the hold)
+set how much is bought, for a terminal that has less or more than reported. `resize` works out cost, profit, fee, time,
+the way back, the other buyers and the hold for it; the Ships tab stays with the plan. The amounts are not saved or in
+the link, and go back to the plan when the plan changes (another ship, price or list).
+
 ## My ships
 
 The tab (`Fleet.tsx`) lists up to 60 ships a player has and the best round of each (`plan.ts`) with the page's money

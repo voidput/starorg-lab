@@ -1,19 +1,21 @@
 // One route opened from the trade page: the run as a timeline (buy, fly, sell, the way back), the money and the time it
 // takes, the load in the ship's grids in 3D, what the figures rest on, other buyers, and the same run in other ships.
 import * as D from "@radix-ui/react-dialog";
+import * as Sl from "@radix-ui/react-slider";
 import { ArrowRight, Link2, Target, X } from "lucide-react";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { baysOf, planOf, type Ship as CargoShip } from "../cargo/model.ts";
 import { Button } from "../ui/Button.tsx";
 import { Note } from "../ui/Card.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
+import { NumberField } from "../ui/NumberField.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { TabList, TabPanel } from "../ui/Tabs.tsx";
 import { Tag } from "../ui/Tag.tsx";
-import { compare, demandShare, investAt, marginOf, others, stockShare, stow, there, type Hauler } from "./detail.ts";
+import { compare, demandShare, investAt, marginOf, others, resize, stockShare, stow, there, type Hauler } from "./detail.ts";
 import {
-  auec, BASIS_LABEL, boxOf, demandOf, fmtDist, fmtHops, fmtTime, loadSecs, num, partsOf, split, stockOf,
-  type Ask, type Market, type Offer, type Pace, type Part, type Route, type World,
+  auec, BASIS_LABEL, boxOf, buyAt, demandOf, fmtDist, fmtHops, fmtTime, loadSecs, num, partsOf, sellAt, split, stockOf,
+  type Ask, type Basis, type Market, type Offer, type Pace, type Part, type Route, type World,
 } from "./model.ts";
 import { dayText, hourText, isOld, MARGIN_TIP, PART_COLOR, percent, RiskTag, riskWhy, short, signed } from "./bits.tsx";
 import { CAP_TITLE, HoldBar } from "./RouteList.tsx";
@@ -64,19 +66,36 @@ function Legs({ route, back }: { route: Route; back: Route | undefined }) {
   );
 }
 
-function Goods({ parts, side, ship, now }: { parts: Part[]; side: "buy" | "sell"; ship: number; now: Date }) {
+/** how much of a commodity is bought: a slider up to the last reported stock, and a number up to the room in the hold */
+function Amount({ p, planned, room, step, onChange }: { p: Part; planned: number; room: number; step: number; onChange: (units: number) => void }) {
+  const top = Math.min(Math.max(planned, p.units, stockOf(p.buy)), Math.max(room, p.units));
+  const set = (n: number) => onChange(Math.min(Math.max(0, n), room));
+  return (
+    <div className="mt-2 flex items-center gap-3 pl-4.5">
+      <Sl.Root value={[p.units]} min={0} max={Math.max(top, step)} step={step} onValueChange={([n]) => set(n)} className="relative flex h-8 min-w-0 flex-1 touch-none items-center select-none pointer-coarse:h-11">
+        <Sl.Track className="relative h-1 grow rounded-full bg-elevated"><Sl.Range className="absolute h-full rounded-full bg-accent" /></Sl.Track>
+        <Sl.Thumb aria-label={`${p.commodity} to buy`} aria-valuetext={`${num(p.units)} SCU`} className="touch-target block h-4 w-4 rounded-full border-2 border-accent bg-fg shadow-glow-sm transition-transform hover:scale-110" />
+      </Sl.Root>
+      <NumberField aria-label={`SCU of ${p.commodity} to buy`} value={p.units || null} placeholder="0" min={0} max={room} step={step} onValueChange={(n) => set(n ?? 0)} className="w-20 shrink-0" />
+      <span className="text-xs text-muted">SCU</span>
+    </div>
+  );
+}
+
+function Goods({ parts, side, ship, now, basis, amount }: { parts: Part[]; side: "buy" | "sell"; ship: number; now: Date; basis: Basis; /** the control under a commodity's name */ amount?: (p: Part) => ReactNode }) {
   return (
     <ul className="m-0 list-none p-0">
       {parts.map((p, i) => {
-        const o = side === "buy" ? p.buy : p.sell, money = side === "buy" ? p.cost : p.cost + p.profit, reported = side === "buy" ? stockOf(o) : demandOf(o);
+        const o = side === "buy" ? p.buy : p.sell, price = side === "buy" ? buyAt(o, basis) : sellAt(o, basis), money = p.units * price, reported = side === "buy" ? stockOf(o) : demandOf(o);
         const share = side === "buy" ? stockShare(p) : demandShare(p);
         return (
           <li key={p.commodity} className="border-b border-line-soft py-2 last:border-0">
             <div className="flex items-baseline justify-between gap-3">
               <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: PART_COLOR[i % PART_COLOR.length] }} /><span className="min-w-0 truncate">{p.commodity}</span></span>
-              <span className="shrink-0 font-mono text-sm tabular-nums"><span className="text-muted">{num(p.units)} × {num(money / p.units)} = </span><b className="font-semibold">{num(money)}</b></span>
+              <span className="shrink-0 font-mono text-sm tabular-nums"><span className="text-muted">{num(p.units)} × {num(price)} = </span><b className="font-semibold">{num(money)}</b></span>
             </div>
-            <p className="m-0 mt-1 pl-4.5 font-mono text-xs text-muted tabular-nums">{split(p.units, boxOf(p, ship)).map(([s, n]) => `${n} × ${s}`).join(", ")} SCU</p>
+            {amount?.(p)}
+            <p className="m-0 mt-1 pl-4.5 font-mono text-xs text-muted tabular-nums">{p.units ? `${split(p.units, boxOf(p, ship)).map(([s, n]) => `${n} × ${s}`).join(", ")} SCU` : <span className="font-sans">None bought</span>}</p>
             <Prices o={o} side={side} />
             <p className="m-0 mt-1 pl-4.5 text-xs text-muted">
               {reported ? <>{side === "buy" ? "Stock" : "Takes"} {num(reported)} SCU{side === "buy" && o.stockLow > 0 && o.stockLow < o.stock && <span className="text-warning-ink"> · down to {num(o.stockLow)} this month</span>}{share !== undefined && share > 0.8 && <span className="text-warning-ink"> · this load is {Math.round(share * 100)} % of it</span>}</>
@@ -104,7 +123,7 @@ function Stop({ kind, name, sys, children, last }: { kind: string; name: string;
 }
 
 export interface DetailShip { raw: CargoShip; name: string; limit: boolean }
-export function RouteDetail({ route: r, back, market, world, ask, pace, ship, haulers, fleet, now, onClose, onOnly, onShip, onAvoid, onOpen, link }: {
+export function RouteDetail({ route: plan, back, market, world, ask, pace, ship, haulers, fleet, now, onClose, onOnly, onShip, onAvoid, onOpen, link }: {
   route: Route; back: Route | undefined; market: Market; world: World; ask: Ask; pace: Pace | undefined;
   /** the ship picked, with its modules in; none = the hold was typed in */
   ship: DetailShip | undefined; haulers: Hauler[]; /** ids of the ships the player has */ fleet: string[]; now: Date;
@@ -115,6 +134,12 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
   const [copied, setCopied] = useState(false);
   const [all, setAll] = useState(false);
   const [tab, setTab] = useState<"run" | "hold" | "ships" | "buyers">("run");
+  // amounts set by hand belong to the plan they were set on: another ship, hold or price list starts from its own plan
+  const sig = [ask.scu, ...partsOf(plan).map((p) => `${p.commodity}:${p.units}`)].join("|");
+  const [own, setOwn] = useState<{ sig: string; units: Record<string, number> }>({ sig: "", units: {} });
+  const amounts = own.sig === sig ? own.units : undefined;
+  const r = useMemo(() => (amounts ? resize(plan, amounts, ask) : plan), [plan, amounts, ask]);
+  const changed = r !== plan && partsOf(plan).some((p, i) => p.units !== partsOf(r)[i].units);
   const from = r.at?.name ?? r.buy.term, to = r.to?.name ?? r.sell.term, parts = partsOf(r);
   const both = back && there(r, back, pace);
   const held = useMemo(() => {
@@ -123,7 +148,7 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
     return { ...s, ships: [{ key: ship.raw.id, name: ship.name, scu: ship.raw.scu, bays, plan: planOf(bays), boxes: s.boxes.map((b) => ({ ...b, tint: PART_COLOR[b.part % PART_COLOR.length] })) }] };
   }, [r, ship, pace]);
   const buyers = useMemo(() => others(market, world, ask, r), [market, world, ask, r]);
-  const ships = useMemo(() => compare(market, world, ask, r, haulers), [market, world, ask, r, haulers]);
+  const ships = useMemo(() => compare(market, world, ask, plan, haulers), [market, world, ask, plan, haulers]);
   const mine = ship ? ships.findIndex((s) => s.id === ship.raw.id) : -1;
   const shown = all ? ships : ships.filter((s, i) => i < SHOWN || i === mine || fleet.includes(s.id));
   const load = pace ? loadSecs(r, pace) : 0;
@@ -160,12 +185,17 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
             {tab === "run" && <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
               <ol className="m-0 flex list-none flex-col gap-2 p-0">
                 <Stop kind="Buy" name={from} sys={r.at?.sys}>
-                  <Goods parts={parts} side="buy" ship={pace?.box ?? 0} now={now} />
-                  <div className="mt-2"><HoldBar r={r} hold={ask.scu} /><p className="m-0 mt-1 font-mono text-xs text-muted tabular-nums">{num(r.units)} of {num(ask.scu)} SCU{r.cap !== "hold" && <span className="font-sans"> · {CAP_TITLE[r.cap].toLowerCase()}</span>}</p></div>
+                  <Goods parts={parts} side="buy" ship={pace?.box ?? 0} now={now} basis={ask.basis}
+                    amount={(p) => <Amount p={p} planned={partsOf(plan).find((x) => x.commodity === p.commodity)?.units ?? 0} step={Math.max(1, ask.need?.box ?? 0)}
+                      room={Math.max(ask.scu, plan.units) - r.units + p.units} onChange={(n) => setOwn({ sig, units: { ...Object.fromEntries(parts.map((x) => [x.commodity, x.units])), [p.commodity]: n } })} />} />
+                  <div className="mt-2"><HoldBar r={r} hold={ask.scu} /><p className="m-0 mt-1 font-mono text-xs text-muted tabular-nums">{num(r.units)} of {num(ask.scu)} SCU{!changed && r.cap !== "hold" && <span className="font-sans"> · {CAP_TITLE[r.cap].toLowerCase()}</span>}</p>
+                    {changed && <p className="m-0 mt-2 flex flex-wrap items-center gap-2 text-xs"><span>Your amounts: <b className="font-mono font-semibold tabular-nums">{num(r.cost)}</b> aUEC to buy, <b className={`font-mono font-semibold tabular-nums ${r.profit < 0 ? "text-critical-ink" : "text-nominal-ink"}`}>{signed(r.profit)}</b> profit</span>
+                      <Button size="xs" onClick={() => setOwn({ sig: "", units: {} })}>Back to the plan ({num(plan.units)} SCU)</Button></p>}
+                    {ask.budget > 0 && r.cost > ask.budget && <p className="m-0 mt-1 text-xs text-warning-ink">{num(r.cost - ask.budget)} aUEC more than your money.</p>}</div>
                 </Stop>
                 <li className="relative py-1 pl-6 text-sm text-muted"><span aria-hidden className="absolute -top-2 -bottom-2 left-[5px] w-0.5 bg-line" />
                   <span className="font-mono tabular-nums text-fg">{fmtTime(r.fly)}</span> in quantum · {fmtDist(r.dist)}{r.hops ? ` · ${fmtHops(r.hops, r.jumps)}` : ""}</li>
-                <Stop kind="Sell" name={to} sys={r.to?.sys} last={!back}><Goods parts={parts} side="sell" ship={pace?.box ?? 0} now={now} /></Stop>
+                <Stop kind="Sell" name={to} sys={r.to?.sys} last={!back}><Goods parts={parts.filter((p) => p.units > 0)} side="sell" ship={pace?.box ?? 0} now={now} basis={ask.basis} />{r.units === 0 && <p className="m-0 mt-1 text-sm text-muted">Nothing to sell.</p>}</Stop>
                 {back && both && (
                   <Stop kind="Way back" name={from} last>
                     <button type="button" onClick={() => onOpen(back)} className="mt-1 flex w-full items-baseline justify-between gap-3 rounded text-left text-sm hover:text-accent-300" title="Open the way back as a route">

@@ -8,7 +8,7 @@ import {
 } from "../src/trade/model.ts";
 import { boxOf, partsOf, split } from "../src/trade/model.ts";
 import { cleanFleet, matchFleet, readFleet } from "../src/trade/fleet.ts";
-import { compare, investAt, marginOf, others, picks, stow, there } from "../src/trade/detail.ts";
+import { compare, investAt, marginOf, others, picks, resize, stow, there } from "../src/trade/detail.ts";
 import { pack, scuOf, type CargoData } from "../src/cargo/model.ts";
 
 let fails = 0;
@@ -389,6 +389,22 @@ eq([marginOf(33, 100), marginOf(-10, 100), marginOf(5, 0)], [0.33, -0.1, undefin
   eq([ends(false), ends(true)], [["3", "2"], ["2"]], "no route to another system");
   eq(others(m3, w, ask({ scu: 8, stay: true }), routes(m3, w, ask({ scu: 8, stay: true }))[0]).length, 0, "nor another buyer there");
   eq([toQuery({ ...DEFAULT, stay: true }), parseState("?stay=1", {}).stay, DEFAULT.stay], ["?stay=1", true, false], "staying in one system is in the link");
+}
+
+// other amounts than planned: what the terminal turned out to have
+{
+  const own = ask({ scu: 100, mix: true, pace: feePace }), head = routes(MIX, { ...rw }, own).find((r) => r.parts)!, names = partsOf(head).map((p) => p.commodity);
+  const same = resize(head, {}, own), near6 = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  ok((["units", "cost", "profit", "low", "mean", "high", "fee", "secs"] as const).every((k) => near6(same[k]!, head[k]!)), "no change: the plan's own figures");
+  const half = resize(head, { [names[0]]: 10, [names[1]]: 0 }, own), p0 = partsOf(half)[0];
+  eq([partsOf(half).map((p) => p.units), half.units], [[10, 0, partsOf(head)[2].units], 10 + partsOf(head)[2].units], "amounts by commodity, the rest as planned");
+  ok(near6(p0.cost, 10 * buyAt(p0.buy, own.basis)) && near6(half.profit, partsOf(half).reduce((a, p) => a + p.profit, 0) - half.fee!) && half.fee! < head.fee! && half.secs! < head.secs!, "less bought: less cost, fee and time");
+  const none = resize(head, Object.fromEntries(names.map((n) => [n, 0])), own);
+  eq([none.units, none.cost, none.profit, none.fee], [0, 0, 0, 0], "nothing bought costs nothing");
+  eq([resize(head, { [names[0]]: 1e9 }, own).units, resize(head, { [names[0]]: -5 }, own).parts![0].units], [100, 0], "never more than the hold, never below nothing");
+  eq(resize(head, { [names[0]]: 31 }, { ...own, need: { dock: false, pad: 0, box: 8 } }).parts![0].units, 24, "whole boxes for a ship that takes one size");
+  const one = routes(two, rw, ask({ scu: 64, pace: feePace }))[0];
+  eq([resize(one, {}, ask({ scu: 64, pace: feePace })).profit, resize(one, { X: 32 }, ask({ scu: 64, pace: feePace })).units], [one.profit, 32], "a load of one commodity too");
 }
 
 // PvP spots: real places of the map, left out unless shown or asked for, high risk and a halved score when they are in
