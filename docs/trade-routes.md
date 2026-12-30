@@ -68,7 +68,11 @@ the other system and on from that system's gateway, the jump counting as nothing
 
 Each route is a row: the two places, the load by commodity, profit per hour, profit with the month's worst to best
 under it, the round's time, and the best load for the way back (`wayBack`, any commodity) with what both ways loaded
-pay an hour. Above the list: the best overall, the most per hour, and the surest (the highest worst-price profit with
+pay an hour. Every leg shows its investment (what the load costs) and its margin (profit ÷ investment, the loading fee taken
+off the profit): in the list for the way out and the way back, and for each leg of a round trip. An opened route has
+both legs at the month's min, mean and max profit (min = buy at the month's highest, sell at its lowest), and min, mean,
+max and last report of every buy and sell price. When the month has one price at both ends the three match and the page
+says so. Above the list: the best overall, the most per hour, and the surest (the highest worst-price profit with
 no jump, thin price or unreported demand). A cross on a commodity leaves it out of every route.
 
 The page is in tabs so that little needs scrolling: Routes, Round trips, Prices (any commodity, first the one filtered
@@ -81,6 +85,10 @@ What a route leaves out or marks:
 
 - **No contraband** (on by default, `legal=0` turns it off): commodities in `illegal` are left out, unless both places
   are in Pyro, whose jurisdictions list none, or the commodity is picked by name.
+- **No PvP hotspots** (on by default, `pvp=1` turns it off): `PVP_PLACES` in `model.ts`, now Chawla's Beach and Ashland,
+  are avoided unless picked by name. Players' reports, kept by hand: neither the game files nor UEX say how dangerous a
+  place is. When shown they are always high risk and score half. Any end in Pyro is never low risk, never the surest
+  pick, and scores a fifth lower.
 - **Demand not reported**: about two thirds of the buyers in UEX have a price and no figure for what they take. The
   load is not cut there, but the route is marked, never low risk, and scores a fifth lower. `known=1` leaves them out.
 - **Sold out**: a seller with stock this month and none in its last report is skipped. No figure at all is not sold out.
@@ -94,6 +102,45 @@ time goes; what the figures rest on; up to four other buyers of the load (`other
 (`stow`, drawn by the cargo page's `Scene`); and the same goods in every ship that can load there (`compare`; Wikelo's
 editions are left out, a click picks the ship). `stow` breaks boxes that find no room into smaller ones, so the hold can
 show smaller boxes than the timing counts. The copied link has `open`.
+
+## My ships
+
+The tab (`Fleet.tsx`) lists up to 60 ships a player has and the best round of each (`plan.ts`) with the page's money
+and filters, best ship first. Each ship uses its own hold (as delivered; a ship with no hold of its own gets its
+largest modules; the ship picked on the bar keeps the modules picked), delivered quantum drive, box sizes and pads.
+Every leg shows its load, investment, margin, profit and time; a leg opens with that ship picked. One ship's legs are open at a time. The list is kept in
+the browser (`lab:trade:fleet:v1`) and is not in the link. The same ships are marked in a route's Ships tab.
+
+**Per hour** (`bestPlan`, the default) looks for the circle of at most 2 to 6 places (default 4, kept in
+`lab:trade:circle:v1`) that earns most per hour. Any leg can be flown empty when that is quicker money, so a run out
+with an empty way back and a round trip with every leg loaded are measured alike, and the result is never below the
+best single run. No place is passed twice, so no stock is counted twice in a round.
+
+- It is exact among the loads the page builds, not a sample: for a rate R, profit - R x seconds is added up round a
+  circle, and R is raised to the best circle's own rate until no circle is above 0. The Round trips tab instead tries
+  the best-paying legs only and never flies empty.
+- A leg between two places can take the best-paying load or a smaller one that is quicker to load.
+- **Buy at** makes the round pass that place and buy there; **Sell at** pass that place and sell there. The start
+  (**Where you are now**) picks where the round is entered and is not in its time.
+- The money is the same for every leg; profit made on the way is not spent. Risk is shown but does not cut the rate:
+  use the filters, or rank by Best overall.
+- Flying the same round again and again empties the seller and fills the buyer. How fast either recovers is not in the
+  data, so the rate holds for a first round.
+
+**Profit, Margin, Best overall** (`shipBest`) rank single runs, flown back empty, as on the Routes tab.
+
+Ships are worked out one after another with the page free in between, about 0.1 s each.
+
+Ships are added by hand or come from **RSI+** (`fleet.ts`), two ways:
+
+- **File**: *Import from RSI+* reads the JSON of RSI+'s My ships, Export fleet (HangarXPLOR's shape; FleetView files work
+  too). Only ship names and codes are read, in the browser; pledges, prices and nicknames are ignored.
+- **Link**: `trade.html#ships=Hull%20B,Caterpillar` (names as RSI writes them, URL-encoded, comma separated). The part
+  after `#` never reaches a server, and the page drops it from the address. RSI+ opens this link; it needs no access to the Lab.
+
+An empty list is filled at once; a list with ships in it is only changed by *Add new* or *Replace my list*, so a link
+from someone else cannot overwrite it. Names are matched to `cargo.json` with the known differences between the RSI site
+and the game (`ALSO`, `loose`); a ship with no cargo grid, or not in the game yet, is listed as left out.
 
 ## Avoid, buffer, leg time
 
@@ -221,11 +268,12 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `legal` | `0` = show contraband too |
 | `known` | `1` = only buyers with a reported demand |
 | `unload` | `0` = do not count the unloading time |
-| `tab` | `trips`, `prices` or `about`; absent = routes. Alone it keeps the saved settings |
+| `pvp` | `1` = show the known PvP spots too |
+| `tab` | `ships`, `trips`, `prices` or `about`; absent = routes. Alone it keeps the saved settings |
 | `open` | opens a route: its first commodity's name; send `from` and `to` with it. Read once, not kept |
 
 Every key is optional. A link with any of them is a whole view: what it leaves out is the default, the saved view
 (`localStorage` `lab:trade:v1`) is not mixed in. StarOrg Codex's MCP answers and gamehail's Open Lab Page build these
 links.
 
-Code: `src/trade/` (`model.ts`, `detail.ts`, `world.ts`, `App.tsx`, `RouteList.tsx`, `RouteDetail.tsx`). Tests: `tests/trade.test.ts`.
+Code: `src/trade/` (`model.ts`, `detail.ts`, `plan.ts`, `fleet.ts`, `world.ts`, `App.tsx`, `RouteList.tsx`, `RouteDetail.tsx`, `Fleet.tsx`). Tests: `tests/trade.test.ts`, `tests/trade_plan.test.ts`.

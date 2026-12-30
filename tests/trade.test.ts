@@ -3,11 +3,12 @@
 // Run: node --no-warnings tests/trade.test.ts
 import { readFileSync } from "node:fs";
 import {
-  age, ANY_STOPS, board, buyAt, cleanState, DEFAULT, demandOf, driveOf, flight, fmtHops, fmtTime, fromUex, handling, loops, perHour, riskOf, scoreOf, type Pace, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
+  age, ANY_STOPS, avoided, PVP_PLACES, board, buyAt, cleanState, DEFAULT, demandOf, driveOf, flight, fmtHops, fmtTime, fromUex, handling, loops, perHour, riskOf, scoreOf, type Pace, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
   type Ask, type Loop, type Market, type World,
 } from "../src/trade/model.ts";
 import { boxOf, partsOf, split } from "../src/trade/model.ts";
-import { compare, others, picks, stow, there } from "../src/trade/detail.ts";
+import { cleanFleet, fleetOfHash, matchFleet, readFleet } from "../src/trade/fleet.ts";
+import { compare, investAt, marginOf, others, picks, stow, there } from "../src/trade/detail.ts";
 import { pack, scuOf, type CargoData } from "../src/cargo/model.ts";
 
 let fails = 0;
@@ -351,6 +352,31 @@ eq(compare(goods2, rw, ask({ scu: 64, pace }), cheap, [{ id: "a", name: "A", scu
 eq(there(paid, paid, feePace).secs, 2 * (paid.fly! + handling(64, 32, FEE) + 300), "both ways loaded: one flight and one loading each way, a stop at each end");
 const best3 = picks(routes(baked, { spot: (t) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 }, ask({ scu: 96, pace })));
 ok(best3.length >= 1 && best3.length <= 3 && new Set(best3.map((p) => p.route)).size === best3.length && best3.flatMap((p) => p.for).length === 3, "three kinds of best, each route once");
+
+const bakedWorld = { spot: (t: number) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 };
+for (const basis of ["low", "mean", "high", "last"] as const) {
+  const off = routes(baked, bakedWorld, ask({ scu: 696, basis, mix: true })).filter((r) => Math.abs(investAt(r, basis) - r.cost) > 1);
+  eq(off.length, 0, `investment at the ${basis} price is what the route costs, mixed loads too`);
+}
+eq([marginOf(33, 100), marginOf(-10, 100), marginOf(5, 0)], [0.33, -0.1, undefined], "margin: profit per money invested");
+
+// PvP spots: real places of the map, left out unless shown or asked for, high risk and a halved score when they are in
+const mapIds = new Set((read("map.json") as { locations: { id: string }[] }).locations.map((l) => l.id)), [hotA, hotB] = [...PVP_PLACES];
+ok([...PVP_PLACES].every((id) => mapIds.has(id)), "every PvP spot is a place of the map");
+eq([avoided(DEFAULT), avoided({ ...DEFAULT, from: hotA }), avoided({ ...DEFAULT, calm: false, avoid: ["x"] })], [[hotA, hotB], [hotB], ["x"]], "PvP spots are avoided unless asked for by name or shown");
+eq([parseState("?pvp=1", null).calm, parseState("?scu=8", null).calm, toQuery({ ...DEFAULT, calm: false }), toQuery(DEFAULT)], [false, true, "?pvp=1", ""], "the PvP filter in the link");
+eq([riskOf({ low: 100, mean: 100, pvp: true }), riskOf({ low: 100, mean: 100, lawless: true })], ["high", "medium"], "a PvP spot is high risk, a lawless system never low");
+const placedAt = (ids: string[], sys: string): World => ({ spot: (t) => ({ id: ids[t - 1] ?? String(t), name: String(t), sys }), dist: () => 1e9 });
+const trusts = [placedAt(["a", "b"], "Stanton"), placedAt(["a", "b"], "Pyro"), placedAt([hotA, "b"], "Pyro")].map((w) => routes(baked, w, ask({ scu: 64, pace }))).map((l) => l.find((r) => !r.thin && !r.unsure && !r.jumps && l.length > 0));
+ok(trusts.every((r) => !r || !!r.trust), "every route keeps a trust");
+// ships from RSI+: a file in HangarXPLOR's shape, FleetView's, or the names behind a link's "#"
+const hulls = (read("cargo.json") as { ships: { id: string; name: string }[] }).ships;
+const xplor = readFleet([{ ship_code: "MISC_Hull_B", name: "Hull B", entity_type: "ship", pledge_cost: "$90.00 USD" }, { ship_code: "RSI_Constellation_Andromeda", name: "Constellation Andromeda", entity_type: "ship" }, { ship_code: "GAMA_Hy_n", name: "Hy\u016bn", entity_type: "ship" }, { ship_code: "AEGS_Eclipse", name: "Eclipse", entity_type: "ship" }, { name: "Hull B", type: "ship" }, { name: "A paint", type: "paint" }, null, 4]);
+eq(matchFleet(xplor!, hulls), { ids: ["MISC_Hull_B", "RSI_Constellation_Andromeda_GS", "GAMA_Hyun"], rest: ["Eclipse"] }, "an RSI+ file: its cargo ships once each, the rest named");
+eq(["Aurora Mk II", "Aurora Mk I MR", "A2 Hercules", "Hercules Starlifter C2", "Carrack w/C8X", "600i Explorer", "Mercury"].map((name) => matchFleet([{ name, code: "" }], hulls).ids[0]),
+  ["RSI_Aurora_Mk2", "RSI_Aurora_GS_MR", "CRUS_Starlifter_A2", "CRUS_Starlifter_C2", "ANVL_Carrack", "ORIG_600i", "CRUS_Star_Runner"], "names the RSI site and the game write differently");
+eq([readFleet({ a: 1 }), readFleet([]), readFleet("x"), fleetOfHash(""), fleetOfHash("#s-routes"), fleetOfHash("#ships=Hull%20B,Caterpillar")?.map((o) => o.name)], [undefined, undefined, undefined, undefined, undefined, ["Hull B", "Caterpillar"]], "what is not a fleet is refused");
+eq([cleanFleet({ ships: ["A", "A", "<b>", 3] }), cleanFleet(["B"]), cleanFleet({}), cleanFleet(null)], [["A"], ["B"], [], []], "the saved list");
 
 if (fails) { console.error(`trade: ${fails} failed`); process.exit(1); }
 console.log("trade: all ok");
