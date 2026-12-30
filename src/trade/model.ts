@@ -20,6 +20,8 @@ export interface Offer {
   /** what a player pays there */
   buy: Spread;
   stock: number; stockMean: number;
+  /** least SCU on offer in the month, never above `stock`; 0 = not known */
+  stockLow: number;
   /** what a player gets there */
   sell: Spread;
   demand: number; demandMean: number;
@@ -73,7 +75,7 @@ export function parseMarket(raw: unknown): Market {
     if (!Number.isInteger(c) || !commodities[c] || !t?.id) continue;
     const buy = spread(int(r[4]), int(r[5]), int(r[6]), int(r[7])), sell = spread(int(r[10]), int(r[11]), int(r[12]), int(r[13]));
     if (!buy[LAST] && !sell[LAST]) continue;
-    offers.push({ c, t: t.id, term: t.n, box: int(r[2], 32), day: dayOk(str(r[3])), buy, stock: int(r[8]), stockMean: int(r[9]), sell, demand: int(r[14]), demandMean: int(r[15]) });
+    offers.push({ c, t: t.id, term: t.n, box: int(r[2], 32), day: dayOk(str(r[3])), buy, stock: int(r[8]), stockMean: int(r[9]), sell, demand: int(r[14]), demandMean: int(r[15]), stockLow: Math.min(int(r[16]), int(r[8])) });
   }
   if (!offers.length) throw new Error("trade.json: no prices");
   const law = (j as { illegal?: unknown }).illegal, illegal: Record<string, string[]> = {};
@@ -119,6 +121,7 @@ export function fromUex(list: unknown, base: Market, now: string): Market {
       c, t, term, box: largest(r.container_sizes) || was?.box || 0, day: dayOf(r.date_modified ?? r.date_added) || was?.day || "",
       buy, stock: pb ? int(r.scu_buy) : 0, stockMean: pb ? int(r.scu_buy_avg) || was?.stockMean || 0 : 0,
       sell, demand: ps ? int(r.scu_sell) : 0, demandMean: ps ? int(r.scu_sell_avg) || was?.demandMean || 0 : 0,
+      stockLow: pb ? Math.min(was?.stockLow || Infinity, int(r.scu_buy)) : 0,
     });
   }
   if (offers.length < 100) throw new Error("UEX: the list is too short to be the full price list");
@@ -284,6 +287,8 @@ export interface Ask {
   from: string; to: string;
   /** both ends in this system, "" = any */
   sys: string;
+  /** both ends in the same system, whichever it is: no jump, loaded or empty */
+  stay?: boolean;
   /** leave out places and boxes the ship cannot use; nothing asked when absent */
   need?: Need;
   /** how fast the ship goes round; without it no time is worked out */
@@ -434,14 +439,16 @@ function mixed(list: Route[], ask: Ask): Route[] {
   return gone.size ? list.filter((r) => !gone.has(r)) : list;
 }
 
-/** SCU on offer / taken as last reported, else the month's mean; 0 = not reported (no limit applied) */
-export const stockOf = (o: Offer) => o.stock || o.stockMean;
+/** SCU on offer / taken as last reported, else the month's mean; 0 = sold out / demand not reported. A sold-out seller is
+ *  in a route only when commodity, start and destination are all asked for. The worst case counts on the month's lowest
+ *  stock, like it pays the month's highest price: small stocks are often bought up before the next report. */
+export const stockOf = (o: Offer, basis: Basis = "last") => (basis === "low" && o.stock && o.stockLow) || o.stock || o.stockMean;
 export const demandOf = (o: Offer) => o.demand || o.demandMean;
 
 /**
  * Every buy-here-sell-there pair of one commodity that pays at the chosen price, best first, at most MAX_ROUTES.
  * The load is the hold, cut down to the stock on offer, to what the buyer takes, and to what the money buys. With
- * commodity, from and to all given the pair is shown even when it loses money.
+ * commodity, from and to all given the pair is shown even when it loses money or the seller is sold out.
  */
 export function routes(m: Market, w: World, ask: Ask): Route[] {
   return ranked(blend(pairs(m, w, ask), ask), ask.sort).slice(0, MAX_ROUTES);
@@ -494,20 +501,21 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
     for (const b of g.buys) {
       const at = spot(b.t);
       if (!ok(at, ask.from) || !suits(at, b)) continue;
-      // no stock in the last report where there was some in the month: sold out, not "not reported"
-      if (!b.stock && b.stockMean && !pinned) continue;
+      // a seller with no stock in its last report is sold out, whatever the month was: UEX gives every seller a stock, and
+      // 0 only with its status "Out of Stock". (A buyer's 0 is different: no figure, see `unsure`.)
+      if (!b.stock && !pinned) continue;
       const pay = buyAt(b, ask.basis);
       for (const s of g.sells) {
         if (s.t === b.t) continue;
         const to = spot(s.t);
-        if (!ok(to, ask.to) || !suits(to, s) || (at && to && at.id === to.id)) continue;
+        if (!ok(to, ask.to) || !suits(to, s) || (at && to && at.id === to.id) || (ask.stay && at?.sys !== to?.sys)) continue;
         if (ask.known && !demandOf(s) && !pinned) continue;
         if (banned && !(at && to && LAWLESS.has(at.sys) && LAWLESS.has(to.sys))) continue;
         const get = sellAt(s, ask.basis);
         if (get <= pay && !pinned) continue;
         let units = scu, cap: Cap = "hold";
-        const stock = Math.floor(stockOf(b) * keep), demand = Math.floor(demandOf(s) * keep);
-        if ((stockOf(b) && !stock) || (demandOf(s) && !demand)) continue;
+        const have = stockOf(b, ask.basis), stock = Math.floor(have * keep), demand = Math.floor(demandOf(s) * keep);
+        if ((have && !stock) || (demandOf(s) && !demand)) continue;
         if (stock && stock < units) { units = stock; cap = "stock"; }
         if (demand && demand < units) { units = demand; cap = "demand"; }
         if (ask.budget > 0 && Math.floor(ask.budget / pay) < units) { units = Math.floor(ask.budget / pay); cap = "budget"; }
@@ -657,13 +665,13 @@ export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
   return [...found.entries()].sort(([ka, x], [kb, y]) => key(y) - key(x) || y.profit - x.profit || ka.localeCompare(kb)).slice(0, MAX_LOOPS).map(([, l]) => l);
 }
 
-/** one commodity's terminals: where to buy (cheapest mean first) and where to sell (best mean first) */
-export function board(m: Market, commodity: string): { buys: Offer[]; sells: Offer[] } {
+/** one commodity's terminals: where to buy (cheapest first) and where to sell (best first), at a price of the month */
+export function board(m: Market, commodity: string, basis: Basis): { buys: Offer[]; sells: Offer[] } {
   const c = m.commodities.findIndex((n) => n.toLowerCase() === commodity.toLowerCase());
   const mine = c < 0 ? [] : m.offers.filter((o) => o.c === c);
   return {
-    buys: mine.filter((o) => o.buy[LAST]).sort((a, b) => a.buy[MEAN] - b.buy[MEAN] || a.t - b.t),
-    sells: mine.filter((o) => o.sell[LAST]).sort((a, b) => b.sell[MEAN] - a.sell[MEAN] || a.t - b.t),
+    buys: mine.filter((o) => o.buy[LAST]).sort((a, b) => buyAt(a, basis) - buyAt(b, basis) || a.t - b.t),
+    sells: mine.filter((o) => o.sell[LAST]).sort((a, b) => sellAt(b, basis) - sellAt(a, basis) || a.t - b.t),
   };
 }
 
@@ -679,7 +687,9 @@ export const STALE_DAYS = 30;
 // --- saved state and the link -----------------------------------------------------------------------------------
 
 export const LS_KEY = "lab:trade:v1";
-export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow" | "mix" | "avoid" | "buffer" | "legMax" | "diff" | "hubs" | "skip" | "legal" | "known"> {
+export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow" | "mix" | "avoid" | "buffer" | "legMax" | "diff" | "hubs" | "skip" | "legal" | "known" | "stay"> {
+  /** no route, leg or empty flight to another system */
+  stay: boolean;
   /** only stations: places with a hangar or a loading dock */
   hubs: boolean;
   /** place ids to keep away from; percent of stock and demand not counted on; longest flight of a leg in minutes; no commodity twice in a round trip */
@@ -709,7 +719,7 @@ export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow"
   /** with a ship: the modules in it, as "0" or "0.1" (places in the ship's list of cargo.json), "" = as delivered */
   mods: string;
 }
-export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, hubs: false, skip: [], legal: true, known: false, unload: true, calm: true, mods: "" };
+export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "profit", scu: DEFAULT_SCU, budget: 0, basis: "low", sort: "profit", commodity: "", from: "", to: "", sys: "", stay: false, min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, hubs: false, skip: [], legal: true, known: false, unload: true, calm: true, mods: "" };
 const ID = /^[A-Za-z0-9_:.-]{1,80}$/;
 
 export function cleanState(v: unknown): TradeState {
@@ -720,7 +730,7 @@ export function cleanState(v: unknown): TradeState {
     ship: id(o.ship), fit: !(o.fit === false || o.fit === "0"), stops: o.stops === ANY_STOPS || o.stops === "0" || o.stops === "any" ? ANY_STOPS : Math.max(n(o.stops, MAX_STOPS, DEFAULT.stops), MIN_STOPS),
     lsort: SORTS.includes(o.lsort as Sort) ? (o.lsort as Sort) : DEFAULT.lsort, scu: n(o.scu, MAX_SCU, DEFAULT.scu) || DEFAULT.scu, budget: n(o.budget, MAX_BUDGET, 0),
     basis: BASES.includes(o.basis as Basis) ? (o.basis as Basis) : DEFAULT.basis, sort: SORTS.includes(o.sort as Sort) ? (o.sort as Sort) : DEFAULT.sort,
-    commodity: str(o.commodity, 80), from: id(o.from), to: id(o.to), sys: typeof o.sys === "string" && /^[A-Za-z]{1,20}$/.test(o.sys) ? o.sys : "",
+    commodity: str(o.commodity, 80), from: id(o.from), to: id(o.to), sys: typeof o.sys === "string" && /^[A-Za-z]{1,20}$/.test(o.sys) ? o.sys : "", stay: o.stay === true || o.stay === "1",
     min: n(o.min, MAX_BUDGET, 0), minLow: n(o.minLow, MAX_BUDGET, 0), tunnel: n(o.tunnel, MAX_SECS, DEFAULT.tunnel), stop: n(o.stop, MAX_SECS, DEFAULT.stop), jump: n(o.jump, MAX_JUMP_RISK, DEFAULT.jump), mix: !(o.mix === false || o.mix === "0"), start: id(o.start),
     avoid: [...new Set((Array.isArray(o.avoid) ? o.avoid : typeof o.avoid === "string" ? o.avoid.split(",") : []).map(id).filter(Boolean))].slice(0, MAX_AVOID),
     buffer: n(o.buffer, MAX_BUFFER, 0), legMax: n(o.legMax, MAX_LEG_MIN, 0), diff: o.diff === true || o.diff === "1", hubs: o.hubs === true || o.hubs === "1",
@@ -731,13 +741,21 @@ export function cleanState(v: unknown): TradeState {
   };
 }
 
-const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff", "stations", "skip", "legal", "known", "unload", "pvp"];
+/** settings saved while the mean price and Best overall were the defaults (no `v`) hold them whether they were chosen
+ *  or not: they go to the most profit in the worst case once */
+export const SAVED_V = 2;
+const worstOnce = (saved: unknown): unknown => {
+  const o = saved as { v?: unknown; basis?: unknown; sort?: unknown; lsort?: unknown } | null;
+  if (!o || typeof o !== "object" || o.v === SAVED_V) return saved;
+  return { ...o, basis: o.basis === "mean" ? DEFAULT.basis : o.basis, sort: o.sort === "score" ? DEFAULT.sort : o.sort, lsort: o.lsort === "score" ? DEFAULT.lsort : o.lsort };
+};
+const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff", "stations", "skip", "legal", "known", "unload", "pvp", "stay"];
 /** the link's settings when it carries any, else what was saved. A link is a whole view: what it leaves out is the default. */
 export function parseState(search: string, saved: unknown): TradeState {
   const q = new URLSearchParams(search);
-  if (!KEYS.some((k) => q.has(k))) return cleanState(saved);
+  if (!KEYS.some((k) => q.has(k))) return cleanState(worstOnce(saved));
   const g = (k: string) => q.get(k) ?? undefined;
-  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff"), hubs: g("stations"), skip: g("skip"), legal: g("legal"), known: g("known"), unload: g("unload"), calm: g("pvp") === "1" ? "0" : undefined });
+  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), stay: g("stay"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff"), hubs: g("stations"), skip: g("skip"), legal: g("legal"), known: g("known"), unload: g("unload"), calm: g("pvp") === "1" ? "0" : undefined });
 }
 
 /** "?ship=MISC_Hull_C&scu=4608&c=Carbon&from=…": only what differs from the default, "" for the default view */
@@ -754,6 +772,7 @@ export function toQuery(s: TradeState): string {
   if (s.from) q.set("from", s.from);
   if (s.to) q.set("to", s.to);
   if (s.sys) q.set("sys", s.sys);
+  if (s.stay) q.set("stay", "1");
   if (s.stops !== DEFAULT.stops) q.set("stops", s.stops === ANY_STOPS ? "any" : String(s.stops));
   if (s.lsort !== DEFAULT.lsort) q.set("lsort", s.lsort);
   if (s.min) q.set("min", String(s.min));

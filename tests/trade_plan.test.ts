@@ -28,18 +28,18 @@ function made(places: number, goods: number): { m: Market; w: World } {
   const d = (a: string, b: string) => Math.hypot(at[+a - 1][0] - at[+b - 1][0], at[+a - 1][1] - at[+b - 1][1]);
   return { m, w: { spot: (t) => ({ id: String(t), name: `T${t}`, sys: "Stanton" }), dist: d } };
 }
-/** the best rate of every circle of 2 to `most` places, with every load or none on every leg */
-function brute(m: Market, w: World, a: Ask, places: number, most: number): number {
+/** the best rate and the best profit of every circle of 2 to `most` places, with every load or none on every leg */
+function brute(m: Market, w: World, a: Ask, places: number, most: number): { hour: number; profit: number } {
   const by = new Map<string, Route[]>();
   for (const r of loads(m, w, a)) { const k = `${r.at!.id}>${r.to!.id}`; by.set(k, [...(by.get(k) ?? []), r]); }
-  let best = 0;
+  const best = { hour: 0, profit: 0 };
   const walk = (path: string[], sums: { p: number; s: number; from: boolean; to: boolean }[]) => {
     const here = path[path.length - 1];
     const step = (to: string) => sums.flatMap((x) => [
       { ...x, s: x.s + flight({ legs: [w.dist(here, to)!], jumps: 0 }, pace) + pace.stop },
       ...(by.get(`${here}>${to}`) ?? []).map((r) => ({ p: x.p + r.profit, s: x.s + r.fly! + loadSecs(r, pace) + pace.stop, from: x.from || here === a.from, to: x.to || to === a.to })),
     ]);
-    if (path.length > 1) for (const x of step(path[0])) if ((!a.from || x.from) && (!a.to || x.to)) best = Math.max(best, (x.p / x.s) * 3600);
+    if (path.length > 1) for (const x of step(path[0])) if ((!a.from || x.from) && (!a.to || x.to)) { best.hour = Math.max(best.hour, (x.p / x.s) * 3600); best.profit = Math.max(best.profit, x.p); }
     if (path.length < most) for (let t = 1; t <= places; t++) if (!path.includes(String(t))) walk([...path, String(t)], step(String(t)));
   };
   for (let t = 1; t <= places; t++) walk([String(t)], [{ p: 0, s: 0, from: false, to: false }]);
@@ -57,8 +57,10 @@ let empty = 0, longer = 0;
 for (let k = 0; k < 12; k++) {
   const { m, w } = made(5, 3);
   for (const most of [2, 3, 4]) for (const p of [{}, { from: "2" }, { to: "3" }, { from: "1", to: "4" }, { budget: 60000 }]) {
-    const a = ask(p), tag = `market ${k}, ${most} places, ${JSON.stringify(p)}`, got = bestPlan(m, w, a, most);
-    near(got?.hour ?? 0, brute(m, w, a, 5, most), tag);
+    const a = ask(p), tag = `market ${k}, ${most} places, ${JSON.stringify(p)}`, got = bestPlan(m, w, a, most), all = brute(m, w, a, 5, most), rich = bestPlan(m, w, a, most, "profit");
+    near(got?.hour ?? 0, all.hour, tag);
+    near(rich?.profit ?? 0, all.profit, `${tag}, most profit`);
+    if (rich) sound(rich, most, `${tag}, most profit`);
     if (!got) continue;
     sound(got, most, tag);
     if (got.legs.some((l) => !l.route)) empty++;
@@ -71,13 +73,22 @@ ok(empty > 0 && longer > 0, "the made-up markets have rounds with an empty leg a
 // the baked prices: never below the best single run or the best round trip of the page
 const market = parseMarket(read("trade.json")), world = worldOf(indexMap(read("map.json")));
 for (const [scu, budget] of [[46, 0], [576, 500_000], [576, 0]]) {
-  const a = ask({ scu, budget, avoid: avoided(DEFAULT), sort: "hour" }), p = bestPlan(market, world, a, 4)!, tag = `${scu} SCU, ${budget}`;
+  const a = ask({ scu, budget, avoid: avoided(DEFAULT), basis: "mean", sort: "hour" }), p = bestPlan(market, world, a, 4)!, tag = `${scu} SCU, ${budget}`;
   sound(p, 4, tag);
   const run = routes(market, world, a)[0];
   ok(p.hour >= perHour(run.profit, run.secs)! * (1 - 1e-9), `${tag}: at least the best single run`);
   for (const n of [2, 3, 4]) { const l = loops(market, world, a, n)[0]; if (l) ok(p.hour >= perHour(l.profit, l.secs)! * (1 - 1e-9), `${tag}: at least the round trip over ${n}`); }
+  const worst = { ...a, basis: "low" as const, sort: "profit" as const }, rich = bestPlan(market, world, worst, 4, "profit")!;
+  sound(rich, 4, `${tag}, worst case`);
+  near(rich.profit, rich.low, `${tag}: at the worst prices the profit is the worst case`);
+  ok(rich.profit >= routes(market, world, worst)[0].profit - 1e-6 && [2, 3, 4].every((n) => (loops(market, world, worst, n)[0]?.profit ?? 0) <= rich.profit + 1e-6), `${tag}: no run or round trip of the page pays more in the worst case`);
   if (budget) ok(p.cost <= budget && p.legs.every((l) => !l.route || l.route.cost <= budget), `${tag}: no leg over the money`);
   ok(!p.legs.some((l) => a.avoid!.includes(l.at.id)), `${tag}: keeps away from avoided places`);
+}
+for (const goal of ["hour", "profit"] as const) for (const scu of [46, 576]) {
+  const a = ask({ scu, avoid: avoided(DEFAULT) }), p = bestPlan(market, world, { ...a, stay: true }, 4, goal)!, each = ["Stanton", "Pyro", "Nyx"].map((sys) => bestPlan(market, world, { ...a, sys }, 4, goal)?.[goal] ?? 0);
+  ok(p.jumps === 0 && new Set(p.legs.map((l) => l.at.sys)).size === 1, `${scu} SCU, ${goal}: one system, no jump, empty legs too`);
+  near(p[goal], Math.max(...each), `${scu} SCU, ${goal}: the best of the systems one by one`);
 }
 ok(bestPlan(market, world, ask({ pace: undefined })) === undefined && bestPlan(market, world, ask({ scu: 0 })) === undefined && bestPlan(market, world, ask({ from: "nowhere" })) === undefined, "no pace, no hold or an unknown place: no plan");
 
@@ -86,7 +97,7 @@ const crew = [{ id: "n", name: "None", scu: 0, pace }, { id: "s", name: "Small",
 for (const by of ["hour", "profit", "margin", "score"] as const) {
   const list = crew.map((s) => shipBest(market, world, ask(), s, by)).sort(byBest);
   ok(list[2].ship.id === "n" && !list[2].plan && list[0].key >= list[1].key, `by ${by}: best first, none last`);
-  if (by !== "hour") for (const b of list.slice(0, 2)) {
+  if (by !== "hour" && by !== "profit") for (const b of list.slice(0, 2)) {
     const r = routes(market, world, ask({ scu: b.ship.scu, sort: by }))[0];
     near(b.plan!.profit, r.profit, `by ${by}, ${b.ship.name}: the page's first route`);
     near(b.plan!.legs.reduce((s, l) => s + l.secs, 0), r.secs!, `by ${by}, ${b.ship.name}: its round's time`);

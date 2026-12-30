@@ -21,8 +21,10 @@ request) when the player presses a button: that renews the last report and the m
 Output: {source, url, fetched, range, commodities: [name], terminals: [[id, name]], rows: [[
   0 commodity index, 1 terminal index, 2 largest box, 3 day,
   4 buy, 5 buy lowest, 6 buy mean, 7 buy highest, 8 stock, 9 stock mean,
-  10 sell, 11 sell lowest, 12 sell mean, 13 sell highest, 14 demand, 15 demand mean]]}
+  10 sell, 11 sell lowest, 12 sell mean, 13 sell highest, 14 demand, 15 demand mean, 16 stock lowest]]}
 - buy: aUEC per SCU a player pays there (0 = not sold there); stock: SCU on offer.
+- stock lowest: the least SCU on offer in the last month, never above the last report; 0 = not known (UEX has a 0 there
+  for sellers whose month it has no stock figures for, beside a stock in the last report).
 - sell: aUEC per SCU a player gets there (0 = not bought there); demand: SCU the terminal takes (0 = not reported).
 - largest box: the largest container (SCU) the terminal trades the commodity in, 0 when not reported.
 - day: YYYY-MM-DD of the last report. range: "month" (lowest / mean / highest of the last month) or "last".
@@ -154,8 +156,9 @@ def compact(data: list, fetched: str) -> dict:
             terminals.append([tid, tname.strip()])
         stock = [num(r.get("scu_buy"), MAX_SCU), num(r.get("scu_buy_avg_month") or r.get("scu_buy_avg"), MAX_SCU)] if buy[0] else [0, 0]
         demand = [num(r.get("scu_sell"), MAX_SCU), num(r.get("scu_sell_avg_month") or r.get("scu_sell_avg"), MAX_SCU)] if sell[0] else [0, 0]
+        low = min(num(r.get("scu_buy_min_month"), MAX_SCU), stock[0])
         rows.append([com[name], term[tid], largest(r.get("container_sizes")), day(r.get("date_modified") or r.get("date_added")),
-                     *buy, *stock, *sell, *demand])
+                     *buy, *stock, *sell, *demand, low])
     # commodities by name, rows by commodity then terminal: a stable file for the same answer
     order = sorted(com, key=str.lower)
     remap = {com[n]: i for i, n in enumerate(order)}
