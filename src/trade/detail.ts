@@ -81,7 +81,7 @@ export function others(m: Market, w: World, ask: Ask, r: Route, top = 4): Other[
     const k = parts.findIndex((p) => p.buy.c === o.c);
     if (k < 0) continue;
     const spot = w.spot(o.t);
-    if (!spot || spot.id === r.to?.id || spot.id === r.at?.id || avoid.has(spot.id) || (ask.hubs && !spot.hub) || (ask.need && unfit(ask.need, spot, o))) continue;
+    if (!spot || spot.id === r.to?.id || spot.id === r.at?.id || avoid.has(spot.id) || (ask.stay && spot.sys !== r.to?.sys) || (ask.hubs && !spot.hub) || (ask.need && unfit(ask.need, spot, o))) continue;
     if (ask.legal && m.illegal?.[m.commodities[o.c].toLowerCase()] && !LAWLESS.has(spot.sys)) continue;
     const units = Math.min(parts[k].units, demandOf(o) || Infinity), got = units * sellAt(o, ask.basis);
     let g = at.get(spot.id);

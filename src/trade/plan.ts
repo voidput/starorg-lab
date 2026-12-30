@@ -1,4 +1,4 @@
-// The round that earns a ship the most per hour ("My ships" on trade.html): a circle of 2 to MAX_CIRCLE places where
+// The round that earns a ship the most, or the most per hour ("My ships" on trade.html): a circle of 2 to MAX_CIRCLE places where
 // every leg is flown with the load that suits it, or empty when that is quicker money. A run out with an empty way back
 // is a circle of two places with one empty leg, so runs and round trips are compared by the same measure.
 // Pure: tests/trade_plan.test.ts.
@@ -42,15 +42,16 @@ function hopsOf(w: World, a: string, b: string): Hops | undefined {
 interface Edge { profit: number; secs: number; route?: Route }
 
 /**
- * The circle of at most `most` places with the highest profit per hour at the chosen price. No place is passed twice,
+ * The circle of at most `most` places with the highest profit (`goal`: of the round, or per hour) at the chosen price. No place is passed twice,
  * so no stock or demand is counted twice in a round. `ask.from` = a load is bought there; `ask.to` = one is sold there;
  * `ask.commodity` = every load is of it. undefined when nothing pays or no time can be worked out (no pace, no positions).
  *
  * Exact among the loads the page builds: for a rate R, profit - R x seconds is added up along a circle, and a circle
  * above 0 earns more than R. R is raised to the best circle's own rate until none is above 0. Each search goes only
- * where the best walk home in the places left could still beat what was found.
+ * where the best walk home in the places left could still beat what was found. The most profit of a round is the first
+ * of those searches, at a rate of 0; of two rounds with the same profit either may come out.
  */
-export function bestPlan(m: Market, w: World, ask: Ask, most = DEFAULT_CIRCLE): Plan | undefined {
+export function bestPlan(m: Market, w: World, ask: Ask, most = DEFAULT_CIRCLE, goal: "hour" | "profit" = "hour"): Plan | undefined {
   const pace = ask.pace;
   if (!pace) return undefined;
   const size = Math.min(Math.max(Math.round(most) || DEFAULT_CIRCLE, MIN_CIRCLE), Math.min(MAX_CIRCLE, MAX_STOPS));
@@ -70,7 +71,7 @@ export function bestPlan(m: Market, w: World, ask: Ask, most = DEFAULT_CIRCLE): 
   const sells = new Set(found.map((r) => place(r.at!))), buys = new Set(found.map((r) => place(r.to!)));
   // empty flights only from where a load was sold to where one is bought: any other is a detour
   for (const a of buys) for (const b of sells) {
-    if (a === b) continue;
+    if (a === b || (ask.stay && spots[a].sys !== spots[b].sys)) continue;
     const h = hopsOf(w, spots[a].id, spots[b].id);
     if (!h) continue;
     const fly = flight(h, pace);
@@ -94,6 +95,7 @@ export function bestPlan(m: Market, w: World, ask: Ask, most = DEFAULT_CIRCLE): 
     const r = edges.reduce((a, e) => a + e.profit, 0) / edges.reduce((a, e) => a + e.secs, 0);
     if (!(r > rate * (1 + 1e-9))) break;
     rate = r; best = { path: next, edges };
+    if (goal === "profit") break;
   }
   return best && planOf(best.path.map((i) => spots[i]), best.edges, w, ask, pace);
 }
@@ -165,13 +167,13 @@ function planOf(at: Spot[], edges: Edge[], w: World, ask: Ask, pace: Pace): Plan
 
 /** what one ship does best; `key` = what ships are ranked by, higher first. No plan = nothing pays */
 export interface Berth { ship: Hauler; plan: Plan | undefined; key: number }
-/** a ship's best by `sort`, with its own hold, drive, boxes and pads. Per hour: the best circle of at most `most`
- *  places. Any other measure: the best single run, flown back empty. */
+/** a ship's best by `sort`, with its own hold, drive, boxes and pads. Profit and per hour: the best circle of at
+ *  most `most` places. Any other measure: the best single run, flown back empty. */
 export function shipBest(m: Market, w: World, ask: Ask, ship: Hauler, sort: Sort, most = DEFAULT_CIRCLE): Berth {
   const none: Berth = { ship, plan: undefined, key: -Infinity };
   if (!(ship.scu > 0)) return none;
   const own: Ask = { ...ask, scu: ship.scu, need: ship.need, pace: ship.pace, sort };
-  if (sort === "hour") { const plan = bestPlan(m, w, own, most); return plan ? { ship, plan, key: plan.hour } : none; }
+  if (sort === "hour" || sort === "profit") { const plan = bestPlan(m, w, own, most, sort); return plan ? { ship, plan, key: plan[sort] } : none; }
   const r = routes(m, w, own)[0];
   if (!r?.at || !r.to) return none;
   // the way back takes the rest of the round's time; without a known distance there is no time at all

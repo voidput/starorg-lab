@@ -51,6 +51,15 @@ eq([buyAt(carbonBuy, "low"), sellAt(carbonSell, "low")], [269, 330], "worst: pay
 eq([sellAt(carbonSell, "mean"), sellAt(carbonSell, "high"), sellAt(carbonSell, "last")], [409, 430, 430], "mean, best and last");
 const gold = m.offers[2];
 eq([buyAt(gold, "low"), buyAt(gold, "high")], [5400, 4800], "buying: the worst price is the highest");
+{
+  const o = (stock: number, stockLow: number) => ({ ...gold, stock, stockMean: 300, stockLow });
+  eq([stockOf(o(457, 3), "low"), stockOf(o(457, 3), "mean"), stockOf(o(457, 3)), stockOf(o(457, 0), "low")], [3, 457, 457, 457], "the worst case counts on the month's lowest stock, when known");
+  const lows = parseMarket({ ...RAW, rows: RAW.rows.map((r) => (r[0] === 1 && r[1] === 2 ? [...r, 20] : r)) });
+  const units = (basis: "low" | "last") => routes(lows, world, ask({ basis, commodity: "Gold" })).map((r) => `${r.units} ${r.cap}`);
+  eq([[...new Set(units("low"))], [...new Set(units("last"))]], [["20 stock"], ["100 stock"]], "and loads no more than that");
+  const over = parseMarket({ ...RAW, rows: RAW.rows.map((r) => (r[0] === 1 && r[1] === 2 ? [...r, 900] : r)) });
+  eq(over.offers[2].stockLow, 100, "the lowest is never above the last report");
+}
 eq([stockOf(gold), demandOf(m.offers[3]), demandOf(m.offers[4])], [100, 250, 0], "last report, else the mean, else not reported");
 let threw = false;
 try { parseMarket({ commodities: [], terminals: [], rows: [] }); } catch { threw = true; }
@@ -108,7 +117,7 @@ eq(routes(m, w3, ask({ need: { dock: false, pad: Infinity, box: 0 } })).length, 
 
 // --- round trips ---
 // X: bought at a, sold at b (+10). Y: bought at b, sold at c (+20) and at a (+5). Z: bought at c, sold at a (+30).
-const flat = (c: number, t: number, buy: number, sell: number) => [c, t, 32, "2026-12-20", buy, buy, buy, buy, 0, 0, sell, sell && sell - 2, sell, sell && sell + 2, 0, 0];
+const flat = (c: number, t: number, buy: number, sell: number) => [c, t, 32, "2026-12-20", buy, buy, buy, buy, buy && 100000, 0, sell, sell && sell - 2, sell, sell && sell + 2, 0, 0];
 const ring = parseMarket({ ...RAW, commodities: ["X", "Y", "Z"], terminals: [[1, "A"], [2, "B"], [3, "C"]],
   rows: [flat(0, 0, 100, 0), flat(0, 1, 0, 110), flat(1, 1, 100, 0), flat(1, 2, 0, 120), flat(1, 0, 0, 105), flat(2, 2, 100, 0), flat(2, 0, 0, 130)] });
 const RS: Record<number, { id: string; name: string; sys: string }> = { 1: { id: "a", name: "A", sys: "S" }, 2: { id: "b", name: "B", sys: "S" }, 3: { id: "c", name: "C", sys: "S" } };
@@ -127,9 +136,9 @@ eq([loops(ring, rw, ask({ scu: 10 }), 9).length, loops(ring, rw, ask({ scu: 10 }
 eq(loops(ring, rw, ask({ scu: 10, need: { dock: true, pad: 0, box: 0 } }), 3), [], "the ship's limits hold on every leg");
 
 // --- one commodity's board ---
-const b = board(m, "gold");
+const b = board(m, "gold", "mean");
 eq([b.buys.map((o) => o.t), b.sells.map((o) => o.t)], [[3], [6, 4, 2]], "buys cheapest first, sells best first");
-eq(board(m, "Nothing"), { buys: [], sells: [] }, "an unknown commodity has no board");
+eq(board(m, "Nothing", "mean"), { buys: [], sells: [] }, "an unknown commodity has no board");
 
 // --- a list asked from UEX ---
 const row = (over: Record<string, unknown>) => ({ id_terminal: 1, terminal_name: "Harbor", commodity_name: "Carbon", price_buy: 0, price_buy_avg: 0, price_sell: 0, price_sell_avg: 0, scu_buy: 0, scu_buy_avg: 0, scu_sell: 0, scu_sell_avg: 0, container_sizes: "1,2,4,8", date_modified: 1798400374, ...over });
@@ -144,6 +153,11 @@ const lc = live.offers.find((o) => o.t === 2 && live.commodities[o.c] === "Carbo
 eq(lc.sell, [300, 300, 400, 430], "a new low widens the month's range, the highest is kept");
 eq([lc.demand, lc.demandMean, lc.box, lc.day], [500, 12101, 8, "2026-12-27"], "amounts, box and day renewed; the mean kept when UEX gives none");
 eq(live.offers.find((o) => o.t === 1)!.buy, [280, 269, 270, 280], "buy side too");
+{
+  const base = { ...m, offers: m.offers.map((o) => (o.t === 1 ? { ...o, stockLow: 5000 } : o)) };
+  const ask1 = (scu_buy: number) => fromUex([row({ price_buy: 280, scu_buy }), ...filler], base, "2026-12-29T00:00:00Z").offers.find((o) => o.t === 1)!;
+  eq([ask1(9000).stockLow, ask1(6).stockLow, stockOf(ask1(6), "low")], [5000, 6, 6], "a new report below the month's lowest stock lowers it");
+}
 ok(live.commodities.includes("Scrap") && live.live === "2026-12-29T00:00:00Z" && live.fetched === m.fetched, "a new commodity is added; the bake's time is kept beside the live one");
 ok(!live.offers.some((o) => live.commodities[o.c] === "Gold"), "what UEX no longer lists is gone");
 threw = false;
@@ -158,13 +172,16 @@ eq([age("2026-12-27", new Date("2026-12-29T10:00:00Z")), age("", new Date()), ag
 
 // --- state and link ---
 eq(cleanState(null), DEFAULT, "nothing saved: the default");
+eq([DEFAULT.sort, DEFAULT.lsort], ["profit", "profit"], "most profit first");
+eq([DEFAULT.basis, toQuery({ ...DEFAULT, basis: "mean" }), parseState("?price=mean", null).basis, parseState("?scu=8", null).basis], ["low", "?price=mean", "mean", "low"], "the worst case is the default, the mean is in the link");
+eq([parseState("", { basis: "mean", sort: "score", lsort: "score", scu: 46 }), parseState("", { basis: "mean", v: 2 }).basis, parseState("", { basis: "high" }).basis, parseState("", { sort: "score", v: 2 }).sort, parseState("", { sort: "hour" }).sort], [{ ...DEFAULT, scu: 46 }, "mean", "high", "score", "hour"], "settings saved with the old default go to the worst case once, a later choice stays");
 eq(cleanState({ ship: "MISC_Hull_C", scu: 4608, budget: -5, basis: "low", sort: "gm", commodity: " Carbon ", from: "RR_HUR_LEO", to: "bad id!", sys: "Stanton" }),
   { ...DEFAULT, ship: "MISC_Hull_C", scu: 4608, basis: "low", sort: "gm", commodity: "Carbon", from: "RR_HUR_LEO", sys: "Stanton" }, "bad values fall back");
 eq(cleanState({ scu: 0 }).scu, DEFAULT.scu, "a hold of 0 is the default hold");
 const st = { ...DEFAULT, ship: "MISC_Hull_C", scu: 4608, budget: 2_000_000, basis: "low" as const, sort: "gm" as const, commodity: "Carbon", from: "RR_HUR_LEO", to: "RR_JP_StantonTerra", sys: "Stanton" };
 eq(toQuery(DEFAULT), "", "the default view has no query");
 eq(parseState(toQuery(st), {}), st, "a link round trip");
-eq(toQuery(st), "?ship=MISC_Hull_C&scu=4608&budget=2000000&price=low&sort=gm&c=Carbon&from=RR_HUR_LEO&to=RR_JP_StantonTerra&sys=Stanton", "the link's shape");
+eq(toQuery(st), "?ship=MISC_Hull_C&scu=4608&budget=2000000&sort=gm&c=Carbon&from=RR_HUR_LEO&to=RR_JP_StantonTerra&sys=Stanton", "the link's shape");
 eq([parseState("?ship=MISC_Hull_C&fit=0", {}).fit, toQuery({ ...DEFAULT, ship: "X", fit: false }), cleanState({ fit: false }).fit], [false, "?ship=X&fit=0&scu=696", false], "the ship limit can be switched off");
 eq([toQuery({ ...DEFAULT, ship: "RSI_Galaxy", scu: 792, mods: "0" }), parseState("?ship=RSI_Galaxy&mod=0&scu=792", {}).mods], ["?ship=RSI_Galaxy&mod=0&scu=792", "0"], "a ship's modules are in the link");
 eq([cleanState({ mods: "0" }).mods, cleanState({ ship: "X", mods: "0;drop" }).mods, cleanState({ ship: "X", mods: "0.1" }).mods], ["", "", "0.1"], "modules need a ship and plain numbers");
@@ -200,14 +217,14 @@ eq([cleanState({ stops: 1 }).stops, cleanState({ stops: 9 }).stops, cleanState({
 const MIX = parseMarket({ ...RAW, commodities: ["X", "Y", "Z"], terminals: [[1, "A"], [2, "B"]],
   rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 30, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 50, 60, 60, 0, 0],
     [1, 0, 32, "2026-01-01", 10, 10, 10, 10, 40, 0, 0, 0, 0, 0, 0, 0], [1, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 30, 30, 30, 30, 0, 0],
-    [2, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [2, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 15, 15, 15, 15, 0, 0]] });
+    [2, 0, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 0, 0, 0, 0, 0, 0], [2, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 15, 15, 15, 15, 0, 0]] });
 const mixRoutes = routes(MIX, rw, ask({ scu: 100, mix: true }));
 const top1 = mixRoutes.find((r) => r.parts)!;
 eq([top1.parts!.map((p) => `${p.units} ${p.commodity}`), top1.units, top1.cap, top1.cost, top1.profit, top1.low, mixRoutes.filter((r) => r.parts).length, mixRoutes.length],
   [["30 X", "40 Y", "30 Z"], 100, "hold", 1000, 30 * 50 + 40 * 20 + 30 * 5, 30 * 40 + 40 * 20 + 30 * 5, 1, 2], "a mixed load: the best first, the rest of the hold with the next best, however little it pays; a short route that went in whole is not listed again");
 // the best one fills the hold on its own, a short one behind it is still filled up
 const MIX2 = parseMarket({ ...RAW, commodities: ["X", "Y"], terminals: [[1, "A"], [2, "B"]],
-  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0],
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0],
     [1, 0, 32, "2026-01-01", 10, 10, 10, 10, 40, 0, 0, 0, 0, 0, 0, 0], [1, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 30, 30, 30, 30, 0, 0]] });
 eq(routes(MIX2, rw, ask({ scu: 100, mix: true })).map((r) => (r.parts ? r.parts.map((p) => `${p.units} ${p.commodity}`).join("+") : `${r.units} ${r.commodity}`)), ["100 X", "40 Y+60 X"], "every short route is filled up, not only the best-paying one");
 eq([routes(MIX, rw, ask({ scu: 100 })).some((r) => r.parts), routes(MIX, rw, ask({ scu: 100, mix: true, commodity: "X" })).some((r) => r.parts), routes(MIX, rw, ask({ scu: 30, mix: true })).some((r) => r.parts)], [false, false, false], "no mixing unless asked, with a commodity picked, or when the best one fills the hold");
@@ -216,7 +233,7 @@ eq([toQuery({ ...DEFAULT, mix: false }), parseState("?mix=0", {}).mix, cleanStat
 
 // --- avoid, buffer, leg time, different goods ---
 eq([routes(MIX, rw, ask({ scu: 100, avoid: ["b"] })).length, routes(MIX, rw, ask({ scu: 100, avoid: ["a"] })).length, routes(MIX, rw, ask({ scu: 100, avoid: ["zz"] })).length], [0, 0, 3], "a place to keep away from is no place to buy or sell");
-eq(routes(MIX, rw, ask({ scu: 100, buffer: 50 })).map((r) => `${r.units} ${r.commodity}`).sort(), ["100 Z", "15 X", "20 Y"], "half the reported stock is not counted on; a commodity with no stock reported is not cut");
+eq(routes(MIX, rw, ask({ scu: 100, buffer: 50 })).map((r) => `${r.units} ${r.commodity}`).sort(), ["100 Z", "15 X", "20 Y"], "half the reported stock is not counted on; one with ample stock is not cut");
 eq(routes(MIX, rw, ask({ scu: 100, buffer: 500 })).length, 3, "the buffer stops at 90 %");
 eq([toQuery({ ...DEFAULT, avoid: ["a", "b"], buffer: 20, legMax: 6, diff: true }), parseState("?avoid=a,b,bad%20id,a&buffer=20&leg=6&diff=1", {}).avoid, parseState("?buffer=20&leg=6&diff=1", {}).legMax, cleanState({ buffer: 99, legMax: 999 }).buffer],
   ["?avoid=a%2Cb&buffer=20&leg=6&diff=1", ["a", "b"], 6, 0], "the places to avoid, the buffer, the leg time and different goods are in the link");
@@ -252,7 +269,7 @@ eq([riskOf({ low: 80, mean: 100 }), riskOf({ low: 50, mean: 100 }), riskOf({ low
   ["low", "medium", "high", "high", "medium", "medium", "high"], "risk: the worst prices against the mean; a jump or thin prices are never low");
 // near and far: the same profit, the near place first by hour and overall; unknown distance last
 const NF = parseMarket({ source: "t", url: "", fetched: "2026-01-01T00:00:00Z", range: "month", commodities: ["X"], terminals: [[1, "a"], [2, "near"], [3, "far"], [4, "lost"]],
-  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 20, 20, 20, 20, 0, 0], [0, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 21, 21, 21, 21, 0, 0], [0, 3, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 30, 30, 30, 30, 0, 0]] });
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 20, 20, 20, 20, 0, 0], [0, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 21, 21, 21, 21, 0, 0], [0, 3, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 30, 30, 30, 30, 0, 0]] });
 const nfSpots: Record<number, string> = { 1: "a", 2: "near", 3: "far", 4: "lost" };
 const nf: World = { spot: (t) => ({ id: nfSpots[t], name: nfSpots[t], sys: "S" }), dist: (a, b) => (a === "lost" || b === "lost" ? undefined : a === "far" || b === "far" ? 60e9 : 1e9),
   hops: (a, b) => (a === "lost" || b === "lost" ? undefined : a === "far" || b === "far" ? { legs: [30e9, 30e9], jumps: 1 } : { legs: [1e9], jumps: 0 }) };
@@ -269,8 +286,8 @@ const rwh: World = { ...rw, hops: (a, b) => (a === b ? { legs: [], jumps: 0 } : 
 eq([loops(ring, rwh, ask({ scu: 10, pace, start: "c" }), 3).map(path), loops(ring, rwh, ask({ scu: 10, pace }), 3).map(path), loops(ring, rwh, ask({ scu: 10, pace, start: "c" }), 3)[0].lead?.secs], [["c-Z a-X b-Y"], ["a-X b-Y c-Z"], 0], "a loop starts at the place nearest to the ship");
 // the way to a loop's first place carries a load when the start sells what that place buys
 const APP = parseMarket({ ...RAW, commodities: ["X", "Y", "Z", "W"], terminals: [[1, "A"], [2, "B"], [3, "C"], [9, "S"]],
-  rows: [...(ring as unknown as { offers: { c: number; t: number; buy: number[]; sell: number[] }[] }).offers.map((o) => [o.c, o.t - 1, 32, "2026-01-01", o.buy[0], o.buy[1], o.buy[2], o.buy[3], 0, 0, o.sell[0], o.sell[1], o.sell[2], o.sell[3], 0, 0]),
-    [3, 3, 32, "2026-01-01", 5, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0], [3, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 9, 9, 9, 9, 0, 0]] });
+  rows: [...(ring as unknown as { offers: { c: number; t: number; buy: number[]; sell: number[] }[] }).offers.map((o) => [o.c, o.t - 1, 32, "2026-01-01", o.buy[0], o.buy[1], o.buy[2], o.buy[3], o.buy[0] && 100000, 0, o.sell[0], o.sell[1], o.sell[2], o.sell[3], 0, 0]),
+    [3, 3, 32, "2026-01-01", 5, 5, 5, 5, 100000, 0, 0, 0, 0, 0, 0, 0], [3, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 9, 9, 9, 9, 0, 0]] });
 const aw: World = { spot: (t) => (t === 9 ? { id: "s", name: "S", sys: "S" } : RS[t]), dist: rw.dist, hops: (a, b) => (a === b ? { legs: [], jumps: 0 } : { legs: [(a === "s" && b === "c") || (a === "c" && b === "s") ? 1e9 : 10e9], jumps: 0 }) };
 const withWay = loops(APP, aw, ask({ scu: 10, pace, start: "s" }), 3).find((l) => l.legs.every((x) => x.at!.id !== "s"))!;
 eq([withWay.legs[0].at!.id, withWay.approach?.commodity, withWay.approach?.profit, loops(APP, aw, ask({ scu: 10, pace }), 3)[0].approach], ["c", "W", 40, undefined], "the way to the first place takes a load that pays, outside the trip's totals");
@@ -280,7 +297,7 @@ const nearFly = routes(NF, nf, ask({ scu: 100, pace })).find((r) => r.to!.id ===
 eq([routes(NF, nf, ask({ scu: 100, pace, legMax: Math.ceil(nearFly / 60) })).map((r) => r.to!.id), routes(NF, nf, ask({ scu: 100, legMax: 1 })).length], [["near"], 3], "a longest flight keeps the near place; a leg with no known time goes; without a pace nothing is cut");
 // X pays a -> b and b -> a: there and back with one good, which "different goods" refuses
 const SAME = parseMarket({ ...RAW, commodities: ["X"], terminals: [[1, "A"], [2, "B"]],
-  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 30, 30, 30, 30, 0, 0], [0, 1, 32, "2026-01-01", 12, 12, 12, 12, 0, 0, 20, 20, 20, 20, 0, 0]] });
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 30, 30, 30, 30, 0, 0], [0, 1, 32, "2026-01-01", 12, 12, 12, 12, 100000, 0, 20, 20, 20, 20, 0, 0]] });
 eq([loops(SAME, rw, ask({ scu: 10 }), 2).length, loops(SAME, rw, ask({ scu: 10, diff: true }), 2).length, loops(ring, rw, ask({ scu: 10, diff: true }), 3).length], [1, 0, 1], "different goods: no commodity twice in a round trip");
 // carbon: worst 281,088, mean 645,120 for the full hold
 eq([routes(m, world, ask({ commodity: "Carbon", minLow: 281088 })).length, routes(m, world, ask({ commodity: "Carbon", minLow: 281089 })).length, routes(m, world, ask({ commodity: "Carbon", from: "harbor", to: "gate", minLow: 9e9 })).length], [1, 0, 1], "a least worst profit; a route asked for by name is shown all the same");
@@ -291,13 +308,13 @@ eq([toQuery({ ...DEFAULT, minLow: 250000 }), parseState("?minworst=250000", {}).
 eq([fmtTime(45), fmtTime(1080), fmtTime(7500), fmtTime(undefined), fmtHops(2, 1), fmtHops(1, 0), fmtHops(undefined, 0)], ["45 s", "18 min", "2 h 05 min", "—", "2 hops · 1 jump", "1 hop", ""], "times and hops as text");
 const timedLoop = loops(ring, rw, ask({ scu: 10, pace }), 3)[0];
 ok(timedLoop.secs !== undefined && timedLoop.hops === 3 && Math.abs(timedLoop.secs - timedLoop.legs.reduce((a, l) => a + l.fly! + handling(l.units, 32, pace.handling) + 300, 0)) < 1e-6, "a round trip's time: every leg flown and loaded, a stop at every place");
-eq([toQuery({ ...DEFAULT, min: 50000, tunnel: 90, stop: 0 }), parseState("?min=50000&tunnel=90&stop=0", {}).stop, cleanState({ tunnel: 99999 }).tunnel, DEFAULT.sort], ["?min=50000&tunnel=90&stop=0", 0, 240, "score"], "least profit and the time estimates are in the link; best overall is the default");
+eq([toQuery({ ...DEFAULT, min: 50000, tunnel: 90, stop: 0 }), parseState("?min=50000&tunnel=90&stop=0", {}).stop, cleanState({ tunnel: 99999 }).tunnel, DEFAULT.sort], ["?min=50000&tunnel=90&stop=0", 0, 240, "profit"], "least profit and the time estimates are in the link; profit is the default");
 eq([toQuery({ ...DEFAULT, jump: 25, start: "RR_HUR_LEO" }), parseState("?jump=25&start=RR_HUR_LEO", {}).jump, parseState("?start=RR_HUR_LEO", {}).start, cleanState({ jump: 300 }).jump], ["?jump=25&start=RR_HUR_LEO", 25, "RR_HUR_LEO", 40], "the jump risk and the start are in the link");
 // a good there-and-back against the same two places padded with a weak third leg: any length keeps the short one first
 const PAD = parseMarket({ ...RAW, commodities: ["X", "Y", "Z"], terminals: [[1, "A"], [2, "B"], [3, "C"]],
-  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0],
-    [1, 1, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [1, 0, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0], [1, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 61, 61, 61, 61, 0, 0],
-    [2, 2, 32, "2026-01-01", 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0], [2, 0, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 11, 11, 11, 11, 0, 0]] });
+  rows: [[0, 0, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 0, 0, 0, 0, 0, 0], [0, 1, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0],
+    [1, 1, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 0, 0, 0, 0, 0, 0], [1, 0, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 0, 0], [1, 2, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 61, 61, 61, 61, 0, 0],
+    [2, 2, 32, "2026-01-01", 10, 10, 10, 10, 100000, 0, 0, 0, 0, 0, 0, 0], [2, 0, 32, "2026-01-01", 0, 0, 0, 0, 0, 0, 11, 11, 11, 11, 0, 0]] });
 eq([loops(PAD, rw, ask({ scu: 10, sort: "score", pace }), ANY_STOPS).map((l) => l.legs.length), loops(PAD, rw, ask({ scu: 10, sort: "profit", pace }), ANY_STOPS).map((l) => l.legs.length)], [[2, 3], [3, 2]], "best overall is neutral to length: a weak extra leg does not lift a trip; by profit it does");
 const tAny = performance.now();
 const anyLen = loops(baked, { spot: (t) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 }, ask({ scu: 96, sort: "score", pace }), ANY_STOPS);
@@ -321,7 +338,7 @@ eq(routes(T([[0, 0, 10, 5, 5, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu:
 const doubt = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 0], [0, 2, 0, 0, 0, 100, 500]]);
 eq([routes(doubt, rw, ask({ scu: 64 })).map((r) => !!r.unsure).sort(), routes(doubt, rw, ask({ scu: 64, known: true })).map((r) => r.to!.id)], [[false, true], [routes(doubt, rw, ask({ scu: 64 })).find((r) => !r.unsure)!.to!.id]], "a buyer with no demand reported is marked, or left out when asked");
 eq(routes(T([[0, 0, 10, 0, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu: 64 })).length, 0, "stock this month and none in the last report: sold out");
-eq(routes(T([[0, 0, 10, 0, 0, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu: 64 })).length, 1, "no stock figure at all is not sold out");
+eq(routes(T([[0, 0, 10, 0, 0, 0, 0], [0, 1, 0, 0, 0, 110, 500]]), rw, ask({ scu: 64 })).length, 0, "no stock all month: sold out too");
 eq(routes(two, rw, ask({ scu: 100, need: { dock: false, pad: 0, box: 32 } }))[0].units, 96, "a ship of one box size carries whole boxes");
 const neon = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500]], ["Neon", "Y"], { neon: ["UEE"] });
 const inPyro: World = { ...rw, spot: (t) => { const s = rw.spot(t); return s && { ...s, sys: "Pyro" }; } };
@@ -354,11 +371,25 @@ const best3 = picks(routes(baked, { spot: (t) => (placed.has(t) ? { id: String(t
 ok(best3.length >= 1 && best3.length <= 3 && new Set(best3.map((p) => p.route)).size === best3.length && best3.flatMap((p) => p.for).length === 3, "three kinds of best, each route once");
 
 const bakedWorld = { spot: (t: number) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), dist: () => 1e9 };
+{
+  const none = baked.offers.filter((o) => o.buy[0] && !o.stock), ids = new Set(none.map((o) => `${o.c}:${o.t}`));
+  const bought = routes(baked, bakedWorld, ask({ scu: 1440 })).flatMap((r) => partsOf(r)).filter((p) => ids.has(`${p.buy.c}:${p.buy.t}`));
+  eq(bought.length, 0, "no baked route, mixed or not, buys from a seller with no stock");
+}
 for (const basis of ["low", "mean", "high", "last"] as const) {
   const off = routes(baked, bakedWorld, ask({ scu: 696, basis, mix: true })).filter((r) => Math.abs(investAt(r, basis) - r.cost) > 1);
   eq(off.length, 0, `investment at the ${basis} price is what the route costs, mixed loads too`);
 }
 eq([marginOf(33, 100), marginOf(-10, 100), marginOf(5, 0)], [0.33, -0.1, undefined], "margin: profit per money invested");
+
+// staying in one system: A and B in one, C in another
+{
+  const w: World = { spot: (t) => ({ id: String(t), name: String(t), sys: t < 3 ? "Stanton" : "Pyro" }), dist: () => 1e9 }, m3 = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 20, 500], [0, 2, 0, 0, 0, 90, 500]]);
+  const ends = (stay: boolean) => routes(m3, w, ask({ scu: 8, stay })).map((r) => r.to!.id);
+  eq([ends(false), ends(true)], [["3", "2"], ["2"]], "no route to another system");
+  eq(others(m3, w, ask({ scu: 8, stay: true }), routes(m3, w, ask({ scu: 8, stay: true }))[0]).length, 0, "nor another buyer there");
+  eq([toQuery({ ...DEFAULT, stay: true }), parseState("?stay=1", {}).stay, DEFAULT.stay], ["?stay=1", true, false], "staying in one system is in the link");
+}
 
 // PvP spots: real places of the map, left out unless shown or asked for, high risk and a halved score when they are in
 const mapIds = new Set((read("map.json") as { locations: { id: string }[] }).locations.map((l) => l.id)), [hotA, hotB] = [...PVP_PLACES];
