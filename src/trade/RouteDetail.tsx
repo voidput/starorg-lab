@@ -9,12 +9,12 @@ import { Note } from "../ui/Card.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { TabList, TabPanel } from "../ui/Tabs.tsx";
 import { Tag } from "../ui/Tag.tsx";
-import { compare, demandShare, others, stockShare, stow, there, type Hauler } from "./detail.ts";
+import { compare, demandShare, investAt, marginOf, others, stockShare, stow, there, type Hauler } from "./detail.ts";
 import {
   auec, BASIS_LABEL, boxOf, demandOf, fmtDist, fmtHops, fmtTime, loadSecs, num, partsOf, split, stockOf,
   type Ask, type Market, type Offer, type Pace, type Part, type Route, type World,
 } from "./model.ts";
-import { dayText, hourText, isOld, PART_COLOR, RiskTag, riskWhy, short, signed } from "./bits.tsx";
+import { dayText, hourText, isOld, MARGIN_TIP, PART_COLOR, percent, RiskTag, riskWhy, short, signed } from "./bits.tsx";
 import { CAP_TITLE, HoldBar } from "./RouteList.tsx";
 
 const Scene = lazy(() => import("../cargo/Scene.tsx").then((m) => ({ default: m.Scene })));
@@ -27,13 +27,39 @@ const Panel = ({ title, aside, children }: { title: string; aside?: ReactNode; c
   <section className="inset-panel min-w-0 p-3"><SectionHeading as="h3" action={aside}>{title}</SectionHeading>{children}</section>
 );
 
-/** the month's lowest to highest price as a bar, the price used marked */
-function Range({ o, side, used }: { o: Offer; side: "buy" | "sell"; used: number }) {
-  const [, lo, , hi] = o[side], at = hi > lo ? Math.min(1, Math.max(0, (used - lo) / (hi - lo))) : 0.5;
+const SPREAD = [["Min", 1], ["Mean", 2], ["Max", 3]] as const;
+/** what a terminal pays or asks per SCU: the month's lowest, mean and highest, and the last report */
+function Prices({ o, side }: { o: Offer; side: "buy" | "sell" }) {
+  const p = o[side];
   return (
-    <span className="flex items-center gap-1.5 font-mono text-xs text-muted tabular-nums" title={`The month's lowest, mean and highest: ${num(lo)}, ${num(o[side][2])}, ${num(hi)}. Last report ${num(o[side][0])}`}>
-      {hi > lo ? <>{num(lo)}<span aria-hidden className="relative h-1 w-14 rounded-full bg-line"><span className="absolute top-1/2 h-2.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-300" style={{ left: `${at * 100}%` }} /></span>{num(hi)}</> : "one price all month"}
-    </span>
+    <dl className="m-0 mt-2 ml-4.5 grid grid-cols-4 gap-x-2 rounded bg-elevated/40 px-2.5 py-1.5" title="aUEC per SCU: the last month's lowest, mean and highest price here, and the last report">
+      {[...SPREAD, ["Last report", 0] as const].map(([l, i]) => (
+        <div key={l} className="min-w-0"><dt className="text-xs text-muted">{l}</dt><dd className="m-0 font-mono text-sm tabular-nums">{num(p[i])}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+const CASES = [["Min profit", "low", "Pay the month's highest price, get its lowest"], ["Mean", "mean", "The month's mean price at both ends"], ["Max profit", "high", "Pay the month's lowest price, get its highest"]] as const;
+/** every leg's investment, profit and margin at the month's worst, mean and best pair of prices */
+function Legs({ route, back }: { route: Route; back: Route | undefined }) {
+  const line = "border-b border-line-soft py-1.5", cell = `${line} text-right font-mono tabular-nums`, side = `${line} text-left font-normal text-muted`;
+  const legs = back ? [route, back] : [route], one = legs.filter((r) => r.low === r.high);
+  return (
+    <>
+      <table className="mt-3 w-full border-collapse text-sm">
+        <thead><tr><th scope="col" className={side}>This month</th>{CASES.map(([l, , tip]) => <th key={l} scope="col" title={tip} className={`${line} text-right font-medium text-muted`}>{l}</th>)}</tr></thead>
+        {legs.map((r, i) => (
+          <tbody key={i}>
+            <tr><th scope="rowgroup" colSpan={4} className="pt-3 pb-1 text-left font-semibold"><span className="mr-2 text-xs font-medium text-accent-300">Leg {i + 1}</span>{r.at?.name ?? r.buy.term}<ArrowRight aria-label="to" className="mx-1.5 inline h-3 w-3 text-muted" />{r.to?.name ?? r.sell.term}</th></tr>
+            <tr><th scope="row" className={side}>Investment</th>{CASES.map(([l, b]) => <td key={l} className={cell}>{num(investAt(r, b))}</td>)}</tr>
+            <tr><th scope="row" className={side}>Profit</th>{CASES.map(([l, b]) => <td key={l} className={`${cell} font-semibold ${r[b] < 0 ? "text-critical-ink" : ""}`}>{signed(r[b])}</td>)}</tr>
+            <tr><th scope="row" className={side} title={MARGIN_TIP}>Margin</th>{CASES.map(([l, b]) => <td key={l} className={`${cell} font-semibold ${r[b] < 0 ? "text-critical-ink" : "text-nominal-ink"}`}>{percent(marginOf(r[b], investAt(r, b)))}</td>)}</tr>
+          </tbody>
+        ))}
+      </table>
+      {one.length > 0 && <p className="m-0 mt-1.5 text-xs text-warning-ink">{one.length === legs.length ? "" : `Leg ${legs.indexOf(one[0]) + 1}. `}The figures match because the reports show one price all month at each end: a steady price, or a single report.</p>}
+    </>
   );
 }
 
@@ -49,10 +75,8 @@ function Goods({ parts, side, ship, now }: { parts: Part[]; side: "buy" | "sell"
               <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: PART_COLOR[i % PART_COLOR.length] }} /><span className="min-w-0 truncate">{p.commodity}</span></span>
               <span className="shrink-0 font-mono text-sm tabular-nums"><span className="text-muted">{num(p.units)} × {num(money / p.units)} = </span><b className="font-semibold">{num(money)}</b></span>
             </div>
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-4.5">
-              <span className="font-mono text-xs text-muted tabular-nums">{split(p.units, boxOf(p, ship)).map(([s, n]) => `${n} × ${s}`).join(", ")} SCU</span>
-              <Range o={o} side={side} used={money / p.units} />
-            </div>
+            <p className="m-0 mt-1 pl-4.5 font-mono text-xs text-muted tabular-nums">{split(p.units, boxOf(p, ship)).map(([s, n]) => `${n} × ${s}`).join(", ")} SCU</p>
+            <Prices o={o} side={side} />
             <p className="m-0 mt-1 pl-4.5 text-xs text-muted">
               {reported ? <>{side === "buy" ? "Stock" : "Takes"} {num(reported)} SCU{share !== undefined && share > 0.8 && <span className="text-warning-ink"> · this load is {Math.round(share * 100)} % of it</span>}</>
                 : <span className="text-warning-ink">{side === "buy" ? "No stock reported" : "How much it takes is not reported"}</span>}
@@ -79,10 +103,10 @@ function Stop({ kind, name, sys, children, last }: { kind: string; name: string;
 }
 
 export interface DetailShip { raw: CargoShip; name: string; limit: boolean }
-export function RouteDetail({ route: r, back, market, world, ask, pace, ship, haulers, now, onClose, onOnly, onShip, onAvoid, onOpen, link }: {
+export function RouteDetail({ route: r, back, market, world, ask, pace, ship, haulers, fleet, now, onClose, onOnly, onShip, onAvoid, onOpen, link }: {
   route: Route; back: Route | undefined; market: Market; world: World; ask: Ask; pace: Pace | undefined;
   /** the ship picked, with its modules in; none = the hold was typed in */
-  ship: DetailShip | undefined; haulers: Hauler[]; now: Date;
+  ship: DetailShip | undefined; haulers: Hauler[]; /** ids of the ships the player has */ fleet: string[]; now: Date;
   onClose: () => void; onOnly: () => void; onShip: (id: string) => void; onAvoid: (place: string) => void; onOpen: (r: Route) => void;
   /** the address that opens this view */
   link: string;
@@ -100,7 +124,7 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
   const buyers = useMemo(() => others(market, world, ask, r), [market, world, ask, r]);
   const ships = useMemo(() => compare(market, world, ask, r, haulers), [market, world, ask, r, haulers]);
   const mine = ship ? ships.findIndex((s) => s.id === ship.raw.id) : -1;
-  const shown = all ? ships : ships.filter((_, i) => i < SHOWN || i === mine);
+  const shown = all ? ships : ships.filter((s, i) => i < SHOWN || i === mine || fleet.includes(s.id));
   const load = pace ? loadSecs(r, pace) : 0;
   const contraband = parts.filter((p) => market.illegal?.[p.commodity.toLowerCase()]);
   const copy = () => navigator.clipboard?.writeText(link).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", link));
@@ -143,14 +167,13 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
               <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
               <section className="inset-panel p-3 max-lg:order-first">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="m-0 font-mono text-3xl font-semibold text-nominal-ink tabular-nums">{hourText(r.profit, r.secs)}<span className="ml-2 font-sans text-sm font-normal text-muted">aUEC an hour, flying back empty</span></p>
+                  <p className="m-0 font-mono text-3xl font-semibold text-nominal-ink tabular-nums">{hourText(r.profit, r.secs)}<span className="ml-2 font-sans text-sm font-normal text-muted">aUEC an hour at the {BASIS_LABEL[ask.basis].toLowerCase()} price, flying back empty</span></p>
                 </div>
+                <Legs route={r} back={both ? back : undefined} />
                 <dl className="m-0 mt-2">
-                  <Row label={`Profit at the ${BASIS_LABEL[ask.basis].toLowerCase()} price`}><b>{signed(r.profit)}</b></Row>
-                  <Row label="Worst to best of the month"><span className={r.low < 0 ? "text-critical-ink" : ""}>{signed(r.low)}</span> – {signed(r.high)}</Row>
-                  <Row label="Money needed">{num(r.cost)}</Row>
-                  {r.fee !== undefined && <Row label="Auto-loading fee, taken off" title="The game files' base fee and fee per box. Fuel and landing are not counted.">{num(r.fee)}</Row>}
-                  <Row label="Round">{fmtTime(r.secs)}</Row>
+                  {ask.basis === "last" && <Row label="Leg 1 at the last reports">{num(r.cost)} in, <b>{signed(r.profit)}</b> profit, {percent(marginOf(r.profit, r.cost))}</Row>}
+                  {r.fee !== undefined && <Row label="Auto-loading fee, leg 1, taken off" title="The game files' base fee and fee per box. Fuel and landing are not counted.">{num(r.fee)}</Row>}
+                  <Row label="Round, back empty">{fmtTime(r.secs)}</Row>
                 </dl>
                 {pace && r.fly !== undefined && r.secs !== undefined && (
                   <>
@@ -202,7 +225,7 @@ export function RouteDetail({ route: r, back, market, world, ask, pace, ship, ha
                             className={`relative flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-md px-2 text-left text-[13px] hover:bg-elevated/60 pointer-coarse:min-h-11 ${n === mine ? "outline outline-1 outline-accent" : ""}`}>
                             <span aria-hidden className="absolute inset-y-0 left-0 rounded-md bg-accent/20" style={{ width: `${(s.hour / ships[0].hour) * 100}%` }} />
                             <span className="relative w-6 text-right font-mono text-xs text-muted tabular-nums">{n + 1}</span>
-                            <span className="relative min-w-0 flex-1 truncate">{s.name} <span className="font-mono text-xs text-muted tabular-nums">{num(s.route.units)} SCU</span></span>
+                            <span className="relative min-w-0 flex-1 truncate">{s.name} <span className="font-mono text-xs text-muted tabular-nums">{num(s.route.units)} SCU</span>{fleet.includes(s.id) && <Tag tone="info" className="ml-1.5" title="On your My ships list">mine</Tag>}</span>
                             <span className="relative shrink-0 font-mono tabular-nums">{short(s.hour)}</span>
                           </button>
                         </li>

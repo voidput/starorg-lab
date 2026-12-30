@@ -232,6 +232,16 @@ export const RISK_LABEL: Record<Risk, string> = { low: "Low", medium: "Medium", 
 export const THIN_TRUST = 0.8;
 /** and to this when a buyer of the load has no demand reported: whether it takes the whole load is not known */
 export const UNSURE_TRUST = 0.8;
+/** places players report as heavy PvP, by map id. Not in the game files or in UEX: kept by hand, only from reports */
+export const PVP_PLACES: ReadonlySet<string> = new Set([
+  "Pyro4_Outpost_col_m_scrp_indy_001", // Chawla's Beach
+  "Pyro5a_Outpost_col_m_trdpst_otlw_001", // Ashland
+]);
+/** the score is cut to this when a run buys or sells at one of them, and to this when an end is in a system without law */
+export const PVP_TRUST = 0.5, LAWLESS_TRUST = 0.8;
+/** the places routes keep away from: the ones avoided by hand, and the PvP spots unless they are shown or asked for by name */
+export const avoided = (s: Pick<TradeState, "avoid" | "calm" | "from" | "to">): string[] =>
+  (s.calm ? [...new Set([...s.avoid, ...[...PVP_PLACES].filter((id) => id !== s.from && id !== s.to)])] : s.avoid);
 export const DEFAULT_JUMP_RISK = 40, MAX_JUMP_RISK = 95;
 /** the score is cut to this for every quantum hop beyond the first of a flight */
 export const HOP_TRUST = 0.9;
@@ -251,11 +261,12 @@ export function scoreOf(worst: number, cost: number, secs: number | undefined, t
   return (worst * (worst / Math.max(cost, 1)) / Math.max(legs, 1) / Math.pow(secs / 3600, TIME_POWER)) * trust;
 }
 /** low: the worst prices still pay at least three quarters of the mean; high: under 40 %, or a loss. A jump to
- *  another system, one price all month, an old report, or a buyer with no demand reported: never low. */
-export function riskOf(x: { low: number; mean: number; jumps?: number; thin?: boolean; unsure?: boolean }): Risk {
-  if (x.low <= 0 || x.mean <= 0) return "high";
+ *  another system, one price all month, an old report, a buyer with no demand reported, or a system without law:
+ *  never low. A place known for PvP: always high. */
+export function riskOf(x: { low: number; mean: number; jumps?: number; thin?: boolean; unsure?: boolean; pvp?: boolean; lawless?: boolean }): Risk {
+  if (x.low <= 0 || x.mean <= 0 || x.pvp) return "high";
   const share = x.low / x.mean, by: Risk = share >= 0.75 ? "low" : share >= 0.4 ? "medium" : "high";
-  return by === "low" && (x.jumps || x.thin || x.unsure) ? "medium" : by;
+  return by === "low" && (x.jumps || x.thin || x.unsure || x.lawless) ? "medium" : by;
 }
 export const perHour = (profit: number, secs: number | undefined) => (secs === undefined || !(secs > 0) ? undefined : (profit / secs) * 3600);
 export type Sort = "score" | "hour" | "profit" | "gm" | "margin";
@@ -304,7 +315,7 @@ export interface Ask {
 }
 /** the one flight from where the ship is to the first buy place */
 export interface Lead { dist: number | undefined; secs: number; hops: number; jumps: number }
-function leadOf(w: World, ask: Ask, to: string): Lead | undefined {
+export function leadOf(w: World, ask: Ask, to: string): Lead | undefined {
   if (!ask.start || !ask.pace) return undefined;
   const dist = w.dist(ask.start, to), h = w.hops ? w.hops(ask.start, to) : dist !== undefined ? { legs: [dist], jumps: 0 } : undefined;
   return h ? { dist, secs: flight(h, ask.pace), hops: h.legs.filter((x) => x > 0).length, jumps: h.jumps } : undefined;
@@ -333,6 +344,8 @@ export interface Route {
   thin?: boolean;
   /** a buyer of the load has no demand reported: it may not take all of it */
   unsure?: boolean;
+  /** an end is a known PvP spot; an end is in a system without law */
+  pvp?: boolean; lawless?: boolean;
   /** aUEC the auto-loading of this load costs, already taken off every profit here */
   fee?: number;
   /** what the score is multiplied by: the jump cut per jump and HOP_TRUST per extra quantum hop (the way to the start included), THIN_TRUST when thin and UNSURE_TRUST when unsure */
@@ -436,13 +449,16 @@ export function routes(m: Market, w: World, ask: Ask): Route[] {
 
 const perGmOf = (profit: number, dist: number | undefined) => (dist !== undefined ? profit / Math.max(dist / 1e9, 1) : -Infinity);
 /** what a sort ranks by; a round with no known time ranks last by time, not as a round of no time */
-const keyOf = (sort: Sort) => (x: { profit: number; low: number; cost: number; dist: number | undefined; secs?: number; trust?: number; lead?: Lead; legs?: Route[] }) =>
+export const keyOf = (sort: Sort) => (x: { profit: number; low: number; cost: number; dist: number | undefined; secs?: number; trust?: number; lead?: Lead; legs?: Route[] }) =>
   (sort === "gm" ? perGmOf(x.profit, x.dist) : sort === "margin" ? x.profit / x.cost : sort === "hour" ? perHour(x.profit, x.secs) ?? -Infinity
         : sort === "score" ? scoreOf(x.low, x.cost, x.secs === undefined ? undefined : x.secs + (x.lead?.secs ?? 0), x.trust, x.legs?.length) : x.profit);
-const trustOf = (jumps: number, moreHops: number, thin: boolean, unsure: boolean, p: Pace | undefined) =>
+export const trustOf = (jumps: number, moreHops: number, thin: boolean, unsure: boolean, p: Pace | undefined) =>
   Math.pow(1 - Math.min(Math.max(p?.jumpRisk ?? DEFAULT_JUMP_RISK, 0), MAX_JUMP_RISK) / 100, jumps) * Math.pow(HOP_TRUST, moreHops) * (thin ? THIN_TRUST : 1) * (unsure ? UNSURE_TRUST : 1);
+/** what the ends of a run say about other players: a known PvP spot, or a system without law */
+export const danger = (spots: (Spot | undefined)[]) => ({ pvp: spots.some((s) => !!s && PVP_PLACES.has(s.id)), lawless: spots.some((s) => !!s && LAWLESS.has(s.sys)) });
+export const dangerCut = (d: { pvp: boolean; lawless: boolean }) => (d.pvp ? PVP_TRUST : 1) * (d.lawless ? LAWLESS_TRUST : 1);
 /** the quantum hops of a flight beyond its first */
-const more = (hops: number | undefined) => Math.max(0, (hops ?? 1) - 1);
+export const more = (hops: number | undefined) => Math.max(0, (hops ?? 1) - 1);
 function ranked(out: Route[], sort: Sort): Route[] {
   // a hop under 1 Gm counts as 1 Gm: a 20 km drive between two outposts is not a thousand times the route
   const key = keyOf(sort);
@@ -515,7 +531,9 @@ function pairs(m: Market, w: World, ask: Ask): Route[] {
         r.unsure = !demandOf(s);
         r.thin = (flat(b.buy) && flat(s.sell)) || old;
         if (at) r.lead = leadOf(w, ask, at.id);
-        r.trust = trustOf((r.jumps ?? 0) + (r.lead?.jumps ?? 0), more(r.hops) + more(r.lead?.hops), r.thin, r.unsure, ask.pace);
+        const risky = danger([at, to]);
+        r.pvp = risky.pvp; r.lawless = risky.lawless;
+        r.trust = trustOf((r.jumps ?? 0) + (r.lead?.jumps ?? 0), more(r.hops) + more(r.lead?.hops), r.thin, r.unsure, ask.pace) * dangerCut(risky);
         out.push(r);
       }
     }
@@ -542,7 +560,7 @@ export interface Loop {
   /** seconds all the way round: every leg flown once and loaded, a stop at every place; quantum hops and jumps */
   secs?: number; hops?: number; jumps?: number;
   /** a leg with thin prices; the score's multiplier (every jump of the loop, thin once) */
-  thin?: boolean; unsure?: boolean; trust?: number;
+  thin?: boolean; unsure?: boolean; pvp?: boolean; lawless?: boolean; trust?: number;
   /** with a place to start from: the flight to the loop's first place, which is the one quickest to reach */
   lead?: Lead;
   /** a load that pays on that flight, when the start sells something the first place buys; not in the loop's totals */
@@ -556,13 +574,17 @@ const FAN = 7;
 /** fewer legs a place for longer loops, so the search stays quick: 8 places is the most that does */
 const fanOf = (n: number) => (n <= 5 ? FAN : n === 6 ? 5 : n === 7 ? 4 : 3);
 
+/** every load that pays between two places, mixed and charged as asked, in no order; the filter on the ends is left out */
+export const loads = (m: Market, w: World, ask: Ask): Route[] =>
+  blend(pairs(m, w, { ...ask, from: "", to: "", start: "" }), { ...ask, from: "", to: "" }).filter((r) => r.at && r.to && r.profit > 0);
+
 /** the best-paying load between every two places, by place id: from -> to -> route. The filter on the ends is left out. */
 export type Legs = Map<string, Map<string, Route>>;
 export function bestLegs(m: Market, w: World, ask: Ask): Legs {
   const best: Legs = new Map();
   // the least profits hold for every leg
-  for (const r of blend(pairs(m, w, { ...ask, from: "", to: "", start: "" }), { ...ask, from: "", to: "" })) {
-    if (!r.at || !r.to || r.profit <= 0) continue;
+  for (const r of loads(m, w, ask)) {
+    if (!r.at || !r.to) continue;
     let row = best.get(r.at.id);
     if (!row) best.set(r.at.id, (row = new Map()));
     const was = row.get(r.to.id);
@@ -609,6 +631,7 @@ export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
         const near = leads.reduce((b, l, i) => (l && (b < 0 || l.secs < leads[b]!.secs) ? i : b), -1);
         if (near > 0) { turned = [...turned.slice(near), ...turned.slice(0, near)]; lead = leads[near]; }
       }
+      const risky = danger(turned.map((l) => l.at));
       const sum = (f: (l: Route) => number) => turned.reduce((a, l) => a + f(l), 0);
       found.set(key, {
         legs: turned, profit: sum((l) => l.profit), low: sum((l) => l.low), mean: sum((l) => l.mean), high: sum((l) => l.high),
@@ -616,7 +639,7 @@ export function loops(m: Market, w: World, ask: Ask, stops: number): Loop[] {
         ...(ask.pace && turned.every((l) => l.fly !== undefined) ? {
           secs: sum((l) => l.fly! + loadSecs(l, ask.pace!) + ask.pace!.stop), hops: sum((l) => l.hops ?? 0), jumps: sum((l) => l.jumps ?? 0),
         } : {}),
-        thin: turned.some((l) => l.thin), unsure: turned.some((l) => l.unsure), trust: trustOf(sum((l) => l.jumps ?? 0) + (lead?.jumps ?? 0), sum((l) => more(l.hops)) + more(lead?.hops), turned.some((l) => !!l.thin), turned.some((l) => !!l.unsure), ask.pace), lead,
+        thin: turned.some((l) => l.thin), unsure: turned.some((l) => l.unsure), ...risky, trust: trustOf(sum((l) => l.jumps ?? 0) + (lead?.jumps ?? 0), sum((l) => more(l.hops)) + more(lead?.hops), turned.some((l) => !!l.thin), turned.some((l) => !!l.unsure), ask.pace) * dangerCut(risky), lead,
         ...(ask.start && ask.start !== turned[0].at!.id && best.get(ask.start)?.get(turned[0].at!.id) ? { approach: best.get(ask.start)!.get(turned[0].at!.id) } : {}),
       });
       return;
@@ -665,6 +688,8 @@ export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow"
   min: number; minLow: number;
   /** commodity names left out; contraband left out; only buyers with a demand reported; the round waits for the unloading */
   skip: string[]; legal: boolean; known: boolean; unload: boolean;
+  /** the known PvP spots left out */
+  calm: boolean;
   /** seconds through a jump point, and at each stop: what the files do not give */
   tunnel: number; stop: number;
   /** percent off the score per jump to another system */
@@ -684,7 +709,7 @@ export interface TradeState extends Omit<Ask, "need" | "pace" | "min" | "minLow"
   /** with a ship: the modules in it, as "0" or "0.1" (places in the ship's list of cargo.json), "" = as delivered */
   mods: string;
 }
-export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, hubs: false, skip: [], legal: true, known: false, unload: true, mods: "" };
+export const DEFAULT: TradeState = { ship: "", fit: true, stops: 3, lsort: "score", scu: DEFAULT_SCU, budget: 0, basis: "mean", sort: "score", commodity: "", from: "", to: "", sys: "", min: 0, minLow: 0, tunnel: DEFAULT_TUNNEL, stop: DEFAULT_STOP, jump: DEFAULT_JUMP_RISK, mix: true, start: "", avoid: [], buffer: 0, legMax: 0, diff: false, hubs: false, skip: [], legal: true, known: false, unload: true, calm: true, mods: "" };
 const ID = /^[A-Za-z0-9_:.-]{1,80}$/;
 
 export function cleanState(v: unknown): TradeState {
@@ -701,17 +726,18 @@ export function cleanState(v: unknown): TradeState {
     buffer: n(o.buffer, MAX_BUFFER, 0), legMax: n(o.legMax, MAX_LEG_MIN, 0), diff: o.diff === true || o.diff === "1", hubs: o.hubs === true || o.hubs === "1",
     skip: [...new Set((Array.isArray(o.skip) ? o.skip : typeof o.skip === "string" ? o.skip.split(",") : []).map((x) => str(x, 80)).filter(Boolean))].slice(0, MAX_SKIP),
     legal: !(o.legal === false || o.legal === "0"), known: o.known === true || o.known === "1", unload: !(o.unload === false || o.unload === "0"),
+    calm: !(o.calm === false || o.calm === "0"),
     mods: id(o.ship) && typeof o.mods === "string" && /^\d{1,2}(\.\d{1,2}){0,7}$/.test(o.mods) ? o.mods : "",
   };
 }
 
-const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff", "stations", "skip", "legal", "known", "unload"];
+const KEYS = ["ship", "fit", "stops", "scu", "budget", "price", "sort", "c", "from", "to", "sys", "mod", "min", "tunnel", "stop", "jump", "lsort", "start", "minworst", "mix", "avoid", "buffer", "leg", "diff", "stations", "skip", "legal", "known", "unload", "pvp"];
 /** the link's settings when it carries any, else what was saved. A link is a whole view: what it leaves out is the default. */
 export function parseState(search: string, saved: unknown): TradeState {
   const q = new URLSearchParams(search);
   if (!KEYS.some((k) => q.has(k))) return cleanState(saved);
   const g = (k: string) => q.get(k) ?? undefined;
-  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff"), hubs: g("stations"), skip: g("skip"), legal: g("legal"), known: g("known"), unload: g("unload") });
+  return cleanState({ ship: g("ship"), fit: g("fit"), stops: g("stops"), lsort: g("lsort"), scu: g("scu") ?? undefined, budget: g("budget"), basis: g("price"), sort: g("sort"), commodity: g("c"), from: g("from"), to: g("to"), sys: g("sys"), mods: g("mod"), min: g("min"), minLow: g("minworst"), tunnel: g("tunnel"), stop: g("stop"), jump: g("jump"), start: g("start"), mix: g("mix"), avoid: g("avoid"), buffer: g("buffer"), legMax: g("leg"), diff: g("diff"), hubs: g("stations"), skip: g("skip"), legal: g("legal"), known: g("known"), unload: g("unload"), calm: g("pvp") === "1" ? "0" : undefined });
 }
 
 /** "?ship=MISC_Hull_C&scu=4608&c=Carbon&from=…": only what differs from the default, "" for the default view */
@@ -746,6 +772,7 @@ export function toQuery(s: TradeState): string {
   if (!s.legal) q.set("legal", "0");
   if (s.known) q.set("known", "1");
   if (!s.unload) q.set("unload", "0");
+  if (!s.calm) q.set("pvp", "1");
   const t = q.toString();
   return t ? `?${t}` : "";
 }

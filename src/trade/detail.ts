@@ -3,8 +3,8 @@
 // Pure: tests/trade.test.ts.
 import { BOX, SIZES, pack, type Counts, type Placed, type Ship as CargoShip, type Size } from "../cargo/model.ts";
 import {
-  LAWLESS, bestLegs, boxOf, demandOf, loadSecs, partsOf, perHour, routes, scoreOf, sellAt, split, stockOf, unfit,
-  type Ask, type Legs, type Market, type Need, type Pace, type Part, type Route, type Spot, type World,
+  LAWLESS, bestLegs, boxOf, demandOf, loadSecs, partsOf, perHour, routes, scoreOf, sellAt, split, stockOf, unfit, buyAt,
+  type Ask, type Basis, type Legs, type Market, type Need, type Pace, type Part, type Route, type Spot, type World,
 } from "./model.ts";
 
 /** a box in the hold, with the commodity in it as its place in the route's parts */
@@ -59,6 +59,10 @@ export const cellsOf = (b: Placed) => BOX[b.size][0] * BOX[b.size][1] * BOX[b.si
 /** the best load between every two places whatever the commodity asked for: what to carry on the way back */
 export const backLegs = (m: Market, w: World, ask: Ask): Legs => bestLegs(m, w, { ...ask, commodity: "", from: "", to: "", start: "", min: 0, minLow: 0 });
 export const wayBack = (legs: Legs, r: Route): Route | undefined => (r.at && r.to ? legs.get(r.to.id)?.get(r.at.id) : undefined);
+/** aUEC paid for the load at a price of the month (the worst case buys at the highest) */
+export const investAt = (r: Route, b: Basis) => partsOf(r).reduce((a, p) => a + p.units * buyAt(p.buy, b), 0);
+/** profit as a share of the money invested in the load, 0.33 = 33 % */
+export const marginOf = (profit: number, invested: number): number | undefined => (invested > 0 ? profit / invested : undefined);
 /** out and back, both ways loaded: the profit of both, and one flight each way instead of an empty one */
 export function there(r: Route, back: Route, p: Pace | undefined): { profit: number; secs: number | undefined; hour: number | undefined } {
   const profit = r.profit + back.profit;
@@ -119,7 +123,7 @@ export function picks(list: Route[]): Pick[] {
   for (const [label, r] of [
     ["Best overall", top((x) => scoreOf(x.low, x.cost, x.secs === undefined ? undefined : x.secs + (x.lead?.secs ?? 0), x.trust))],
     ["Most per hour", top((x) => perHour(x.profit, x.secs) ?? -Infinity)],
-    ["Surest", top((x) => (x.thin || x.unsure || x.jumps ? -Infinity : x.low))],
+    ["Surest", top((x) => (x.thin || x.unsure || x.jumps || x.lawless || x.pvp ? -Infinity : x.low))],
   ] as const) {
     if (!r) continue;
     const was = out.find((p) => p.route === r);
