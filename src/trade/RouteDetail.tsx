@@ -1,0 +1,231 @@
+// One route opened from the trade page: the run as a timeline (buy, fly, sell, the way back), the money and the time it
+// takes, the load in the ship's grids in 3D, what the figures rest on, other buyers, and the same run in other ships.
+import * as D from "@radix-ui/react-dialog";
+import { ArrowRight, Link2, Target, X } from "lucide-react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { baysOf, planOf, type Ship as CargoShip } from "../cargo/model.ts";
+import { Button } from "../ui/Button.tsx";
+import { Note } from "../ui/Card.tsx";
+import { SectionHeading } from "../ui/SectionHeading.tsx";
+import { Tag } from "../ui/Tag.tsx";
+import { compare, demandShare, others, stockShare, stow, there, type Hauler } from "./detail.ts";
+import {
+  auec, BASIS_LABEL, boxOf, demandOf, fmtDist, fmtHops, fmtTime, loadSecs, num, partsOf, split, stockOf,
+  type Ask, type Market, type Offer, type Pace, type Part, type Route, type World,
+} from "./model.ts";
+import { dayText, hourText, isOld, PART_COLOR, RiskTag, riskWhy, short, signed } from "./bits.tsx";
+import { CAP_TITLE, HoldBar } from "./RouteList.tsx";
+
+const Scene = lazy(() => import("../cargo/Scene.tsx").then((m) => ({ default: m.Scene })));
+const SHOWN = 8;
+
+const Row = ({ label, children, title }: { label: ReactNode; children: ReactNode; title?: string }) => (
+  <div className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1.5 text-sm last:border-0" title={title}><dt className="text-muted">{label}</dt><dd className="m-0 text-right font-mono tabular-nums">{children}</dd></div>
+);
+const Panel = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
+  <section className="inset-panel min-w-0 p-3"><SectionHeading as="h3" action={aside}>{title}</SectionHeading>{children}</section>
+);
+
+/** the month's lowest to highest price as a bar, the price used marked */
+function Range({ o, side, used }: { o: Offer; side: "buy" | "sell"; used: number }) {
+  const [, lo, , hi] = o[side], at = hi > lo ? Math.min(1, Math.max(0, (used - lo) / (hi - lo))) : 0.5;
+  return (
+    <span className="flex items-center gap-1.5 font-mono text-xs text-muted tabular-nums" title={`The month's lowest, mean and highest: ${num(lo)}, ${num(o[side][2])}, ${num(hi)}. Last report ${num(o[side][0])}`}>
+      {hi > lo ? <>{num(lo)}<span aria-hidden className="relative h-1 w-14 rounded-full bg-line"><span className="absolute top-1/2 h-2.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-300" style={{ left: `${at * 100}%` }} /></span>{num(hi)}</> : "one price all month"}
+    </span>
+  );
+}
+
+function Goods({ parts, side, ship, now }: { parts: Part[]; side: "buy" | "sell"; ship: number; now: Date }) {
+  return (
+    <ul className="m-0 list-none p-0">
+      {parts.map((p, i) => {
+        const o = side === "buy" ? p.buy : p.sell, money = side === "buy" ? p.cost : p.cost + p.profit, reported = side === "buy" ? stockOf(o) : demandOf(o);
+        const share = side === "buy" ? stockShare(p) : demandShare(p);
+        return (
+          <li key={p.commodity} className="border-b border-line-soft py-2 last:border-0">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: PART_COLOR[i % PART_COLOR.length] }} /><span className="min-w-0 truncate">{p.commodity}</span></span>
+              <span className="shrink-0 font-mono text-sm tabular-nums"><span className="text-muted">{num(p.units)} × {num(money / p.units)} = </span><b className="font-semibold">{num(money)}</b></span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-4.5">
+              <span className="font-mono text-xs text-muted tabular-nums">{split(p.units, boxOf(p, ship)).map(([s, n]) => `${n} × ${s}`).join(", ")} SCU</span>
+              <Range o={o} side={side} used={money / p.units} />
+            </div>
+            <p className="m-0 mt-1 pl-4.5 text-xs text-muted">
+              {reported ? <>{side === "buy" ? "Stock" : "Takes"} {num(reported)} SCU{share !== undefined && share > 0.8 && <span className="text-warning-ink"> · this load is {Math.round(share * 100)} % of it</span>}</>
+                : <span className="text-warning-ink">{side === "buy" ? "No stock reported" : "How much it takes is not reported"}</span>}
+              {" · "}<span className={isOld(o.day, now) ? "text-warning-ink" : ""}>{dayText(o.day, now) === "today" ? "reported today" : `reported ${dayText(o.day, now)} ago`}</span>
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Stop({ kind, name, sys, children, last }: { kind: string; name: string; sys?: string; children: ReactNode; last?: boolean }) {
+  return (
+    <li className="relative pl-6">
+      <span aria-hidden className={`absolute top-4 left-0 h-3 w-3 rounded-full border-2 bg-card ${last ? "border-nominal" : "border-accent"}`} />
+      {!last && <span aria-hidden className="absolute top-8 -bottom-2 left-[5px] w-0.5 bg-line" />}
+      <section className="inset-panel p-3">
+        <h3 className="m-0 flex flex-wrap items-baseline gap-x-2 text-base font-semibold"><span className="text-xs font-medium text-accent-300">{kind}</span>{name}{sys && <span className="text-xs font-normal text-muted">{sys}</span>}</h3>
+        {children}
+      </section>
+    </li>
+  );
+}
+
+export interface DetailShip { raw: CargoShip; name: string; limit: boolean }
+export function RouteDetail({ route: r, back, market, world, ask, pace, ship, haulers, now, onClose, onOnly, onShip, onAvoid, onOpen, link }: {
+  route: Route; back: Route | undefined; market: Market; world: World; ask: Ask; pace: Pace | undefined;
+  /** the ship picked, with its modules in; none = the hold was typed in */
+  ship: DetailShip | undefined; haulers: Hauler[]; now: Date;
+  onClose: () => void; onOnly: () => void; onShip: (id: string) => void; onAvoid: (place: string) => void; onOpen: (r: Route) => void;
+  /** the address that opens this view */
+  link: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [all, setAll] = useState(false);
+  const from = r.at?.name ?? r.buy.term, to = r.to?.name ?? r.sell.term, parts = partsOf(r);
+  const both = back && there(r, back, pace);
+  const held = useMemo(() => {
+    if (!ship) return null;
+    const bays = baysOf(ship.raw), s = stow(ship.raw, partsOf(r), pace?.box, ship.limit);
+    return { ...s, ships: [{ key: ship.raw.id, name: ship.name, scu: ship.raw.scu, bays, plan: planOf(bays), boxes: s.boxes.map((b) => ({ ...b, tint: PART_COLOR[b.part % PART_COLOR.length] })) }] };
+  }, [r, ship, pace]);
+  const buyers = useMemo(() => others(market, world, ask, r), [market, world, ask, r]);
+  const ships = useMemo(() => compare(market, world, ask, r, haulers), [market, world, ask, r, haulers]);
+  const mine = ship ? ships.findIndex((s) => s.id === ship.raw.id) : -1;
+  const shown = all ? ships : ships.filter((_, i) => i < SHOWN || i === mine);
+  const load = pace ? loadSecs(r, pace) : 0;
+  const contraband = parts.filter((p) => market.illegal?.[p.commodity.toLowerCase()]);
+  const copy = () => navigator.clipboard?.writeText(link).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", link));
+
+  return (
+    <D.Root open onOpenChange={(v) => { if (!v) onClose(); }}>
+      <D.Portal>
+        <D.Overlay className="fixed inset-0 z-(--layer-sheet) bg-void/80" />
+        <D.Content aria-describedby={undefined} className="fixed inset-0 z-(--layer-sheet) flex flex-col bg-card outline-none sm:inset-4 sm:rounded-lg sm:border sm:border-line lg:inset-x-[max(1rem,calc(50vw-40rem))] lg:inset-y-6">
+          <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft py-2 pr-2 pl-4">
+            <D.Title className="m-0 flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-lg font-semibold">{from}<ArrowRight aria-label="to" className="h-4 w-4 shrink-0 text-muted" />{to}</D.Title>
+            <div className="flex items-center gap-1.5">
+              <Button onClick={copy} icon={<Link2 aria-hidden className="h-3.5 w-3.5" />}>{copied ? "Copied" : "Copy link"}</Button>
+              {r.at && r.to && <Button onClick={onOnly} title="Filter the page to these two places" icon={<Target aria-hidden className="h-3.5 w-3.5" />}><span className="max-sm:sr-only">Only this pair</span></Button>}
+              <D.Close aria-label="Close" className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted hover:bg-elevated/60 hover:text-fg pointer-coarse:h-11 pointer-coarse:w-11"><X aria-hidden className="h-4 w-4" /></D.Close>
+            </div>
+          </header>
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain p-3 sm:p-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+            <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
+              <ol className="m-0 flex list-none flex-col gap-2 p-0 max-lg:order-2">
+                <Stop kind="Buy" name={from} sys={r.at?.sys}>
+                  <Goods parts={parts} side="buy" ship={pace?.box ?? 0} now={now} />
+                  <div className="mt-2"><HoldBar r={r} hold={ask.scu} /><p className="m-0 mt-1 font-mono text-xs text-muted tabular-nums">{num(r.units)} of {num(ask.scu)} SCU{r.cap !== "hold" && <span className="font-sans"> · {CAP_TITLE[r.cap].toLowerCase()}</span>}</p></div>
+                </Stop>
+                <li className="relative py-1 pl-6 text-sm text-muted"><span aria-hidden className="absolute -top-2 -bottom-2 left-[5px] w-0.5 bg-line" />
+                  <span className="font-mono tabular-nums text-fg">{fmtTime(r.fly)}</span> in quantum · {fmtDist(r.dist)}{r.hops ? ` · ${fmtHops(r.hops, r.jumps)}` : ""}</li>
+                <Stop kind="Sell" name={to} sys={r.to?.sys} last={!back}><Goods parts={parts} side="sell" ship={pace?.box ?? 0} now={now} /></Stop>
+                {back && both && (
+                  <Stop kind="Way back" name={from} last>
+                    <button type="button" onClick={() => onOpen(back)} className="mt-1 flex w-full items-baseline justify-between gap-3 rounded text-left text-sm hover:text-accent-300" title="Open the way back as a route">
+                      <span className="min-w-0">{partsOf(back).map((p) => `${num(p.units)} ${p.commodity}`).join(" + ")}</span><span className="shrink-0 font-mono text-nominal-ink tabular-nums">+{num(back.profit)}</span>
+                    </button>
+                    <p className="m-0 mt-1 text-xs text-muted">Both ways loaded: {auec(both.profit)} in {fmtTime(both.secs)}, <b className="font-medium text-fg">{both.hour === undefined ? "—" : short(both.hour)} an hour</b></p>
+                  </Stop>
+                )}
+              </ol>
+              <section className="inset-panel p-3 max-lg:order-3">
+                <SectionHeading as="h3" action={<RiskTag x={r} />}>What it rests on</SectionHeading>
+                <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-sm marker:text-muted">
+                  {riskWhy(r).map((w) => <li key={w}>{w}</li>)}
+                  {contraband.map((p) => <li key={p.commodity} className="text-warning-ink">{p.commodity} is contraband under {market.illegal![p.commodity.toLowerCase()].join(", ")}</li>)}
+                </ul>
+                {(r.at || r.to) && <div className="mt-2 flex flex-wrap gap-1.5">{[r.at, r.to].map((s) => s && <Button key={s.id} size="xs" onClick={() => onAvoid(s.id)}>Avoid {s.name}</Button>)}</div>}
+              </section>
+              {buyers.length > 0 && (
+                <div className="max-lg:order-5"><Panel title="If they will not take it">
+                  <ul className="m-0 list-none p-0">
+                    {buyers.map((b) => (
+                      <li key={b.spot.id} className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1.5 text-sm last:border-0">
+                        <span className="min-w-0"><span className="block truncate">{b.spot.name} <span className="text-xs text-muted">{b.spot.sys}</span></span>
+                          <span className="block text-xs text-muted">{b.dist !== undefined && b.dist > 0 ? `${fmtDist(b.dist)} on from ${to} · ` : ""}{b.units < r.units ? `takes ${num(b.units)} of ${num(r.units)} SCU` : b.unsure ? "demand not reported" : "takes all of it"}</span></span>
+                        <span className={`shrink-0 font-mono tabular-nums ${b.profit < 0 ? "text-critical-ink" : ""}`} title="Profit of the run sold there, whatever is left over counted as lost">{signed(b.profit)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Note>Profit if the load is sold there instead; what a place does not take counts as lost.</Note>
+                </Panel></div>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-col gap-4 max-lg:contents">
+              <section className="inset-panel p-3 max-lg:order-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="m-0 font-mono text-3xl font-semibold text-nominal-ink tabular-nums">{hourText(r.profit, r.secs)}<span className="ml-2 font-sans text-sm font-normal text-muted">aUEC an hour, flying back empty</span></p>
+                </div>
+                <dl className="m-0 mt-2">
+                  <Row label={`Profit at the ${BASIS_LABEL[ask.basis].toLowerCase()} price`}><b>{signed(r.profit)}</b></Row>
+                  <Row label="Worst to best of the month"><span className={r.low < 0 ? "text-critical-ink" : ""}>{signed(r.low)}</span> – {signed(r.high)}</Row>
+                  <Row label="Money needed">{num(r.cost)}</Row>
+                  {r.fee !== undefined && <Row label="Auto-loading fee, taken off" title="The game files' base fee and fee per box. Fuel and landing are not counted.">{num(r.fee)}</Row>}
+                  <Row label="Round">{fmtTime(r.secs)}</Row>
+                </dl>
+                {pace && r.fly !== undefined && r.secs !== undefined && (
+                  <>
+                    <div aria-hidden className="mt-3 flex h-2 gap-px overflow-hidden rounded-full">
+                      {[[2 * r.fly, "#3cc8ff"], [load, "#ffd166"], [2 * pace.stop, "#94a3b8"]].map(([v, c]) => <span key={c} style={{ width: `${(Number(v) / r.secs!) * 100}%`, background: String(c) }} />)}
+                    </div>
+                    <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-muted">
+                      {[["Quantum, both ways", 2 * r.fly, "#3cc8ff"], ["Loading boxes", load, "#ffd166"], ["Two stops", 2 * pace.stop, "#94a3b8"]].map(([l, v, c]) => (
+                        <li key={String(l)} className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: String(c) }} />{l} <span className="font-mono text-fg tabular-nums">{fmtTime(Number(v))}</span></li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+              <section className="inset-panel min-w-0 p-3 max-lg:order-4">
+                <SectionHeading as="h3" action={ship && <span className="font-mono text-xs text-muted tabular-nums">{num(r.units)} / {num(ship.raw.scu)} SCU</span>}>{ship ? `In the ${ship.name}` : "In the hold"}</SectionHeading>
+                {held && ship ? <>
+                  <Suspense fallback={<div className="h-64 rounded-lg bg-void/60 sm:h-72" />}>
+                    <Scene ships={held.ships} label={`The load in the cargo grids of the ${ship.name}`} className="h-64 w-full overflow-hidden rounded-lg sm:h-72" />
+                  </Suspense>
+                  <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs">
+                    {parts.map((p, i) => <li key={p.commodity} className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: PART_COLOR[i % PART_COLOR.length] }} />{p.commodity}
+                      <span className="font-mono text-muted tabular-nums">{held.counts[i].map((n, k) => (n ? `${n} × ${[1, 2, 4, 8, 16, 24, 32][k]}` : "")).filter(Boolean).reverse().join(", ")}</span></li>)}
+                  </ul>
+                  {pace && held.left === 0 && parts.some((p, i) => held.counts[i].reduce((x, n) => x + n, 0) > split(p.units, boxOf(p, pace.box)).reduce((x, [, n]) => x + n, 0)) && (
+                    <p className="m-0 mt-1 text-xs text-warning-ink">Not every box of the largest size fits: filling the hold takes smaller ones. The time and fee above count the largest, so loading takes longer and costs a little more.</p>
+                  )}
+                  {held.left > 0 && <p className="m-0 mt-1 text-xs text-warning-ink">{num(held.left)} SCU found no room in the grids in these boxes.</p>}
+                  <Note>One way to load it. The grids stand side by side; where each sits in the ship is not in the data.</Note>
+                </> : <p className="m-0 text-sm text-muted">Pick a ship to see the load in its grids. The ships below can be picked too.</p>}
+              </section>
+              {ships.length > 0 && (
+                <div className="max-lg:order-6"><Panel title="The same run in other ships" aside={mine >= 0 ? <Tag tone="info">yours is {mine + 1} of {ships.length}</Tag> : undefined}>
+                  <ol className="m-0 flex list-none flex-col gap-1 p-0">
+                    {shown.map((s) => {
+                      const n = ships.indexOf(s);
+                      return (
+                        <li key={s.id}>
+                          <button type="button" onClick={() => onShip(s.id)} aria-pressed={n === mine} title={`Work the page out for the ${s.name}: ${auec(s.route.profit)} in ${fmtTime(s.route.secs)}`}
+                            className={`relative flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-md px-2 text-left text-[13px] hover:bg-elevated/60 pointer-coarse:min-h-11 ${n === mine ? "outline outline-1 outline-accent" : ""}`}>
+                            <span aria-hidden className="absolute inset-y-0 left-0 rounded-md bg-accent/20" style={{ width: `${(s.hour / ships[0].hour) * 100}%` }} />
+                            <span className="relative w-6 text-right font-mono text-xs text-muted tabular-nums">{n + 1}</span>
+                            <span className="relative min-w-0 flex-1 truncate">{s.name} <span className="font-mono text-xs text-muted tabular-nums">{num(s.route.units)} SCU</span></span>
+                            <span className="relative shrink-0 font-mono tabular-nums">{short(s.hour)}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  {ships.length > SHOWN && <Button className="mt-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${ships.length}`}</Button>}
+                  <Note>aUEC an hour with the same goods between these two places, each with its own hold, drive and box sizes, where it can load.</Note>
+                </Panel></div>
+              )}
+            </div>
+          </div>
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}

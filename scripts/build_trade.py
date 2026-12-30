@@ -30,12 +30,18 @@ Output: {source, url, fetched, range, commodities: [name], terminals: [[id, name
 Usage:
   uv run python scripts/build_trade.py --fetch
   uv run python scripts/build_trade.py --from prices.json
+  uv run python scripts/build_trade.py --law          # only the contraband list again, prices kept
+
+illegal: {commodity name in lower case: [jurisdictions]}: what a jurisdiction prohibits or controls, from sc-gamedata's
+game-law.json (SC_GAMEDATA, default <repo>/../sc-gamedata). Without that dataset the list of the baked file is kept.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 import time
 import urllib.request
@@ -158,12 +164,39 @@ def compact(data: list, fetched: str) -> dict:
             "commodities": order, "terminals": terminals, "rows": rows}
 
 
+def key(name: str) -> str:
+    """A commodity's name and its class name in the law records alike: "Redfin Energy Modulators" = "redfinenergymodulator"."""
+    return re.sub(r"[^a-z0-9]", "", name.lower()).rstrip("s")
+
+
+def contraband(names: list[str]) -> dict[str, list[str]]:
+    """Commodity -> the jurisdictions whose own record prohibits or controls it."""
+    path = Path(os.environ.get("SC_GAMEDATA") or ROOT.parent / "sc-gamedata") / "data" / "game-law.json"
+    if not path.exists():
+        print(f"no {path}: the baked contraband list is kept", file=sys.stderr)
+        return json.loads(OUT.read_text()).get("illegal", {}) if OUT.exists() else {}
+    listed: dict[str, list[str]] = {}
+    for j in json.loads(path.read_text())["jurisdictions"]:
+        goods = [*(j.get("prohibitedGoods") or []), *(c for k in j.get("controlledSubstanceClasses") or [] for c in k.get("commodities") or [])]
+        for g in sorted({key(g) for g in goods}):
+            listed.setdefault(g, []).append(j["displayName"])
+    return {n.lower(): listed[key(n)] for n in names if key(n) in listed}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--from", dest="src", type=Path, help="a saved answer of commodities_prices or commodities_prices_all")
     ap.add_argument("--fetch", action="store_true", help="GET the public UEX endpoints now")
     ap.add_argument("--save", type=Path, help="with --fetch: keep the rows fetched in this file")
+    ap.add_argument("--law", action="store_true", help="bake the contraband list again and keep the prices")
     args = ap.parse_args()
+
+    if args.law:
+        out = json.loads(OUT.read_text())
+        out["illegal"] = contraband(out["commodities"])
+        OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
+        print(f"{len(out['illegal'])} contraband commodities: {', '.join(sorted(out['illegal']))}")
+        return 0
 
     data, fetched = None, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if args.src:
@@ -188,6 +221,7 @@ def main() -> int:
     if len(out["rows"]) < 100:
         print(f"only {len(out['rows'])} price rows: not a full list, kept the baked file", file=sys.stderr)
         return 1
+    out["illegal"] = contraband(out["commodities"])
     OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"{OUT.relative_to(ROOT)}: {len(out['commodities'])} commodities, {len(out['terminals'])} terminals, "
           f"{len(out['rows'])} rows, {OUT.stat().st_size // 1024} KB (UEX {fetched})")
