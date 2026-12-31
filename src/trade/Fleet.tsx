@@ -12,8 +12,8 @@ import { Combobox, type ComboOption } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
-import { BASIS_TIP, hourText, Pager, rangeText, RiskTag, short } from "./bits.tsx";
-import type { Hauler } from "./detail.ts";
+import { BASIS_TIP, Figures, Pager, rangeText, RiskTag, short } from "./bits.tsx";
+import { aboardOf, type Aboard, type Hauler } from "./detail.ts";
 import { matchFleet, MAX_FLEET, readFleet, type Owned } from "./fleet.ts";
 import { BASIS_LABEL, fmtDist, fmtHops, fmtTime, num, type Ask, type Market, type Route, type Sort, type World } from "./model.ts";
 import { byBest, DEFAULT_CIRCLE, MAX_CIRCLE, MIN_CIRCLE, shipBest, type Berth, type Plan } from "./plan.ts";
@@ -53,22 +53,29 @@ function useFleetBest(market: Market, world: World, ask: Ask, ships: Hauler[], b
 
 const LEG = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-1.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_7rem_4.5rem]";
 /** the flights of a round, each with its load, investment, margin and profit */
-function Legs({ plan, ship, onOpen }: { plan: Plan; ship: Hauler; onOpen: (r: Route) => void }) {
+function Legs({ plan, ship, onOpen }: { plan: Plan; ship: Hauler; onOpen: (r: Route, load?: Aboard) => void }) {
+  /** all that is bought at a stop, sold at the next one or further on */
+  const load = (l: Plan["legs"][number]) => [...(l.route ? [l.route] : []), ...(l.carry ?? [])].reduce((a, r) => ({ cost: a.cost + r.cost, profit: a.profit + r.profit, low: a.low + r.low, high: a.high + r.high }), { cost: 0, profit: 0, low: 0, high: 0 });
+  /** a round that carries goods past a stop shares the hold: its legs open with the amounts of the round, not with the best load for the leg alone */
+  const shared = plan.legs.some((l) => l.carry);
+  const open = (l: Plan["legs"][number], r: Route) => onOpen(r, shared ? { ...aboardOf(r), other: [...(l.route ? [l.route] : []), ...(l.carry ?? [])].reduce((a, x) => a + x.units, l.through ?? 0) - r.units } : undefined);
   return (
     <ol className="m-0 list-none p-0">
-      {plan.legs.map((l) => (
+      {plan.legs.map((l) => { const own = l.route ?? l.carry?.[0], x = load(l); return (
         <li key={`${l.at.id}>${l.to.id}`} className={`border-t border-line-soft ${LEG}`}>
-          {l.route ? <>
-            <button type="button" onClick={() => onOpen(l.route!)} title={`Pick the ${ship.name} and open this leg`} className="min-w-0 rounded text-left text-sm hover:text-accent-300 pointer-coarse:min-h-11">
+          {own ? <>
+            <button type="button" onClick={() => open(l, own)} title={`Pick the ${ship.name} and open this leg`} className="min-w-0 rounded text-left text-sm hover:text-accent-300 pointer-coarse:min-h-11">
               {l.at.name}<ArrowRight aria-label="to" className="mx-1.5 inline h-3 w-3 text-muted" />{l.to.name}{l.at.sys !== l.to.sys && <span className="text-xs text-muted"> {l.to.sys}</span>}
             </button>
-            <div className="min-w-0 max-md:col-span-2 max-md:row-start-2"><Load r={l.route} /></div>
-            <div className="font-mono tabular-nums max-md:col-span-2 max-md:row-start-3"><Invest r={l.route} leg /></div>
-            <span className="text-right font-mono text-sm tabular-nums" title="Profit of this leg, and the month's worst to best">{short(l.route.profit)}<span className={`block text-xs ${l.route.low < 0 ? "text-critical-ink" : "text-muted"}`}>{rangeText(l.route)}</span></span>
-          </> : <span className="text-sm text-muted md:col-span-4">{l.at.name}<ArrowRight aria-label="to" className="mx-1.5 inline h-3 w-3" />{l.to.name}<span className="ml-2 text-xs">fly empty</span></span>}
-          <span className={`text-right font-mono text-xs text-muted tabular-nums ${l.route ? "max-md:hidden" : ""}`} title={`This leg with loading and one stop, ${fmtDist(l.dist)}`}>{fmtTime(l.secs)}</span>
+            <div className="flex min-w-0 flex-col gap-1 max-md:col-span-2 max-md:row-start-2">{l.route && <Load r={l.route} />}
+              {l.carry?.map((c) => <button key={c.to!.id} type="button" onClick={() => open(l, c)} title={`Buy here, keep aboard and sell at ${c.to!.name}`} className="rounded text-left hover:text-accent-300"><Load r={c} /><span className="block pl-3.5 text-xs text-accent-300">sell at {c.to!.name}</span></button>)}
+              {!!l.through && <span className="text-xs text-muted">{num(l.through)} SCU stay aboard from before</span>}</div>
+            <div className="font-mono tabular-nums max-md:col-span-2 max-md:row-start-3"><Invest r={x} leg /></div>
+            <span className="text-right font-mono text-sm tabular-nums" title="Profit of this leg, and the month's worst to best">{short(x.profit)}<span className={`block text-xs ${x.low < 0 ? "text-critical-ink" : "text-muted"}`}>{rangeText(x)}</span></span>
+          </> : <span className="text-sm text-muted md:col-span-4">{l.at.name}<ArrowRight aria-label="to" className="mx-1.5 inline h-3 w-3" />{l.to.name}<span className="ml-2 text-xs">{l.through ? `buy nothing, ${num(l.through)} SCU stay aboard` : "fly empty"}</span></span>}
+          <span className={`text-right font-mono text-xs text-muted tabular-nums ${own ? "max-md:hidden" : ""}`} title={`This leg with loading and one stop, ${fmtDist(l.dist)}`}>{fmtTime(l.secs)}</span>
         </li>
-      ))}
+      ); })}
     </ol>
   );
 }
@@ -80,7 +87,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
   /** ships on a page */
   rows: number;
   /** the ship picked on the bar, offered as the first one to add */
-  current: string; market: Market; world: World; ask: Ask; onOpen: (ship: string, r: Route) => void;
+  current: string; market: Market; world: World; ask: Ask; onOpen: (ship: string, r: Route, load?: Aboard) => void;
 }) {
   const [by, setBy] = useState<Sort>("profit");
   const mine = useMemo(() => haulers.filter((h) => fleet.includes(h.id)), [haulers, fleet]);
@@ -131,7 +138,7 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">Best by</span><SegmentedControl aria-label="Rank my ships by" size="xs" value={by} onValueChange={setBy} options={[...BY]} />
           {(by === "hour" || by === "profit") && <Select aria-label="Places in a round" size="sm" className="w-40" value={String(most)} onValueChange={(v) => { const n = circleOf(Number(v)); setMost(n); saveJson(CIRCLE_KEY, { most: n }); }}
             options={Array.from({ length: MAX_CIRCLE - MIN_CIRCLE + 1 }, (_, i) => ({ value: String(MIN_CIRCLE + i), label: i ? `Up to ${MIN_CIRCLE + i} places` : "There and back" }))} />}
-          <span className="text-xs text-muted">{by === "profit" ? "Whole rounds, the most profit in one round." : by === "hour" ? "Whole rounds, each leg loaded or empty, whichever earns more an hour." : "Single runs, flown back empty."} <b className="font-semibold text-fg/85" title={BASIS_TIP[ask.basis]}>{BASIS_LABEL[ask.basis]} prices</b></span>
+          <span className="text-xs text-muted">{by === "profit" ? "Whole rounds, the most profit in one round. Goods may stay aboard past a stop." : by === "hour" ? "Whole rounds, each leg loaded or empty, whichever earns more an hour. Goods may stay aboard past a stop." : "Single runs, flown back empty."} <b className="font-semibold text-fg/85" title={BASIS_TIP[ask.basis]}>{BASIS_LABEL[ask.basis]} prices</b></span>
           <span role="status" className="ml-auto text-xs text-muted">{left > 0 ? `Working out ${left} more…` : ""}</span></div>
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {shown.map(({ ship, plan: p }, i) => (
@@ -139,22 +146,17 @@ export function Fleet({ fleet, onFleet, haulers, sent, rows, current, market, wo
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pr-10">
                 <span className="text-sm font-semibold"><span className="mr-2 font-mono text-xs font-normal text-muted">{at * rows + i + 1}</span><a href={shipPage(ship.id)} title={`Everything about the ${ship.name}`} className="text-fg no-underline hover:text-accent-300 hover:underline">{ship.name}</a><span className="ml-2 font-mono text-xs font-normal text-muted tabular-nums">{num(ship.scu)} SCU</span></span>
                 {p && <><RiskTag x={p} />
-                  <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-sm tabular-nums">
-                    <span className="text-base font-semibold text-nominal-ink">{hourText(p.profit, p.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
-                    <span title="Profit of one round, and the month's worst to best"><b className="font-semibold">{short(p.profit)}</b> <span className="text-xs text-muted">({rangeText(p)})</span></span>
-                    <span title={`One round: ${fmtDist(p.dist)} · ${fmtHops(p.hops, p.jumps)}`}>{fmtTime(p.secs)}</span>
-                    <span className="text-muted" title="The dearest leg's load: the money you need at once">needs {short(p.cost)}</span>
-                  </span></>}
+                  <Figures x={p} by={by} dist={`${fmtDist(p.dist)} · ${fmtHops(p.hops, p.jumps)}`} /></>}
               </div>
               {p ? <div className="mt-1">
                 <button type="button" aria-expanded={ship.id === openId} onClick={() => setOpen1(ship.id === openId ? "" : ship.id)} title={ship.id === openId ? "Hide the legs" : "Show every leg: load, investment, margin, profit"}
                   className="flex w-full min-w-0 items-center gap-2 rounded text-left text-[13px] text-muted hover:text-fg pointer-coarse:min-h-11">
                   <ChevronDown aria-hidden className={`h-3.5 w-3.5 shrink-0 transition-transform ${ship.id === openId ? "" : "-rotate-90"}`} />
-                  <span className="min-w-0"><b className="mr-2 font-semibold text-fg/85">{[...new Set(p.legs.map((l) => l.at.sys))].join(", ")}</b>{p.legs.map((l) => `${l.at.name} ${l.route ? "→" : "⇢"} `).join("")}{p.legs[0].at.name}{p.legs.some((l) => !l.route) && <span className="ml-2 text-xs">(⇢ empty)</span>}</span>
+                  <span className="min-w-0"><b className="mr-2 font-semibold text-fg/85">{[...new Set(p.legs.map((l) => l.at.sys))].join(", ")}</b>{p.legs.map((l) => `${l.at.name} ${l.route || l.carry || l.through ? "→" : "⇢"} `).join("")}{p.legs[0].at.name}{p.legs.some((l) => l.carry) && <span className="ml-2 text-xs text-accent-300" title="Some goods are not sold at the next stop but further on, where they pay more">carries goods past a stop</span>}{p.legs.some((l) => !l.route && !l.carry && !l.through) && <span className="ml-2 text-xs">(⇢ empty)</span>}</span>
                 </button>
                 {ship.id === openId && <div className="mt-2">
                   {p.lead && p.lead.secs > 0 && <p className="m-0 border-t border-line-soft py-1.5 text-[13px] text-muted">Get to {p.legs[0].at.name} first: {fmtTime(p.lead.secs)}, not in the round.</p>}
-                  <Legs plan={p} ship={ship} onOpen={(r) => onOpen(ship.id, r)} />
+                  <Legs plan={p} ship={ship} onOpen={(r, load) => onOpen(ship.id, r, load)} />
                 </div>}
               </div> : <p className="m-0 mt-2 text-sm text-muted">Nothing pays for this ship with these filters.</p>}
               <Button size="icon" variant="ghost" className="absolute top-1.5 right-1.5" aria-label={`Remove the ${ship.name}`} title="Remove from my ships" onClick={() => onFleet(fleet.filter((x) => x !== ship.id))} icon={<X aria-hidden className="h-3.5 w-3.5" />} />

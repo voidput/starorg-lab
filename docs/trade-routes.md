@@ -83,13 +83,19 @@ off the profit): in the list for the way out and the way back, and for each leg 
 both legs at the month's min, mean and max profit (min = buy at the month's highest, sell at its lowest), and min, mean,
 max and last report of every buy and sell price. When the month has one price at both ends the three match and the page
 says so. Above the list: the best overall, the most per hour, and the surest (the highest worst-price profit with
-no jump, thin price or unreported demand). A cross on a commodity leaves it out of every route.
+no jump, thin price or unreported demand). A cross on a commodity leaves it out of every route (on a phone:
+"Never carry" in the opened route).
+
+A row names the reasons for its risk as short marks (`riskMarks`: Pyro, 1 jump, demand ?, thin prices, prices swing, can
+lose), with a list of what they mean under the routes. Only low, high and known PvP get a badge, because nearly every
+route is in between.
 
 The page is in tabs so that little needs scrolling: Routes, Round trips, Prices (any commodity, first the one filtered
 by or the best route's) and About (how it is counted, the source). Routes come in pages sized to the window. There
 is no side panel: the ship, hold, money, commodity and places are on a bar at the top, the rest behind **Filters** and
 **Prices, time & risk**. Every filter set there shows as a chip on the bar that removes it (on a phone the commodity
-and places are among the filters too). Round trips are worked out only once their tab was opened.
+and places are among the filters too). On a phone the whole bar folds into one line with the ship, hold, money and the
+number of filters, and a route is a short row; the way back and the hold are in the opened route. Round trips are worked out only once their tab was opened.
 
 What a route leaves out or marks:
 
@@ -100,25 +106,51 @@ What a route leaves out or marks:
   place is. When shown they are always high risk and score half. Any end in Pyro is never low risk, never the surest
   pick, and scores a fifth lower.
 - **Demand not reported**: about two thirds of the buyers in UEX have a price and no figure for what they take. The
-  load is not cut there, but the route is marked, never low risk, and scores a fifth lower. `known=1` leaves them out.
+  load is not cut there, but the route is marked, never low risk, and scores lower the larger the load is (`takenShare`). `known=1` leaves them out.
 - **Sold out**: a seller with no stock in its last report is skipped. UEX has a stock for every seller; 0 comes only with
   its status 1, "Out of Stock (Empty)" (checked 2026-12-30: all 7 such sellers, and no other). A buyer's 0 is different:
   it stands beside "empty" terminals that want cargo, so it means no figure.
 - **Whole boxes**: a ship whose grids take one box size carries a multiple of it.
 
+Loads between the same two places are one row, the best of them, with the others folded under it (`foldPairs`); with both
+places picked every load is a row. A commodity has the same colour in every row (`tintsOf`; two of one load that share
+one: the later by name takes the next free). A load for the way back is named in the list only when the round earns more
+an hour with it than flying back empty; the opened route always shows it.
+
+With no ship, money or route said yet (`untold`) the page asks for ship and money, and the list is an example: the runs
+best overall, the safe ones first (`sureFirst`), until an order is picked.
+
+Reset, ships taken off the list, and a commodity or place left out can be undone for 20 seconds (`Undo.tsx`).
+
+With no route left, the page lists every setting that narrows the list (`NoRoutes`), each with how many routes there would
+be without it, and a button that takes it off.
+
 ## One route opened
 
-A row, a pick or a leg of a round trip opens the route view (`RouteDetail.tsx`, worked out in `detail.ts`), in the tabs Run, Hold, Ships and Other buyers: buy, fly,
+A row, a pick or a leg of a round trip opens the route view (`RouteDetail.tsx`, worked out in `detail.ts`), in the tabs Run, Hold, Ships and Other buyers: first what to buy, where to fly and what the sale brings; then buy, fly,
 sell and the way back as a timeline with each commodity's boxes, month range, stock and demand; the money and where the
-time goes; what the figures rest on; up to four other buyers of the load (`others`); the load in the ship's grids
-(`stow`, drawn by the cargo page's `Scene`); and the same goods in every ship that can load there (`compare`; Wikelo's
-editions are left out, a click picks the ship). The Hold tab has its own ship picker, the player's ships first. `stow` breaks boxes that find no room into smaller ones, so the hold can
-show smaller boxes than the timing counts. The copied link has `open`.
+time goes; what to watch for; up to four other buyers of the load (`others`); the load in the ship's grids
+(`stow`, drawn by the cargo page's `Scene`); and the same run in every ship that can load there (`compare`; Wikelo's
+editions are left out). A click looks at the run in that ship while the page stays on its own, until "Use this ship"; the
+figures listed are those the route opens with (`sameRun`, tested). The Hold tab has its own ship picker, the player's ships first. `stow` breaks boxes that find no room into smaller ones, so the hold can
+show smaller boxes than the timing counts. The opened route is in the address (`open`, `at`, `dest`), apart from the
+page's own `from` and `to`: a reload keeps it, Back closes it, and the copied link opens it. If it no longer pays, the page says so. A load set by
+hand is in it too (`load`, with `lost` and `other` after a plan B or in a round that carries goods past a stop).
 
 Under each commodity in the Buy step a slider (up to the last reported stock) and a number (up to the room in the hold)
 set how much is bought, for a terminal that has less or more than reported. `resize` works out cost, profit, fee, time,
-the way back, the other buyers and the hold for it; the Ships tab stays with the plan. The amounts are not saved or in
-the link, and go back to the plan when the plan changes (another ship, price or list).
+the way back, the other buyers and the hold for it; the Ships tab stays with the plan. The amounts are in
+the link, not in the saved settings, and go back to the plan when the plan changes (another ship, price or list).
+
+Under the amounts, when the goods on the terminal or the player's own numbers leave room:
+
+- **Safe load / Likely load** (worst case only): the plan counts on the month's lowest stock (safe). The likely stock is
+  the last report or the month's mean, the lower of the two (`likelyOf`). In the UEX report history of
+  137 sellers (2026-12-30), over the 500 reports of stocks that vary, the next visit found at least the lowest in 84 %
+  and at least the likely one in 57 %. Routes are always ranked on the safe one; the likely load says how much money to bring.
+- **Plan B** (`planB`): goods to fill the room with for the same buyer, and up to three other places that pay more for
+  what is aboard plus what else can be bought here. Goods a place does not take are counted as lost at their price. A
+  commodity of the plan is not offered again: the player has just seen how much there is.
 
 ## My ships
 
@@ -134,7 +166,15 @@ worst case. More places give more profit in a longer round, so compare rounds of
 with an empty way back and a round trip with every leg loaded are measured alike, and the result is never below the
 best single run. No place is passed twice, so no stock is counted twice in a round.
 
-- It is exact among the loads the page builds, not a sample: for a rate R, profit - R x seconds is added up round a
+- **Goods carried past a stop** (`carry.ts`, `bestRound`): goods may be sold two or more stops on, in the room the other
+  loads leave, when the round then earns at least 1 % more. A round starts and ends with an empty hold. For one circle of
+  places the load is a linear programme (hold and money on every flight, stock of every seller, demand of every buyer),
+  rounded down to whole SCU or boxes; fees and time are worked out after it. Which circles are looked at is a search
+  (the best 24 at each length grow by one place, the best 16 are worked out), so this part is the best found, not proven.
+  On the prices of 2026-12-30, up to four places, by profit: RAFT +29 %, Cutlass Black +17 %, Hull B +14 %, Caterpillar
+  +7 %, Ironclad Assault nothing. Off with a least profit per leg, or when loads are not mixed.
+
+- With every load sold at the next stop it is exact among the loads the page builds, not a sample: for a rate R, profit - R x seconds is added up round a
   circle, and R is raised to the best circle's own rate until no circle is above 0. The most profit is that search at R = 0. The Round trips tab instead tries
   the best-paying legs only and never flies empty.
 - A leg between two places can take the best-paying load or a smaller one that is quicker to load.
@@ -204,8 +244,9 @@ A round is one full turn of a route: auto-load, quantum out, unload, quantum bac
   every one that does not; a route whose distance the map cannot give has no time and ranks last, under this and
   under per hour.
 - **Trust**: x (1 - jump risk) for every jump to another system (field "Jump risk", default 40 %, link key
-  `jump`), x 0.9 for every quantum hop of a flight after its first, x 0.8 for **thin** prices, and x 0.8 when a buyer
-  has no demand reported. The jump cut is a
+  `jump`), x 0.9 for every quantum hop of a flight after its first, x 0.8 for **thin** prices, and `takenShare` when a buyer
+  has no demand reported: the share of a load that size that the buyers with a demand would take (88 % of 64 SCU, 47 % of
+  1,440 on 2026-12-30; 0.8 when fewer than 30 buyers report one). The jump cut is a
   chosen setting: piracy and how dangerous a system is are not in the data. Thin = one price all month at both ends,
   or a report older than 30 days. UEX's report counts (`*_users_rows`) are 0 on nearly every row, so one report
   cannot be told from a steady price; the page says so.
@@ -288,8 +329,11 @@ with the module in. One module a bay. `mod` in the link holds them.
 | `known` | `1` = only buyers with a reported demand |
 | `unload` | `0` = do not count the unloading time |
 | `pvp` | `1` = show the known PvP spots too |
+| `load` | with `open`, `at`, `dest`: the load set by hand, `200.Copper,14.Waste` in SCU |
+| `lost`, `other` | with `load`: aUEC of goods aboard that find no buyer; SCU of the hold that carries goods for other places |
 | `tab` | `ships`, `trips`, `prices` or `about`; absent = routes. Alone it keeps the saved settings |
-| `open` | opens a route: its first commodity's name; send `from` and `to` with it. Read once, not kept |
+| `open` | opens a route: its first commodity's name. Kept while the route is open |
+| `at`, `dest` | with `open`: the route's buy and sell place ids. Without them `open` takes the first match in the list, so older links with `from` and `to` still work |
 
 Every key is optional. A link with any of them is a whole view: what it leaves out is the default, the saved view
 (`localStorage` `lab:trade:v1`) is not mixed in. StarOrg Codex's MCP answers and gamehail's Open Lab Page build these

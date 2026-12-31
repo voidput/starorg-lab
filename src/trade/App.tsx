@@ -27,17 +27,18 @@ import { Tag } from "../ui/Tag.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import { useMediaQuery } from "../ui/useMediaQuery.ts";
 import {
-  age, auec, avoided, LAWLESS_TRUST, PVP_TRUST, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_SKIP, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, THIN_TRUST, UNSURE_TRUST, HOP_TRUST, TIME_POWER, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, partsOf, routes, SAVED_V, STALE_DAYS, stockOf, toQuery,
-  type Ask, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World,
+  age, auec, avoided, LAWLESS_TRUST, PVP_TRUST, PAD_RANKS, BASES, BASIS_LABEL, board, DEFAULT, demandOf, ANY_STOPS, MAX_AVOID, MAX_SKIP, MAX_BUFFER, MAX_LEG_MIN, DEFAULT_JUMP_RISK, MAX_JUMP_RISK, THIN_TRUST, HOP_TRUST, TIME_POWER, driveOf, fmtDist, fmtHops, fmtTime, fromUex, MAX_SECS, type Pace, loops, LS_KEY, MAX_STOPS, MIN_STOPS, MAX_BUDGET, MAX_ROUTES, MAX_SCU, num, parseMarket, parseState, partsOf, routes, SAVED_V, STALE_DAYS, stockOf, toQuery,
+  type Ask, type Market, type Need, type Offer, type Route, type Sort, type Spot, type TradeState, type World, openOf, untold, openQuery, riskOf, type OpenAt, type Basis,
 } from "./model.ts";
-import { BASIS_TIP, dayText, hourText, Pager, rangeText, RiskTag, short, signed } from "./bits.tsx";
-import { backLegs, picks as picksOf, wayBack, type Hauler } from "./detail.ts";
+import { BASIS_TIP, dayText, Figures, MarksHelp, Pager, rangeText, RiskTag, short, signed } from "./bits.tsx";
+import { backLegs, foldPairs, picks as picksOf, sameRun, sureFirst, wayBack, type Aboard, type Hauler } from "./detail.ts";
 import { Fleet } from "./Fleet.tsx";
 import { useMyShips } from "../shared/myShips.ts";
 import { MyShipsButton } from "../ui/MyShips.tsx";
 import { cleanFleet, FLEET_KEY } from "./fleet.ts";
 import { RouteDetail } from "./RouteDetail.tsx";
-import { Invest, CAP_TEXT, CAP_TITLE, Load, Picks, RouteList } from "./RouteList.tsx";
+import { Invest, CAP_TEXT, CAP_TITLE, Load, NoRoutes, Picks, routeKey, RouteList, type Limit } from "./RouteList.tsx";
+import { UndoBar, type Undone } from "./Undo.tsx";
 import { worldOf } from "./world.ts";
 
 const UEX_LIVE = "https://api.uexcorp.space/2.0/commodities_prices_all";
@@ -46,16 +47,20 @@ const td = "px-2 py-1.5 font-mono text-[13px] tabular-nums whitespace-nowrap";
 const tdText = "px-2 py-1.5 text-[13px]";
 const ANY = "any";
 const SORT_LABEL: Record<Sort, string> = { profit: "Profit", score: "Best overall", hour: "Profit per hour", gm: "Profit per Gm", margin: "Profit margin" };
+const PRICE_TEXT: Record<Basis, string> = { low: "the month's worst prices", mean: "the month's mean prices", high: "the month's best prices", last: "the last reported prices" };
 const SORT_SHORT: Record<Sort, string> = { profit: "Profit", score: "Best overall", hour: "Per hour", gm: "Per Gm", margin: "Margin" };
 /** the page's tabs; `tab` in the link, absent = routes */
 const VIEWS = ["routes", "ships", "trips", "prices", "about"] as const;
 type View = (typeof VIEWS)[number];
 const TRIPS_A_PAGE = 2;
+const openAt = (r: Route, load?: Aboard): OpenAt => ({ commodity: r.commodity, at: r.at?.id ?? "", dest: r.to?.id ?? "", load });
+/** how many opened routes this tab's history has on top of the page: Back closes them one by one, the close button all at once */
+const depth = () => Number((history.state as { trade?: unknown } | null)?.trade) || 0;
 /** how many routes fit the window under the tabs, so a page of them needs little or no scrolling */
 function useRowsThatFit(): number {
   const [n, setN] = useState(6);
   useEffect(() => {
-    const fit = () => setN(window.innerWidth < 1024 ? 3 : Math.min(15, Math.max(4, Math.floor((window.innerHeight - 500) / 98))));
+    const fit = () => setN(window.innerWidth < 1024 ? 8 : Math.min(15, Math.max(4, Math.floor((window.innerHeight - 500) / 98))));
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
@@ -63,6 +68,9 @@ function useRowsThatFit(): number {
   return n;
 }
 const SCORE_TIP = "Profit first, then jumps, then distance and stops: worst-price profit × return on investment, cut per jump to another system, a little per extra quantum hop and for thin prices; time is a tie-break";
+
+/** the routes between two places whatever the page's filters */
+const between = (m: Market, w: World, ask: Ask, at: string, dest: string) => routes(m, w, { ...ask, commodity: "", from: at, to: dest, sys: "", min: 0, minLow: 0, legMax: 0 });
 
 /** `cargo` and `need` are the ship's as delivered; `raw` has its modules, `most` its hold with the largest of each bay */
 interface Ship { id: string; name: string; cargo: number; need: Need; raw: CargoShip; most: number }
@@ -123,7 +131,16 @@ function PriceTable({ rows, side, world, now }: { rows: Offer[]; side: "buy" | "
 export function App() {
   const [st, setSt] = useState<TradeState>(() => parseState(location.search, loadJson(LS_KEY)));
   const [fleet, setFleet] = useState<string[]>(() => cleanFleet(loadJson(FLEET_KEY)));
-  const keepFleet = (ids: string[]) => { const f = cleanFleet(ids); setFleet(f); saveJsonDebounced(FLEET_KEY, { ships: f }, 0); };
+  // what was just taken away can be put back
+  const [undone, setUndone] = useState<Undone | null>(null);
+  const undoId = useRef(0);
+  const offerUndo = (text: string, undo: () => void) => setUndone({ id: ++undoId.current, text, undo });
+  const undoDone = useCallback(() => setUndone(null), []);
+  const keepFleet = (ids: string[]) => {
+    const was = fleet, put = (list: string[]) => { const f = cleanFleet(list); setFleet(f); saveJsonDebounced(FLEET_KEY, { ships: f }, 0); return f; };
+    const f = put(ids), off = was.filter((id) => !f.includes(id)).length;
+    if (off) offerUndo(f.length ? `${off} ship${off === 1 ? "" : "s"} taken off your list` : "Your ship list is empty now", () => put(was));
+  };
   // the list all pages share: offered to an empty My ships tab, and whenever it is loaded anew while the page is open
   const names = useMyShips(), first = useRef(names);
   const fresh = names !== first.current && names.length > 0;
@@ -136,21 +153,64 @@ export function App() {
   const [copied, setCopied] = useState(false);
   const [live, setLive] = useState<{ state: "idle" | "asking" | "failed"; why?: string }>({ state: "idle" });
   const asking = useRef<AbortController | null>(null);
-  const [opened, setOpened] = useState<Route | null>(null);
+  const [opened, setOpenedRoute] = useState<Route | null>(null);
+  /** the load to open the route with when it is not the planned one: goods aboard already, or a round that carries some past a stop */
+  const [aboard, setAboard] = useState<Aboard>();
+  // an opened route is in the address, so a reload keeps it and Back closes it. `want` = asked for by the address, not worked out yet
+  const [want, setWant] = useState(() => openOf(location.search));
+  const [gone, setGone] = useState(false);
+  const [walked, setWalked] = useState(0);
+  const openedFrom = useRef<HTMLElement | null>(null);
+  /** the close button was pressed: wherever going back through the opened routes ends, none is shown */
+  const closing = useRef(false);
+  /** a ship the opened route is looked at in, while the page stays on its own; "" = none */
+  const [trial, setTrial] = useState("");
+  const setOpened = useCallback((r: Route | null, load?: Aboard) => {
+    const n = depth();
+    // the route goes once the history is back at the page: emptied before, its entry would lose the route and Forward could not reopen it
+    if (!r && n) { closing.current = true; history.go(-n); return; }
+    setOpenedRoute(r); setAboard(load); setWant(null); setGone(false); setTrial("");
+    if (!r) return;
+    if (!n) openedFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    history.pushState({ trade: n + 1 }, "", location.href);
+  }, []);
+  useEffect(() => {
+    const walk = () => { const o = closing.current ? null : openOf(location.search); closing.current = false; setWant(o); setTrial(""); if (!o) { setOpenedRoute(null); setAboard(undefined); } setWalked((n) => n + 1); };
+    window.addEventListener("popstate", walk);
+    return () => window.removeEventListener("popstate", walk);
+  }, []);
+  // closed: back to the row it was opened from, once the dialog has let go of the focus
+  const isOpen = opened !== null, wasOpen = useRef(false);
+  useEffect(() => {
+    if (isOpen) { wasOpen.current = true; return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const from = openedFrom.current;
+    openedFrom.current = null;
+    // opened by a link: there is no row to go back to, so the page's tabs
+    const timer = window.setTimeout(() => { (from?.isConnected && from !== document.body ? from : document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus(); }, 30);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
   // not part of the saved settings: another tab must not work the routes out again
   const [view, setView] = useState<View>(() => { const t = new URLSearchParams(location.search).get("tab"); return VIEWS.find((v) => v === t) ?? "routes"; });
   useEffect(() => { if (fresh) setView("ships"); }, [names, fresh]);
   // the route fields stand on the bar where there is room, else among the filters
   const wide = useMediaQuery("(min-width: 64rem)");
+  // on a phone the ship and the filters fold into one line, so the routes come first
+  const roomy = useMediaQuery("(min-width: 40rem)");
+  const [barOpen, setBarOpen] = useState(() => untold(st));
   const [page, setPage] = useState(0);
+  const [unfolded, setUnfolded] = useState<string[]>([]);
+  // with no ship and no money said the list is an example, safest first, until the player picks an order
+  const [ranked, setRanked] = useState(false);
+  const isNew = untold(st), example = isNew && !ranked;
+  useEffect(() => { if (isNew) setBarOpen(true); }, [isNew]);
   const [tripPage, setTripPage] = useState(0);
   const [priceOf, setPriceOf] = useState("");
   const rows = useRowsThatFit();
   // the round trips are slow to work out: only once their tab was opened
   const [trips, setTrips] = useState(view === "trips");
   useEffect(() => { if (view === "trips") setTrips(true); }, [view]);
-  // a link that opens a route: `open` is its first commodity, from and to are its places
-  const toOpen = useRef(new URLSearchParams(location.search).get("open"));
   const now = useMemo(() => new Date(), [got]);
 
   // the prices, the ships (for the hold) and the map (where terminals are, how far apart)
@@ -174,15 +234,15 @@ export function App() {
   }, []);
   useEffect(() => () => asking.current?.abort(), []);
 
-  const saved = JSON.stringify(st);
+  const saved = JSON.stringify(st), openKey = want ? openQuery(want) : opened?.at && opened.to ? openQuery(openAt(opened, aboard)) : "";
   useEffect(() => {
     const s = JSON.parse(saved) as TradeState;
     saveJsonDebounced(LS_KEY, { ...s, v: SAVED_V }, 200);
     const q = new URLSearchParams(toQuery(s));
     if (view !== "routes") q.set("tab", view);
-    const text = q.toString();
-    history.replaceState(null, "", `${location.pathname}${text ? `?${text}` : ""}${location.hash}`);
-  }, [saved, view]);
+    const text = [q.toString(), openKey].filter(Boolean).join("&");
+    history.replaceState(history.state, "", `${location.pathname}${text ? `?${text}` : ""}${location.hash}`);
+  }, [saved, view, openKey, walked]);
 
   const market = got?.market, world = got?.world;
   const places = useMemo(() => {
@@ -220,16 +280,22 @@ export function App() {
   const lazy = useDeferredValue(st), lazyKey = JSON.stringify(lazy);
   // staying in one system from a known place means staying in that place's system
   const startSys = got?.spots.find((p) => p.id === st.start)?.sys ?? "", home = st.stay && !st.sys ? startSys : "";
-  const ask: Ask = useMemo(() => { const s = JSON.parse(saved) as TradeState; return { ...s, sys: s.sys || home, avoid: avoided(s), need, pace }; }, [saved, home, need, pace]);
+  const askOf = (s: TradeState): Ask => ({ ...s, sys: s.sys || (s.stay ? startSys : ""), avoid: avoided(s), need: s.fit ? shipNeed : undefined, pace });
+  // the examples are taken from the runs that are best overall, which counts the risk: few of those that pay most are safe
+  const ask: Ask = useMemo(() => { const a = askOf(JSON.parse(saved) as TradeState); return example ? { ...a, sort: "score" } : a; }, [saved, startSys, shipNeed, pace, example]);
   const list = useMemo(() => (market && world ? routes(market, world, ask) : []), [market, world, ask]);
+  // both places picked: the loads between them are the list, not variants of one row
+  const pair = !!st.from && !!st.to;
+  const folds = useMemo(() => { const l = example ? sureFirst(list) : list; return pair ? l.map((route) => ({ route, more: [] })) : foldPairs(l); }, [list, example, pair]);
+  const noneLow = useMemo(() => list.length > 3 && !list.some((r) => riskOf(r) === "low"), [list]);
   const top = useMemo(() => (list.length > 3 ? picksOf(list) : []), [list]);
-  useEffect(() => { setPage(0); setTripPage(0); }, [saved]);
+  useEffect(() => { setPage(0); setTripPage(0); setUnfolded([]); }, [saved, example]);
   useEffect(() => {
-    if (!toOpen.current || !list.length || shipHold.current) return;
-    const want = toOpen.current.toLowerCase();
-    toOpen.current = null;
-    setOpened(list.find((r) => r.commodity.toLowerCase() === want) ?? list[0]);
-  }, [list]);
+    if (!want || !market || !world || shipHold.current) return;
+    const name = want.commodity.toLowerCase(), of = want.at ? between(market, world, ask, want.at, want.dest) : list;
+    const r = of.find((x) => x.commodity.toLowerCase() === name) ?? of[0] ?? null;
+    setWant(null); setOpenedRoute(r); setAboard(r ? want.load : undefined); setGone(!r);
+  }, [want, market, world, ask, list]);
   // what to carry on the way back, whatever the filter of commodity and places
   const legs = useMemo(() => (market && world ? backLegs(market, world, { ...lazy, sys: lazy.sys || home, avoid: avoided(lazy), need, pace }) : null), [market, world, lazyKey, home, need, pace]);
   const back = useCallback((r: Route) => (legs ? wayBack(legs, r) : undefined), [legs]);
@@ -241,11 +307,14 @@ export function App() {
     return { id: s.id, name: s.name, scu: raw.scu, need: fitOn ? needOf(raw, got?.pads) : undefined, pace: drive && { drive, tunnel, stop, jumpRisk, handling: boxTimes, today, box: largestBox(raw) } };
   }), [got, shipFit, fitOn, tunnel, stop, jumpRisk, boxTimes, today]);
   // an opened route is worked out again when the ship or a setting changes under it
+  const tried = trial ? haulers.find((h) => h.id === trial) : undefined;
+  const askNow: Ask = useMemo(() => (tried ? { ...ask, scu: tried.scu, need: tried.need, pace: tried.pace } : ask), [ask, tried]);
   const openNow = useMemo(() => {
     if (!opened || !market || !world || !opened.at || !opened.to) return opened;
-    const same = routes(market, world, { ...ask, commodity: "", from: opened.at.id, to: opened.to.id, sys: "", min: 0, minLow: 0, legMax: 0 });
-    return same.find((r) => r.commodity === opened.commodity) ?? same[0] ?? opened;
-  }, [opened, market, world, ask]);
+    return sameRun(between(market, world, askNow, opened.at.id, opened.to.id), opened) ?? opened;
+  }, [opened, market, world, askNow]);
+  // the way back in the ship looked at: only the flight between the two places
+  const triedBack = useMemo(() => (tried && market && world && opened?.at && opened.to ? between(market, world, { ...askNow, start: "" }, opened.to.id, opened.at.id)[0] : undefined), [tried, market, world, askNow, opened]);
   const round = useMemo(() => (market && world && trips ? loops(market, world, { ...lazy, sys: lazy.sys || home, avoid: avoided(lazy), sort: lazy.lsort, need, pace }, lazy.stops) : []), [market, world, lazyKey, home, need, pace, trips]);
   const wider = useMemo(() => (market && world && need ? routes(market, world, { ...ask, need: undefined }).length : 0), [market, world, ask, need]);
   
@@ -271,23 +340,31 @@ export function App() {
     navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => window.prompt("Copy this link", location.href));
   };
 
-  const best = list[0];
+  /** a ship as the comparison flies it, for its grids */
+  const shipOf = (id: string) => { const s = got?.ships.find((x) => x.id === id), h = haulers.find((x) => x.id === id); return s && h ? { raw: s.cargo ? s.raw : fitted(s.raw, bestMods(s.raw)), name: s.name, limit: !!h.need?.box } : undefined; };
+  const best = folds[0]?.route;
   // the prices tab: the commodity picked there, else the one the routes are filtered by, else the best route's
   const known = (n: string) => market?.commodities.find((c) => c.toLowerCase() === n.toLowerCase());
   const priceName = known(priceOf) ?? known(st.commodity) ?? best?.commodity ?? market?.commodities[0] ?? "";
   const prices = useMemo(() => (market && view === "prices" && priceName ? board(market, priceName, st.basis) : null), [market, view, priceName, st.basis]);
-  const pickShip = (id: string) => { const s = got?.ships.find((x) => x.id === id); if (s) set({ ship: id, mods: s.cargo ? "" : modsText(bestMods(s.raw)), scu: s.cargo || s.most }); };
-  const skip = (name: string) => set({ skip: [...st.skip.filter((x) => x.toLowerCase() !== name.toLowerCase()), name].slice(-MAX_SKIP) });
+  /** the settings of a ship as delivered, or with the modules that give it a hold */
+  const inShip = (id: string): Partial<TradeState> => { const s = got?.ships.find((x) => x.id === id); return s ? { ship: id, mods: s.cargo ? "" : modsText(bestMods(s.raw)), scu: s.cargo || s.most } : {}; };
+  const pickShip = (id: string) => set(inShip(id));
+  const reset = () => { const was = st; setSt(DEFAULT); offerUndo("Ship, money and filters are back to the start", () => setSt(was)); };
+  const skip = (name: string) => { const was = st.skip; offerUndo(`${name} is left out of every route`, () => set({ skip: was })); set({ skip: [...st.skip.filter((x) => x.toLowerCase() !== name.toLowerCase()), name].slice(-MAX_SKIP) }); };
+  /** the next page starts at its first row, also when the buttons were far below it */
+  const turn = (to: (p: number) => void, card: string) => (p: number) => { to(p); window.requestAnimationFrame(() => { const el = document.getElementById(card); if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" }); }); };
   const summary = best ? <span className="text-fg/85">{best.commodity}: {auec(best.profit)}{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
   const appBar = (
     <AppBar page="trade" title="Trade routes" summary={summary}
       actions={<>
         <MyShipsButton on="On this page your cargo ships go to the My ships tab, which finds the best round for each." />
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this ship, money and route filter" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
-        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Any commodity, any place, worst-case prices" onClick={() => setSt(DEFAULT)} />
+        <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Takes off the ship, the money and every filter" onClick={reset} />
       </>} />
   );
-  const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : undefined;
+  const banner = err ? <Alert tone="critical" title="Failed to load">{err}</Alert>
+    : gone ? <Alert tone="warning" title="The route in this link no longer pays" action={<Button size="xs" onClick={() => setGone(false)}>Close</Button>}>Prices or stock have changed, or this ship cannot load there. These are the best runs now.</Alert> : undefined;
   if (!got || !market || !world) {
     return (
       <TooltipProvider>
@@ -341,7 +418,13 @@ export function App() {
   );
   const clearFilters: Partial<TradeState> = { start: "", sys: "", legal: true, known: false, calm: true, hubs: false, mix: true, fit: true, min: 0, minLow: 0, avoid: [], skip: [], ...(wide ? {} : { commodity: "", from: "", to: "" }) };
   const bar = (
-    <section aria-label="Ship and filters" className="card flex min-w-0 flex-col gap-2 p-3">
+    <section aria-label="Ship and filters" className={`card flex min-w-0 flex-col gap-2 ${roomy ? "p-3" : "px-3 py-1"}`}>
+      {!roomy && <button type="button" aria-expanded={barOpen} aria-controls="trade-bar" onClick={() => setBarOpen((o) => !o)} className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded text-left text-sm">
+        <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{ship?.name ?? "Any ship"}</b><span className="text-muted">{` · ${num(st.scu)} SCU · ${st.budget ? `${short(st.budget)} aUEC` : "any money"}${st.stay ? " · one system" : ""}${chips.length ? ` · ${chips.length} filter${chips.length === 1 ? "" : "s"}` : ""}`}</span></span>
+        <span className="shrink-0 text-xs font-semibold text-accent-300">{barOpen ? "Done" : "Change"}</span></button>}
+      {(roomy || barOpen) && <div id="trade-bar" className={`flex min-w-0 flex-col gap-2 ${roomy ? "" : "pb-2"}`}>
+      {isNew && view !== "prices" && view !== "about" && <div><h2 className="m-0 text-base font-semibold">Which ship do you fly, and how much can you spend?</h2>
+        <p className="m-0 mt-0.5 max-w-[75ch] text-sm text-muted">Until you say, this page works with {num(DEFAULT.scu)} SCU of hold and no limit on money.</p></div>}
       <div className="grid grid-cols-2 items-center gap-2 lg:grid-cols-[minmax(0,1.5fr)_9.5rem_11rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div className="col-span-2 min-w-0 lg:col-span-1"><Clearable label="ship" value={st.ship} onClear={() => set({ ship: "" })}>
           <Combobox aria-label="Ship" options={shipOpts} value={ship ? st.ship : ""} onValueChange={pickShip} placeholder="Pick a ship for its hold…" />
@@ -354,7 +437,7 @@ export function App() {
         </label>
         {wide && routeFields}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className={`min-w-0 flex-wrap items-center gap-2 ${isNew && !roomy ? "hidden" : "flex"}`}>
         <MoreFilters label="Filters" active={chips.length} onClear={() => set(clearFilters)}>
           <div className="flex flex-col gap-2">
           {!wide && routeFields}
@@ -373,7 +456,7 @@ export function App() {
           <Checkbox label={<span className="text-sm">No contraband</span>} checked={st.legal} onCheckedChange={(legal) => set({ legal })}
             help="Leaves out what a jurisdiction's own record in the game files prohibits or controls, such as Neon or Osoian Hides. A run that stays inside Pyro is kept: the jurisdictions there list none. A commodity you pick by name is always shown." />
           <Checkbox label={<span className="text-sm">Only buyers with reported demand</span>} checked={st.known} onCheckedChange={(known) => set({ known })}
-            help="Most buyers have a price in UEX but no figure for how much they take. Those are marked “demand ?” and score a fifth lower; this leaves them out." />
+            help="Most buyers have a price in UEX but no figure for how much they take. Those are marked “demand ?” and score lower the larger the load; this leaves them out." />
           <Checkbox label={<span className="text-sm">No PvP hotspots</span>} checked={st.calm} onCheckedChange={(calm) => set({ calm })}
             help="Leaves out places players report as heavy PvP: Chawla's Beach and Ashland. The list is kept by hand, so other places can be dangerous too; add your own with Avoid a place. One you pick by name is always shown." />
           <Checkbox label={<span className="text-sm">Stations only</span>} checked={st.hubs} onCheckedChange={(hubs) => set({ hubs })}
@@ -436,43 +519,53 @@ export function App() {
         )}
         {chips.map((c) => <Button key={c.key} size="xs" variant="secondary" aria-label={`Remove filter: ${c.label}`} title="Remove this filter" onClick={() => set(c.clear)} icon={<X aria-hidden className="h-3 w-3" />}>{c.label}</Button>)}
       </div>
+      </div>}
       {st.ship && !ship && <Note className="mt-0"><b>{st.ship}</b> is not in the Lab's ship list; the hold is as typed.</Note>}
-      {unknownCommodity && <Note className="mt-0"><b>{st.commodity}</b> has no price reported; routes of every commodity are shown.</Note>}
+      {unknownCommodity && <Note className="mt-0"><b>{st.commodity}</b> has no price reported, so no route carries it.</Note>}
     </section>
   );
 
-  /** the address that opens a route with this page's settings */
-  const linkTo = (r: Route) => {
-    const q = new URLSearchParams(toQuery({ ...st, commodity: "", from: r.at?.id ?? "", to: r.to?.id ?? "" }));
-    q.set("open", partsOf(r)[0].commodity);
-    return `${location.origin}${location.pathname}?${q}`;
-  };
-  const filterText = [st.commodity && !unknownCommodity ? st.commodity : "", st.from ? `from ${placeName(st.from)}` : "", st.to ? `to ${placeName(st.to)}` : "", st.sys ? `inside ${st.sys}` : home ? `staying in ${home}` : st.stay ? "never changing system" : "", st.skip.length ? `without ${st.skip.length === 1 ? st.skip[0] : `${st.skip.length} commodities`}` : ""].filter(Boolean).join(", ");
+  /** the address that opens a route over this page as it stands */
+  const linkTo = (r: Route) => { const q = toQuery(tried ? { ...st, ...inShip(tried.id) } : st).slice(1), o = openQuery(openAt(r, aboard)); return `${location.origin}${location.pathname}?${q ? `${q}&` : ""}${o}`; };
+  // what leaves routes out, to say so when none is left
+  const limits: Limit[] = [
+    st.budget && { key: "budget", label: `Money ${auec(st.budget)}`, clear: { budget: 0 } },
+    st.commodity && { key: "c", label: st.commodity, clear: { commodity: "" } },
+    st.from && { key: "from", label: `Buy at ${placeName(st.from)}`, clear: { from: "" } },
+    st.to && { key: "to", label: `Sell at ${placeName(st.to)}`, clear: { to: "" } },
+    st.stay && { key: "stay", label: home ? `Stay in ${home}` : "Stay in one system", clear: { stay: false } },
+    st.legMax && { key: "leg", label: `No flight over ${st.legMax} min`, clear: { legMax: 0 } },
+    st.buffer && { key: "buffer", label: `${st.buffer} % stock buffer`, clear: { buffer: 0 } },
+    need && ship && { key: "fits", label: `Only where the ${ship.name} can load`, clear: { fit: false } },
+    ...chips.filter((c) => !["c", "from", "to", "start", "legal", "calm", "fit"].includes(c.key)),
+  ].filter((l) => typeof l === "object");
   return (
     <TooltipProvider>
       {appBar}
       <PageShell banner={banner}>
         {bar}
         <div className="flex min-w-0 flex-col gap-3">
-          <TabList name="trade" label="Trade routes" className="flex gap-5 overflow-x-auto border-b border-line-soft whitespace-nowrap" value={view} onChange={setView}
-            tabs={[{ id: "routes", label: "Routes", badge: list.length }, { id: "ships", label: "My ships", badge: fleet.length || undefined }, { id: "trips", label: "Round trips" }, { id: "prices", label: "Prices" }, { id: "about", label: "About" }]} />
+          <TabList name="trade" label="Trade routes" className="flex gap-3.5 overflow-x-auto border-b border-line-soft whitespace-nowrap sm:gap-5" value={view} onChange={setView}
+            tabs={[{ id: "routes", label: "Routes", badge: roomy ? folds.length : undefined }, { id: "ships", label: "My ships", badge: fleet.length || undefined }, { id: "trips", label: "Round trips" }, { id: "prices", label: "Prices" }, { id: "about", label: "About" }]} />
           <TabPanel name="trade" id={view} className="flex min-w-0 flex-col gap-4">
           {view === "ships" && <Fleet fleet={fleet} onFleet={keepFleet} sent={sent} rows={wide ? Math.max(5, rows) : 5} haulers={haulers} current={st.ship} market={market} world={world} ask={ask}
-            onOpen={(id, r) => { if (id !== st.ship || st.scu !== shipFit?.scu) pickShip(id); setOpened(r); }} />}
+            onOpen={(id, r, load) => { if (id !== st.ship || st.scu !== shipFit?.scu) pickShip(id); setOpened(r, load); }} />}
           {view === "routes" && <Card id="s-routes">
-            <p className="m-0 mb-3 text-xs text-muted">{`${list.length === MAX_ROUTES ? `The best ${MAX_ROUTES}` : list.length} route${list.length === 1 ? "" : "s"} for ${num(st.scu)} SCU${st.budget ? ` and ${auec(st.budget)}` : ""}${filterText ? `: ${filterText}` : ""}${need && ship ? `, where the ${ship.name} can load` : ""}. ${st.sort === "score" ? "Best overall first (ranked on the month's worst prices)" : `Best ${SORT_LABEL[st.sort].toLowerCase()} at the ${BASIS_LABEL[st.basis].toLowerCase()} price first`}. Open a route for the whole run.`}</p>
+            {list.length > 0 && <p className="m-0 mb-3 max-w-[75ch] text-xs text-muted">{example && <b className="font-semibold text-fg">Examples, safest first. </b>}{`${list.length === MAX_ROUTES ? `The best ${folds.length}` : folds.length} run${folds.length === 1 ? "" : "s"} for ${num(st.scu)} SCU${st.budget ? ` and ${auec(st.budget)}` : ""}${st.sys || home ? ` inside ${st.sys || home}` : ""}${need && ship ? ` that the ${ship.name} can load` : ""}. Profit at ${PRICE_TEXT[st.basis]}, from player reports (UEX, ${market.live ? "just now" : market.fetched.slice(0, 10)}).${noneLow ? " None is low risk." : ""}`}</p>}
             {list.length ? (
               <>
-                {page === 0 && <Picks picks={top} onOpen={setOpened} />}
+                {page === 0 && !example && <Picks picks={top} onOpen={setOpened} />}
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-muted" title={SCORE_TIP}>Best by</span>
-                  <div className="min-w-0 max-w-full overflow-x-auto"><SegmentedControl aria-label="Best by" size="xs" value={st.sort} onValueChange={(sort) => set({ sort })}
+                  <div className="min-w-0 max-w-full overflow-x-auto"><SegmentedControl aria-label="Best by" size="xs" value={example ? ("" as Sort) : st.sort} onValueChange={(sort) => { setRanked(true); set({ sort }); }}
                     options={(Object.keys(SORT_SHORT) as Sort[]).map((k) => ({ value: k, label: SORT_SHORT[k], tip: k === "score" ? SCORE_TIP : SORT_LABEL[k] }))} /></div>
                 </div>
-                <RouteList list={list.slice(page * rows, (page + 1) * rows)} first={page * rows} hold={st.scu} pace={pace} back={back} start={st.start ? startName : ""} now={now} onOpen={setOpened} onSkip={skip} />
-                <Pager page={page} pages={Math.ceil(list.length / rows)} total={list.length} what="routes" onPage={setPage} />
+                <RouteList sort={st.sort} wide={wide} list={folds.slice(page * rows, (page + 1) * rows)} unfolded={unfolded} onUnfold={(key) => setUnfolded((u) => (u.includes(key) ? u.filter((x) => x !== key) : [...u, key]))} first={page * rows} hold={st.scu} pace={pace} back={back} start={st.start ? startName : ""} now={now} onOpen={setOpened} onSkip={skip} />
+                <Pager page={page} pages={Math.ceil(folds.length / rows)} total={folds.length} what="routes" onPage={turn(setPage, "s-routes")} />
+                <MarksHelp />
               </>
             ) : (
-              <EmptyState title="No route pays">{filterText ? `Nothing reported pays for ${filterText} at the ${BASIS_LABEL[st.basis].toLowerCase()} price. Clear a filter, or try another price of the month.` : "No price pair pays with this hold and money."}{need && wider > 0 ? ` ${wider} more route${wider === 1 ? "" : "s"} at places or in boxes the ship cannot use.` : ""}</EmptyState>
+              <NoRoutes limits={limits} count={(clear) => routes(market, world, askOf({ ...st, ...clear })).length} onClear={set}
+                onAll={() => set({ ...clearFilters, commodity: "", from: "", to: "", budget: 0, stay: false, legMax: 0, buffer: 0 })} />
             )}
           </Card>}
 
@@ -487,18 +580,12 @@ export function App() {
             {round.length ? (
               <><ol className="m-0 flex list-none flex-col gap-2 p-0">
                 {round.slice(tripPage * TRIPS_A_PAGE, (tripPage + 1) * TRIPS_A_PAGE).map((l, i) => {
-                  const invested = l.legs.reduce((a, r) => a + r.cost, 0);
                   const range = (x: { profit: number; low: number; high: number }) => <span className={`block text-xs font-normal ${x.low < 0 ? "text-critical-ink" : "text-muted"}`}>{rangeText(x)}</span>;
                   return (
                     <li key={l.legs.map((x) => `${x.buy.t}:${x.buy.c}`).join(">")} className="inset-panel p-3">
                       <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                         <span className="text-sm font-semibold"><span className="mr-2 font-mono text-xs font-normal text-muted">{tripPage * TRIPS_A_PAGE + i + 1}</span>{l.legs.length} places</span><RiskTag x={l} />
-                        <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-sm tabular-nums">
-                          <span className="text-base font-semibold text-nominal-ink">{hourText(l.profit, l.secs)}<span className="ml-1 font-sans text-xs font-normal text-muted">an hour</span></span>
-                          <span title={`Worst ${signed(l.low)}, mean ${signed(l.mean)}, best ${signed(l.high)}`}><b className="font-semibold">{short(l.profit)}</b> <span className="text-xs text-muted">({rangeText(l)})</span></span>
-                          <span title={`${fmtDist(l.dist)} · ${fmtHops(l.hops, l.jumps)}`}>{fmtTime(l.secs)}</span>
-                          <span className="text-muted" title={`The dearest leg's load: the money you need at once. All legs bought: ${num(invested)} aUEC`}>needs {short(l.cost)}</span>
-                        </span>
+                        <Figures x={l} by={st.lsort} dist={`${fmtDist(l.dist)} · ${fmtHops(l.hops, l.jumps)}`} />
                       </div>
                       {st.start && (
                         <p className="m-0 border-t border-line-soft py-1.5 text-[13px] text-muted">Get there: {startName} <ArrowRight aria-label="to" className="mx-1 inline h-3 w-3" /> {l.legs[0].at!.name}, {l.lead ? l.lead.secs > 0 ? `${fmtTime(l.lead.secs)}, ` : "you are there" : "way unknown, "}
@@ -523,9 +610,9 @@ export function App() {
                   );
                 })}
               </ol>
-              <Pager page={tripPage} pages={Math.ceil(round.length / TRIPS_A_PAGE)} total={round.length} what="round trips" onPage={setTripPage} /></>
+              <Pager page={tripPage} pages={Math.ceil(round.length / TRIPS_A_PAGE)} total={round.length} what="round trips" onPage={turn(setTripPage, "s-loops")} /></>
             ) : (
-              <EmptyState title="No round trip">{`No loop over ${st.stops === ANY_STOPS ? "any number of" : st.stops} places pays on every leg${filterText ? ` for ${filterText}` : ""}. Try fewer places, or clear a filter.`}</EmptyState>
+              <EmptyState title="No round trip">{`No loop over ${st.stops === ANY_STOPS ? "any number of" : st.stops} places pays on every leg with these filters. Try fewer places, or take a filter off.`}</EmptyState>
             )}
           </Card>}
 
@@ -552,11 +639,11 @@ export function App() {
               </Note>
               <Note>
                 <b>Best overall</b> counts profit most, then jumps, then distance and stops: worst-price profit × (worst-price profit ÷ money needed), cut by {st.jump} % for every jump to another system,
-                by {Math.round((1 - HOP_TRUST) * 100)} % for every quantum hop after the first, by {Math.round((1 - THIN_TRUST) * 100)} % for thin prices and by {Math.round((1 - UNSURE_TRUST) * 100)} % when a buyer has no demand reported, by {Math.round((1 - LAWLESS_TRUST) * 100)} % when an end is in Pyro, which has no law, by {Math.round((1 - PVP_TRUST) * 100)} % at a known PvP spot, ÷ (round hours)^{TIME_POWER}, so time is little more than a tie-break.
+                by {Math.round((1 - HOP_TRUST) * 100)} % for every quantum hop after the first, by {Math.round((1 - THIN_TRUST) * 100)} % for thin prices and by the size of the load when a buyer has no demand reported (what the buyers that have one would take of it: most of a small load, about half of 1,440 SCU), by {Math.round((1 - LAWLESS_TRUST) * 100)} % when an end is in Pyro, which has no law, by {Math.round((1 - PVP_TRUST) * 100)} % at a known PvP spot, ÷ (round hours)^{TIME_POWER}, so time is little more than a tie-break.
                 A round trip is scored on its whole profit × return ÷ its legs. A route that loses at the worst prices comes after every one that does not, one with no known distance last.
               </Note>
               <Note>
-                <b>Risk</b> compares the worst-price profit with the mean: low from three quarters up, high under 40 % or at a loss; a jump, thin prices, an unreported demand or an end in Pyro are never low, a known PvP spot is always high. <b>Thin</b>: one price all month at both ends, or a report over a month old.
+                <b>Risk</b> compares the worst-price profit with the mean: low from three quarters up, high under 40 % or at a loss; a jump, thin prices, an unreported demand or an end in Pyro are never low, a known PvP spot is always high. Only low and high get a badge; every route names its reasons. <b>Thin</b>: one price all month at both ends, or a report over a month old.
                 The jump cut is a setting, and the PvP spots (Chawla's Beach, Ashland) are player reports kept by hand: how dangerous a place is, is not in the game data. A seller with no stock in its last report counts as sold out and is left out; one with stock may still be empty when you get there.
               </Note>
             <Note>
@@ -564,7 +651,7 @@ export function App() {
               for every leg: profit made on the way is not spent. From each place only its 7 best legs are tried, so a better loop through a weak leg can be missed.
             </Note>
             <Note>
-              <b>My ships</b>: the round of up to 6 places that earns that ship the most profit, or the most an hour, any leg flown empty when that pays better. Every circle of places counts, not only the best legs. More places mean more profit in a longer round; per hour compares them. The figures are for a first round:
+              <b>My ships</b>: the round of up to 6 places that earns that ship the most profit, or the most an hour, any leg flown empty when that pays better. Every circle of places counts, not only the best legs. Goods stay aboard past a stop when they pay more further on and the hold has room; for that part the round is the best found, not proven the best. More places mean more profit in a longer round; per hour compares them. The figures are for a first round:
               flying it again and again empties the seller and fills the buyer, and how fast they recover is not in the data. Neither weighs risk; rank by Best overall, or filter, for that.
             </Note>
           </Card>
@@ -587,12 +674,16 @@ export function App() {
         </div>
       </PageShell>
       {openNow && (
-        <RouteDetail key={opened ? `${opened.at?.id}>${opened.to?.id}>${opened.commodity}` : ""} route={openNow} back={back(openNow)} market={market} world={world} ask={ask} pace={pace} haulers={haulers} fleet={fleet} now={now}
-          ship={shipFit && st.scu === shipFit.scu ? { raw: shipFit, name: ship?.name ?? shipFit.name, limit: !!shipNeed?.box } : undefined}
-          link={linkTo(openNow)} onClose={() => setOpened(null)} onOpen={setOpened} onShip={pickShip}
+        <RouteDetail key={opened ? `${opened.at?.id}>${opened.to?.id}>${opened.commodity}` : ""} route={openNow} run={opened ?? openNow} back={tried ? triedBack : back(openNow)} market={market} world={world} ask={askNow} pace={askNow.pace} haulers={haulers} fleet={fleet} now={now} aboard={aboard}
+          trying={tried ? { name: tried.name, page: ship ? `the ${ship.name}` : `${num(st.scu)} SCU` } : undefined} onLoad={setAboard}
+          onUse={(take) => { if (take) pickShip(trial); setTrial(""); setAboard(undefined); }}
+          ship={tried ? shipOf(tried.id) : shipFit && st.scu === shipFit.scu ? { raw: shipFit, name: ship?.name ?? shipFit.name, limit: !!shipNeed?.box } : undefined}
+          link={linkTo(openNow)} onClose={() => setOpened(null)} onOpen={(r, load) => { setOpened(r, load); setTrial(trial); }} onShip={(id) => { setAboard(undefined); setTrial(id === st.ship && st.scu === shipFit?.scu ? "" : id); }}
           onOnly={() => { set({ from: openNow.at?.id ?? "", to: openNow.to?.id ?? "" }); setOpened(null); }}
-          onAvoid={(id) => { set({ avoid: [...st.avoid.filter((x) => x !== id), id].slice(-MAX_AVOID), from: st.from === id ? "" : st.from, to: st.to === id ? "" : st.to }); setOpened(null); }} />
+          onSkip={(name) => { skip(name); setOpened(null); }}
+          onAvoid={(id) => { const was = { avoid: st.avoid, from: st.from, to: st.to }; offerUndo(`${placeName(id)} is avoided`, () => set(was)); set({ avoid: [...st.avoid.filter((x) => x !== id), id].slice(-MAX_AVOID), from: st.from === id ? "" : st.from, to: st.to === id ? "" : st.to }); setOpened(null); }} />
       )}
+      <UndoBar last={undone} onDone={undoDone} />
     </TooltipProvider>
   );
 }
