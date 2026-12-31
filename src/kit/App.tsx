@@ -10,18 +10,20 @@ import { blueprintsByItem, readAdd } from "../contracts/kitlink.ts";
 import { useChannels } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
+import { Button } from "../ui/Button.tsx";
 import { Card } from "../ui/Card.tsx";
-import { PageShell } from "../ui/PageShell.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
+import { UndoBar, useUndo } from "../ui/Undo.tsx";
 import { BlueprintsPanel, type KitBlueprints } from "./Blueprints.tsx";
 import { CraftedPanel } from "./Crafted.tsx";
 import { EnvironmentPanel } from "./Environment.tsx";
 import { HowCounted } from "./HowCounted.tsx";
 import { KitCard } from "./KitCard.tsx";
-import { loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
+import { freshState, loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
 import { ProtectionPanel } from "./Protection.tsx";
-import { resolveKit, type Dropped, type KitV1 } from "./schema.ts";
-import { addToKit, craftOf, gunsOf, initialState, lookupOf, MIT_LABEL, wornOf, type Settings, type St } from "./state.ts";
+import { isEmptyKit, resolveKit, type Dropped, type KitV1 } from "./schema.ts";
+import { addToKit, craftOf, exampleKit, gunsOf, initialState, lookupOf, MIT_LABEL, wornOf, type Settings, type St } from "./state.ts";
 import { TtkPanel, WeightPanel } from "./Weight.tsx";
 
 const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-bp", "Blueprints"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
@@ -100,6 +102,7 @@ export function App() {
       kit = a.kit;
       setAdded({ names: a.added, unknown: a.unknown });
     }
+    setPicking(isEmptyKit(kit));
     setSt((s) => (s ? { ...s, kit } : s));
   }, [st?.channel, have]);
 
@@ -136,7 +139,14 @@ export function App() {
   const setKit = useCallback((k: KitV1) => setSt((s) => (s ? { ...s, kit: { ...k, ch: s.channel } } : s)), []);
   const dbsRef = useRef(dbs); dbsRef.current = dbs;
   const chRef = useRef(channel); chRef.current = channel;
+  // a visit that starts with nothing worn: on a phone the pickers stand in the page until a whole kit is loaded, and the
+  // results come in under them as pieces are picked
+  const [picking, setPicking] = useState(false);
+  const [loads, setLoads] = useState(0);
+  const undo = useUndo();
   const loadKit = useCallback((k: KitV1) => {
+    setPicking(false);
+    setLoads((n) => n + 1);
     const ch = chRef.current, d = dbsRef.current[ch];
     if (!d) return;
     const r = resolveKit(k, ch, lookupOf(d));
@@ -167,7 +177,17 @@ export function App() {
     catch { window.prompt("Copy this link", url); }
   }, [st]);
 
+  const reset = () => {
+    if (!st) { resetAll(); return; }
+    const was = st;
+    setSt(freshState(was.saved, chanIds.split(",")));
+    setDropped(null); setAdded(null); setLinked(0); setPicking(true);
+    // kits saved or deleted since the reset stay as they are now
+    undo.offer("Kit and settings are cleared. Saved kits stay", () => { setPicking(false); setSt((s) => ({ ...was, saved: s?.saved ?? was.saved })); });
+  };
+
   const ok = st && db && resolved;
+  const empty = !st || isEmptyKit(st.kit);
   const chans = chanList;
   const version = st ? {
     value: st.channel, onChange: setChannel,
@@ -218,26 +238,35 @@ export function App() {
   return (
     <TooltipProvider>
       <AppBar
-        page="kit" title="FPS kit" sections={SECTIONS} summary={summary} version={version}
+        page="kit" title="FPS kit" sections={empty ? undefined : SECTIONS} summary={summary} version={version}
         actions={<>
           <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Share link" hint="Copy a link that opens this page with the same kit, game version and model settings" onClick={share} disabled={!ok} confirm={copied ? "Link copied" : undefined} />
-          <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Clear the current kit and the settings (saved kits stay)" onClick={() => resetAll(st?.saved)} />
+          <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Clear the current kit and the settings (saved kits stay)" onClick={reset} />
         </>}
       />
+      <UndoBar last={undo.last} onDone={undo.done} />
       {ok ? (
-        <PageShell banner={banner} railTitle="Kit" rail={<KitCard db={db} rules={rules} st={st} setKit={setKit} loadKit={loadKit} setSaved={setSaved} />}>
+        <PageShell banner={banner} railTitle="Kit" railInPage={picking} shutKey={loads} rail={<KitCard db={db} rules={rules} st={st} setKit={setKit} loadKit={loadKit} setSaved={setSaved} />}>
+          {empty ? (
+            <Card title="Nothing worn yet">
+              <p className="m-0 max-w-[65ch] text-sm text-muted">Pick armour and weapons to see what gets through, the temperatures the suit stands, the weight and how fast you run with it.</p>
+              {/* in the page the pickers bring their own button */}
+              <span className={picking ? "max-rail:hidden" : undefined}>
+                <Button variant="primary" className="mt-3" onClick={() => loadKit(exampleKit(st.channel))}>Load example kit</Button>
+              </span>
+            </Card>
+          ) : <>
           <ProtectionPanel prot={prot} worn={worn} layer={st.settings.layer} crafted={craftedMit ? MIT_LABEL[st.settings.mit] : undefined} />
           <EnvironmentPanel env={env} worn={wornC} temp={st.settings.temp} crafted={craftedEnv} />
           <WeightPanel mass={mass} db={db} rules={rules} tiers={tiers} worn={worn} guns={guns} load={st.settings.load} />
           <CraftedPanel db={db} rules={rules} kit={st.kit} worn={worn} guns={guns} craft={craft} mit={st.settings.mit} />
           <BlueprintsPanel bps={bpBy[st.channel] ?? null} loading={!(st.channel in bpBy)} worn={worn} guns={guns} channel={st.channel} kitBuild={db.build} owned={owned} setOwn={setOwn} />
           <TtkPanel />
+          </>}
           <HowCounted settings={st.settings} setSettings={setSettings} />
         </PageShell>
       ) : (
-        <PageShell banner={banner}>
-          {!err && <Card><p className="m-0 text-sm text-muted">Loading game data…</p></Card>}
-        </PageShell>
+        err ? <PageShell banner={banner}>{null}</PageShell> : <PageLoading rail>Loading game data…</PageLoading>
       )}
     </TooltipProvider>
   );

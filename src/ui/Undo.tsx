@@ -1,10 +1,20 @@
-// What was just taken away on the trade page, with a way back: Reset, a cleared ship list, a place or commodity left out.
+// What was just taken away, with a way back for 20 seconds: a page's Reset, a cleared list, a place left out.
 import { X } from "lucide-react";
-import { useEffect } from "react";
-import { Button } from "../ui/Button.tsx";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "./Button.tsx";
 
 export interface Undone { id: number; text: string; undo: () => void }
 const STAYS_MS = 20_000;
+
+/** `offer` after the change is made; `last` and `done` go to the UndoBar */
+export function useUndo() {
+  const [last, setLast] = useState<Undone | null>(null);
+  const id = useRef(0);
+  const offer = useCallback((text: string, undo: () => void) => setLast({ id: ++id.current, text, undo }), []);
+  const done = useCallback(() => setLast(null), []);
+  return { last, offer, done };
+}
+
 export function UndoBar({ last, onDone }: { last: Undone | null; onDone: () => void }) {
   const id = last?.id;
   useEffect(() => {

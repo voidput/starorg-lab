@@ -22,8 +22,8 @@ row of the Daylight page. Places in orbit or open space have none.
 | `sel` | Lab place id, for a link back; optional, changes between builds |
 
 Codex refuses any other key and links over 2048 characters. Values are encoded with `encodeURIComponent` (a space is
-`%20`, not `+`). It needs the Codex version with the Navigation plugin, not released
-on 2026-12-25: the pages say so (`CODEX_NEEDS`), to be changed when it is. A browser cannot tell whether an app took the
+`%20`, not `+`). It needs Codex 2.1.0 (2026-12-28) or newer with the Navigation plugin on,
+which is off until the user switches it on: the pages say so (`CODEX_NEEDS`). A browser cannot tell whether an app took the
 link, so the page never says that it opened.
 
 Code: `src/shared/codexLink.ts`, `src/ui/CodexLink.tsx`. Test: `tests/codex_link.test.ts`.

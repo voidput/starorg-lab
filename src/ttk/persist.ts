@@ -54,6 +54,9 @@ export function setUrl(ship: string, channel: string) {
   history.replaceState(null, "", `${location.pathname}?${q}${location.hash}`);
 }
 
+/** the page as a first visit shows it. The caller keeps the old state for Undo; the page saves whichever it shows. */
+export const freshState = (DS: DataSets): St => initialState(DS, undefined, "", {}).st;
+/** for a page whose data never came in: nothing to undo, so forget the saved state and load again */
 export function resetAll() {
   cancelSave(SKEY);
   removeJson(SKEY);
@@ -63,14 +66,14 @@ export function resetAll() {
 /** First page state once the data is in: a shared link (?s=) wins over what this browser saved; ?ship= and ?channel= win over both.
  *  Shared builds (?b=, repeatable, src/build/) replace the builds: with ?s= beside them, ?s= gives the settings and b the
  *  builds. `LD` = loadout data per channel, needed only for builds that change guns. */
-export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | undefined>): { st: St; shared: boolean; dropped: number; notes: string[]; miss?: LinkMiss } {
-  const q = new URLSearchParams(location.search);
+export function initialState(DS: DataSets, LD?: Record<string, LoadoutData | undefined>, search = location.search, stored?: Saved): { st: St; shared: boolean; dropped: number; notes: string[]; miss?: LinkMiss } {
+  const q = new URLSearchParams(search);
   const shared = readShare(q.get("s"));
   const bs = readBuilds(q, MAXB);
   const conv = bs.map((b) => toTtkBuildNoted(DS, b, LD));
   const fromB = conv.map((x) => x.build).filter((b): b is Build => !!b);
   const notes = conv.flatMap((x) => (x.build ? x.notes : []));
-  const saved = shared ?? loadSaved();
+  const saved = shared ?? stored ?? loadSaved();
   // a link that carries a target but no ?channel= means LIVE (setUrl drops it there); the saved channel only rules a bare URL
   const want = q.get("channel") ?? (shared ? shared.channel : q.get("ship") !== null ? "live" : fromB.length ? fromB[0].ch : saved.channel) ?? "live";
   const channel = DS[want] ? want : DS.live ? "live" : Object.keys(DS)[0];

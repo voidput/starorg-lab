@@ -150,7 +150,7 @@ export const CompareTable = memo(function CompareTable({ ix, md, pose, lq, view,
         <span className="text-muted">uses aspect + emission levels above · click a ship to select it · click a header to sort · tap a cell for details · {grid.ships.length} ships × {grid.mis.length} missiles</span>
       </div>
       <p aria-live="polite" className="mb-2 min-h-4 font-mono text-xs text-muted">{detail}</p>
-      <div className={cn("matrix max-h-[70vh]", TABLE_CLS.frame)}>
+      <div className={cn("matrix max-h-[70vh] [contain-intrinsic-size:auto_70vh] [content-visibility:auto]", TABLE_CLS.frame)}>
         <table className={cn(TABLE_CLS.table, "[&_td]:border-b [&_td]:border-line-soft [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right [&_td]:whitespace-nowrap")}>
           <TableCaption>Ships against missiles: does each missile lock, and what it takes to pull it</TableCaption>
           <thead>

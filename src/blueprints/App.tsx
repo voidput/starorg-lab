@@ -21,10 +21,11 @@ import { Button } from "../ui/Button.tsx";
 import { Card } from "../ui/Card.tsx";
 import { DefList, type DefItem } from "../ui/DefList.tsx";
 import { DetailPanel, useDetailWide } from "../ui/DetailPanel.tsx";
+import { useBackCloses } from "../ui/useBackCloses.ts";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { FoldedNotice, useFolded } from "../ui/Groups.tsx";
 import { byLabelOrder, flattenGroups, groupBy, ofStat, pickOne, rowsInFolded } from "../ui/listing.ts";
-import { PageShell } from "../ui/PageShell.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
 import { OwnMark } from "../ui/Progress.tsx";
 import { sortByKeys, sortKeysFor } from "../ui/sort.ts";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
@@ -130,7 +131,9 @@ export function App() {
 
   // URL follows the state (defaults left out); the view (not the link-only bp / pc / m) is remembered in this browser
   const qs = toQuery(st);
-  useEffect(() => { history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`); }, [qs]);
+  // Plan: a contract, and a blueprint over it, close one at a time
+  const planPick = st.view === "plan" && !!st.pc;
+  useBackCloses({ query: qs, depth: (planPick ? 1 : 0) + (st.bp ? 1 : 0), onWalk: (search) => { const { bp, pc } = parseState(search); set({ bp, pc }); } });
   const savedView = toSaved(st).view ?? "";
   const firstView = useRef(savedView);
   const touched = useRef(!linked.shared);
@@ -336,9 +339,7 @@ export function App() {
     return (
       <TooltipProvider>
         {appBar}
-        <PageShell banner={failed}>
-          {!err && <Card><p className="m-0 text-sm text-muted" role="status">Loading blueprints…</p></Card>}
-        </PageShell>
+        {err ? <PageShell banner={failed}>{null}</PageShell> : <PageLoading>Loading blueprints…</PageLoading>}
       </TooltipProvider>
     );
   }

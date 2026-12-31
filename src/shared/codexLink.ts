@@ -30,5 +30,5 @@ export function codexLink({ body, loc, name, ch, sel }: CodexPlace): string | un
   return url.length <= MAX_LINK ? url : undefined;
 }
 
-/** shown beside the buttons; drop the second sentence once that Codex version is released */
-export const CODEX_NEEDS = "Needs the StarOrg Codex app with its Navigation plugin on. That Codex version is not out yet.";
+/** shown beside the buttons: the link came with Codex 2.1.0 (2026-12-28), the plugin is off until switched on there */
+export const CODEX_NEEDS = "Needs the StarOrg Codex app 2.1 or newer, with Navigation on under Settings > Add-ons > Plugins.";

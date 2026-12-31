@@ -13,7 +13,7 @@ import { CompareView, versionsCaveat } from "../contracts/Versions.tsx";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { loadJson, saveJsonDebounced } from "../shared/persist.ts";
 import {
-  ActionButton, Alert, AppBar, Button, Card, Checkbox, DefList, DetailPanel, EmptyState, flattenGroups, FoldAllButton, FoldedNotice,
+  ActionButton, Alert, AppBar, Button, Card, Checkbox, cn, DefList, DetailPanel, EmptyState, flattenGroups, FoldAllButton, FoldedNotice, LOADING_MIN,
   rowsInFolded, Tag, TooltipProvider, useDetailWide, useFolded, useMediaQuery, type AppBarProps, type ListHandle,
 } from "../ui/index.ts";
 import { CardsView } from "./CardsView.tsx";
@@ -22,11 +22,12 @@ import { FilterRow, ListTools, PhoneFilters, TopBar } from "./Controls.tsx";
 import { detailSubtitle, Details } from "./Details.tsx";
 import { LadderView } from "./LadderView.tsx";
 import {
-  blueprintNames, buildModel, entryHas, addedFacets, facets as facetsOf, filterViews, guildFacets, fmtInt, groupEntries, groupExtra, sortViews, toEntries,
+  blueprintNames, buildModel, entryHas, entryPay, addedFacets, facets as facetsOf, filterViews, guildFacets, fmtInt, groupEntries, groupExtra, sortViews, toEntries,
   matchVia, withCurrent, withVariants, type MissionView, type Model,
 } from "./model.ts";
 import { activeFilters, clearFilters, closesOpen, DEFAULT, isSharedView, LS_KEY, parseState, toQuery, toSaved, type MissionsState, type SelSeen } from "./state.ts";
 import { TableView } from "./TableView.tsx";
+import { useBackCloses } from "../ui/useBackCloses.ts";
 import { useFillHeight } from "../ui/useFillHeight.ts";
 
 export function App() {
@@ -80,7 +81,7 @@ export function App() {
 
   // ---- URL and this browser follow the state (defaults left out of the URL)
   const qs = toQuery(st);
-  useEffect(() => { history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`); }, [qs]);
+  useBackCloses({ query: qs, depth: st.m ? 1 : 0, onWalk: (search) => set({ m: parseState(search).m }) });
   const savedJson = JSON.stringify(toSaved(st));
   const firstSaved = useRef(savedJson);
   const touched = useRef(!linked.shared);
@@ -189,9 +190,8 @@ export function App() {
     }),
     note: <span title="game data build">{ix?.d.build ?? chan?.build ?? ""}{loading && ix ? ` · loading ${chan?.label}…` : ""}</span>,
   };
-  const summary = ix ? <span className="text-fg/85">{fmtInt(rows.length)} of {fmtInt(views.length)} contracts{copied && <span className="sr-only"> · link copied</span>}</span> : undefined;
   const appBar = (
-    <AppBar page="missions" title="Missions" version={version} summary={summary}
+    <AppBar page="missions" title="Missions" version={version}
       actions={<>
         <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Copy link" hint="Copy a link to this exact view: version, search, filters, sort, grouping, view, open contract" onClick={copyLink} confirm={copied ? "Link copied" : undefined} />
         <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset" hint="Back to the default filters, sort, grouping and view (keeps LIVE / PTU)" onClick={() => setSt({ ...DEFAULT, channel: st.channel })} />
@@ -202,7 +202,7 @@ export function App() {
     return (
       <TooltipProvider>
         {appBar}
-        <main className="mx-auto max-w-[1680px] px-4 py-6">
+        <main className={cn(LOADING_MIN, "mx-auto max-w-[1680px] px-4 py-6")}>
           {err ? (
             <Alert tone="critical" title="Couldn't load the contract data" className="max-w-2xl"
               action={<>
@@ -238,6 +238,7 @@ export function App() {
     <Checkbox label="Fold variants" help="One row for contracts that differ only by system, place, payout, est. time, timers or difficulty (same title, giver, type, standing, rewards and prerequisites); ×N shows them" checked={st.vars} onCheckedChange={(v) => set({ vars: v })} className="shrink-0" />
   );
   const nVariants = entries.length !== rows.length;
+  const nPaid = entries.filter((e) => entryPay(e)).length;
 
   return (
     <TooltipProvider>
@@ -260,8 +261,7 @@ export function App() {
               </PhoneFilters>
             )}
             <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted" aria-live="polite">
-              <span><b className="font-semibold text-fg tabular-nums">{fmtInt(entries.length)}</b> {entries.length === 1 ? "contract" : "contracts"}</span>
-              {nVariants && <span className="tabular-nums">({fmtInt(rows.length)} with variants)</span>}
+              <span title={nVariants ? `${fmtInt(rows.length)} counted with their variants` : undefined}><b className="font-semibold text-fg tabular-nums">{fmtInt(entries.length)}</b> {entries.length === 1 ? "contract" : "contracts"}</span>
               {st.ver && (
                 <span className="inline-flex items-center gap-1">
                   <Tag tone="info">{versionFilterText(d.build, st)}</Tag>
@@ -282,6 +282,11 @@ export function App() {
               </ListTools>
             )}
           </div>
+          {entries.length > 0 && st.view !== "compare" && (
+            <p className="m-0 max-w-[75ch] text-xs text-muted">
+              {nPaid === entries.length ? "The files state a payout for every contract here." : <>{nPaid ? `${fmtInt(nPaid)} of these state a payout in the files.` : "None of these states a payout in the files."} The game works out the others when it offers the contract.</>}
+            </p>
+          )}
           {st.bp && !bpName && <p className="m-0 text-xs text-muted">No contract pool in this build holds blueprint <span className="font-mono">{st.bp}</span>.</p>}
           <FoldedNotice hidden={hiddenInFolds} onExpand={() => fold.expandAll()} noun="contract" />
         </section>

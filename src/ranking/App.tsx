@@ -25,7 +25,7 @@ import { Tag } from "../ui/Tag.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import {
-  buildRows, DEFAULT, filterRows, GROUPS, LS_KEY, parseState, shipLinks, sortRows, toQuery, visibleCols,
+  buildRows, warmRows, DEFAULT, filterRows, GROUPS, LS_KEY, parseState, shipLinks, sortRows, toQuery, visibleCols,
   type GunSet, type RankRow, type RankState, type Saved,
 } from "./model.ts";
 
@@ -91,8 +91,10 @@ export function App() {
     setErr("");
     fetch(`${import.meta.env.BASE_URL}${file}`, { signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${file}: HTTP ${r.status}`))))
-      .then((j: TtkData) => {
+      .then(async (j: TtkData) => {
         if (!j || !Array.isArray(j.ships) || !Array.isArray(j.guns) || !j.shieldRules) throw new Error(`${file}: not TTK data`);
+        await warmRows(j, ctl.signal);
+        if (ctl.signal.aborted) return;
         cache.current.set(file, j);
         setData(j);
       })

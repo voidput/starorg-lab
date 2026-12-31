@@ -15,7 +15,7 @@ import type { BuildAct } from "./actions.ts";
 import { IntField, Ink, Tile, uniq } from "./bits.tsx";
 import { BuildCard } from "./BuildCard.tsx";
 import { rankTime, type Results } from "./calc.ts";
-import { aiMult, BUILD_COLORS, chLabel, headsOf, hullOf, MAXB, NAMES, type DataSets, type Fire, type St } from "./state.ts";
+import { aiMult, BUILD_COLORS, chLabel, headsOf, hitsText, hullOf, MAXB, NAMES, type DataSets, type Fire, type St } from "./state.ts";
 
 const FIRE_TIP = "Burst: the gun's listed fire rate, never stopping. Sustained: rate scaled down evenly to sustained DPS. Cycle: what the gun really does: a full-rate burst until the capacitor, heat or magazine stops it, then a pause to recover, and again.";
 const FIRE_OPTS: { value: Fire; label: string; tip: string }[] = [
@@ -129,7 +129,7 @@ export function BuildsSection({ DS, chans, st, results, set, act, addBuild }: {
   return (
     <Card
       id="s-guns" title="Builds"
-      description="Up to 8 · a build and its target share one game version · raw time on target, every shot lands unless you lower accuracy"
+      description="Up to 8 · a build and its target share one game version · raw time on target, no dodging"
     >
       <FilterBar className="mb-3">
         <div className="flex items-center gap-2">
@@ -152,7 +152,7 @@ export function BuildsSection({ DS, chans, st, results, set, act, addBuild }: {
           const d = DS[b.ch];
           return (
             <BuildCard key={i} DS={DS} chans={chans} b={b} i={i} count={st.builds.length} channel={st.channel} ship={st.ship}
-              hull={hullOf(st, d, st.ship)} o={cardOpts[i] ?? results.o} wantHull={results.wantHull} r={results.res[i]} base={results.res[0]} act={act} />
+              hull={hullOf(st, d, st.ship)} o={cardOpts[i] ?? results.o} wantHull={results.wantHull} hits={hitsText(st, b.rows.map((r) => r.gun))} r={results.res[i]} base={results.res[0]} act={act} />
           );
         })}
       </div>

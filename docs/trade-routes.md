@@ -120,7 +120,7 @@ an hour with it than flying back empty; the opened route always shows it.
 With no ship, money or route said yet (`untold`) the page asks for ship and money, and the list is an example: the runs
 best overall, the safe ones first (`sureFirst`), until an order is picked.
 
-Reset, ships taken off the list, and a commodity or place left out can be undone for 20 seconds (`Undo.tsx`).
+Reset, ships taken off the list, and a commodity or place left out can be undone for 20 seconds (`src/ui/Undo.tsx`).
 
 With no route left, the page lists every setting that narrows the list (`NoRoutes`), each with how many routes there would
 be without it, and a button that takes it off.

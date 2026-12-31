@@ -128,6 +128,27 @@ function Home() {
         </header>
       </div>
       <main className="mx-auto max-w-[1100px] px-4 py-10">
+        <section aria-labelledby="start-h" className="mb-12">
+          <h2 id="start-h" className={eyebrow}><Tick />Start here<Rule /></h2>
+          <div className="grid gap-3 md:grid-cols-3">
+            {START.map((t) => {
+              const page = PAGES.find((p) => p.id === t.id)!;
+              const c = card(t.id);
+              return (
+                <a key={t.id} href={page.href} className="card card-link hud-reticle-brackets group flex flex-col p-5 no-underline motion-reduce:transform-none">
+                  <Mark icon={c.icon} tint={c.tint} size="md" className="mb-4" />
+                  <h3 className="m-0 font-orbitron text-lg leading-snug font-semibold text-fg">{t.ask}</h3>
+                  <span className="mt-2 block text-sm text-muted">{t.say}</span>
+                  <span className="mt-auto flex items-center gap-1.5 pt-4 font-mono text-xs font-semibold uppercase tracking-widest text-accent-300">
+                    {"title" in page ? page.title : page.label}
+                    <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1 motion-reduce:transform-none" />
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+
         <section aria-labelledby="apps-h" className="mb-12">
           <h2 id="apps-h" className={eyebrow}><Tick />Discord bot and apps<Rule /></h2>
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -149,27 +170,6 @@ function Home() {
                     <span className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-on-accent transition-shadow group-hover:shadow-glow-md">
                       {app?.store ?? "Open"} <ArrowUpRight aria-hidden className="h-4 w-4" /><span className="sr-only"> (opens in a new tab)</span>
                     </span>
-                  </span>
-                </a>
-              );
-            })}
-          </div>
-        </section>
-
-        <section aria-labelledby="start-h" className="mb-12">
-          <h2 id="start-h" className={eyebrow}><Tick />Start here<Rule /></h2>
-          <div className="grid gap-3 md:grid-cols-3">
-            {START.map((t) => {
-              const page = PAGES.find((p) => p.id === t.id)!;
-              const c = card(t.id);
-              return (
-                <a key={t.id} href={page.href} className="card card-link hud-reticle-brackets group flex flex-col p-5 no-underline motion-reduce:transform-none">
-                  <Mark icon={c.icon} tint={c.tint} size="md" className="mb-4" />
-                  <h3 className="m-0 font-orbitron text-lg leading-snug font-semibold text-fg">{t.ask}</h3>
-                  <span className="mt-2 block text-sm text-muted">{t.say}</span>
-                  <span className="mt-auto flex items-center gap-1.5 pt-4 font-mono text-xs font-semibold uppercase tracking-widest text-accent-300">
-                    {"title" in page ? page.title : page.label}
-                    <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1 motion-reduce:transform-none" />
                   </span>
                 </a>
               );

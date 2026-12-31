@@ -37,9 +37,17 @@ export function effHp(d: TtkData, s: TtkShip, t: DmgType): number | null {
   const bare: TtkShip = { ...s, armor: { ...s.armor, deflection: {} } };
   const st = fresh(bare, o);
   const h = (st.shield + st.armor + st.hull) / EFF_STEPS;
-  let fired = 0;
+  let fired = 0, bared = st.shield <= 0 && st.armor <= 0;
   // the last hit counts whole: at most one step (1 / EFF_STEPS of the pools) over
-  for (let i = 0; i < EFF_STEPS * 50 && st.hull > 0; i++) { hit(bare, d.shieldRules, st, { [t]: h }, o); fired += h; }
+  const shot = { [t]: h };
+  for (let i = 0; i < EFF_STEPS * 50 && st.hull > 0; i++) {
+    const was = st.hull;
+    hit(bare, d.shieldRules, st, shot, o);
+    fired += h;
+    // shield and armour gone before this hit: every hit left takes the same off the hull, so count them instead
+    if (bared && st.hull > 0 && was > st.hull) return fired + Math.ceil(st.hull / (was - st.hull) - 1e-9) * h;
+    bared = st.shield <= 0 && st.armor <= 0;
+  }
   return st.hull > 0 ? null : fired;
 }
 const EFF = new WeakMap<TtkData, Map<string, [number | null, number | null]>>();
@@ -49,6 +57,19 @@ function effOf(d: TtkData, s: TtkShip): [number | null, number | null] {
   let v = m.get(s.id);
   if (!v) { v = [effHp(d, s, "physical"), effHp(d, s, "energy")]; m.set(s.id, v); }
   return v;
+}
+
+/** Works out every ship's effective HP ahead of buildRows, in slices of a few ms, so the page answers meanwhile (all at
+ *  once it holds a phone up for a second). Stops when `signal` is aborted. */
+export async function warmRows(d: TtkData, signal?: AbortSignal): Promise<void> {
+  let from = performance.now();
+  for (const s of Array.isArray(d?.ships) ? d.ships : []) {
+    effOf(d, s);
+    if (performance.now() - from < 12) continue;
+    await new Promise((r) => setTimeout(r));
+    if (signal?.aborted) return;
+    from = performance.now();
+  }
 }
 
 /** One row per ship of the data set, guns counted from `set`. */

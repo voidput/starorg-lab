@@ -56,6 +56,26 @@ export const ST_DEFAULT: Omit<St, "channel" | "ship" | "builds"> = {
   sort: { guns: { k: "goal", dir: 1 }, ships: { k: "off", dir: 1 } },
 };
 
+/** the model choices behind "Standard rules" that differ from the defaults, for the current target */
+export function rulesChanged(st: St): number {
+  const keys = ["oneFace", "absorb", "deflect", "bleed", "pool", "hullBare", "hullOrder", "regen2", "regen"] as const;
+  return keys.filter((x) => st[x] !== ST_DEFAULT[x]).length + (st.gensOff[st.ship] ? 1 : 0);
+}
+/** the change that puts them back */
+export function standardRules(st: St): Partial<St> {
+  const { oneFace, absorb, deflect, bleed, pool, hullBare, hullOrder, regen2, regen } = ST_DEFAULT;
+  const gensOff = { ...st.gensOff };
+  delete gensOff[st.ship];
+  return { oneFace, absorb, deflect, bleed, pool, hullBare, hullOrder, regen2, regen, gensOff };
+}
+
+/** what a time assumes about aim, said beside it. `guns` = the guns that count (one build's, or every build's). */
+export function hitsText(st: Pick<St, "acc" | "gunAcc">, guns: readonly string[]): string {
+  const at = new Set(guns.map((n) => st.gunAcc[n] ?? +st.acc));
+  const only = at.size === 1 ? [...at][0] : at.size ? null : +st.acc;
+  return only === null ? "at the accuracy set per gun" : only >= 100 ? "if every shot hits" : `if ${only}% of shots hit`;
+}
+
 export const MAXB = 8;
 export const NAMES = "ABCDEFGH";
 /** build colours A..H (CSS) and the same as hex for the canvas export */

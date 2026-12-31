@@ -109,6 +109,9 @@ export const KitCard = memo(function KitCard({ db, rules, st, setKit, loadKit, s
 
   return (
     <div className="flex flex-col gap-3">
+      {empty && (
+        <Button variant="primary" className="rail:hidden" onClick={() => loadKit(exampleKit(st.channel))}>Load example kit (ADP-mk4 heavy, P4-AR, Arclight)</Button>
+      )}
       <div>
         <SectionHeading>Armour</SectionHeading>
         <div className="flex flex-col gap-1.5">
@@ -151,9 +154,6 @@ export const KitCard = memo(function KitCard({ db, rules, st, setKit, loadKit, s
         </div>
         <p className="mt-1.5 text-xs text-muted">Attachments, magazines, grenades and pens come with the belt in a later version.</p>
       </div>
-      {empty && (
-        <Button variant="primary" onClick={() => loadKit(exampleKit(st.channel))}>Load example kit (ADP-mk4 heavy, P4-AR, Arclight)</Button>
-      )}
       <div>
         <SectionHeading>Saved kits</SectionHeading>
         <div className="flex gap-1.5">

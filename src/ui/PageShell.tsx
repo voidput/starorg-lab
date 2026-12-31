@@ -2,11 +2,13 @@
 // rail breakpoint (900px) and in a left Sheet below it. The rail content is rendered once, in one place.
 // Below the breakpoint the Sheet's opener sits in the top bar (AppBar slot), so it never covers content.
 import { SlidersHorizontal } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAppBarSlot } from "./appBarSlot.ts";
 import { Button } from "./Button.tsx";
+import { Card } from "./Card.tsx";
 import { Sheet } from "./Sheet.tsx";
+import { cn } from "./tokens.ts";
 import { RAIL_QUERY, useMediaQuery } from "./useMediaQuery.ts";
 
 export interface PageShellProps {
@@ -14,16 +16,22 @@ export interface PageShellProps {
   rail?: ReactNode;
   /** Sheet title and opener label; default "Settings" */
   railTitle?: string;
+  /** below the rail breakpoint: the rail stands in the page, above the content, instead of in the Sheet (the page has
+   *  nothing to show until something is picked there) */
+  railInPage?: boolean;
+  /** a new value shuts the Sheet (a pick in it that finishes the job) */
+  shutKey?: number;
   /** full-width notice above the columns (a failed game-version switch, …) */
   banner?: ReactNode;
   children: ReactNode;
 }
 
-export function PageShell({ rail, railTitle = "Settings", banner, children }: PageShellProps) {
+export function PageShell({ rail, railTitle = "Settings", railInPage = false, shutKey = 0, banner, children }: PageShellProps) {
   const wide = useMediaQuery(RAIL_QUERY);
   const [open, setOpen] = useState(false);
   const slot = useAppBarSlot();
   const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => { setOpen(false); }, [shutKey]);
   const hasRail = rail !== undefined && rail !== null && rail !== false;
   return (
     <main className={hasRail ? "mx-auto grid max-w-[1680px] gap-4 px-4 py-4 rail:grid-cols-[22rem_minmax(0,1fr)]" : "mx-auto grid max-w-[1680px] gap-4 px-4 py-4"}>
@@ -32,6 +40,8 @@ export function PageShell({ rail, railTitle = "Settings", banner, children }: Pa
         <aside aria-label={railTitle} className="card min-w-0 self-start p-3 rail:sticky rail:top-[calc(var(--hdr,4rem)+1rem)] rail:max-h-[calc(100vh-var(--hdr,4rem)-2rem)] rail:overflow-y-auto">
           {rail}
         </aside>
+      ) : railInPage ? (
+        <section aria-label={railTitle} className="card min-w-0 p-3">{rail}</section>
       ) : (
         <>
           {(() => {
@@ -52,3 +62,17 @@ export function PageShell({ rail, railTitle = "Settings", banner, children }: Pa
     </main>
   );
 }
+
+/** The page while its data loads: as tall as the window and, with `rail`, as wide in its columns as the loaded page, so
+ *  nothing on screen moves when the data arrives (the footer waits below the window). */
+export function PageLoading({ children, rail = false }: { children: ReactNode; rail?: boolean }) {
+  const wide = useMediaQuery(RAIL_QUERY);
+  return (
+    <main className={cn(LOADING_MIN, "mx-auto grid max-w-[1680px] content-start gap-4 px-4 py-4", rail && "rail:grid-cols-[22rem_minmax(0,1fr)]")}>
+      {rail && wide && <div aria-hidden className="card h-[60vh] min-w-0" />}
+      <Card className="self-start"><p className="m-0 text-sm text-muted" role="status">{children}</p></Card>
+    </main>
+  );
+}
+/** a page body still loading fills the window under the top bar */
+export const LOADING_MIN = "min-h-[calc(100dvh-var(--hdr,4rem))]";

@@ -9,9 +9,9 @@ import { secs } from "../shared/format.ts";
 import { useChannels } from "../shared/channels.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { ActionButton, AppBar } from "../ui/AppBar.tsx";
-import { Card } from "../ui/Card.tsx";
-import { PageShell } from "../ui/PageShell.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
+import { UndoBar, useUndo } from "../ui/Undo.tsx";
 import { addBuild, applyBuildAct, type BuildAct } from "./actions.ts";
 import { BuildsSection } from "./BuildsSection.tsx";
 import { buildResults, rankTime } from "./calc.ts";
@@ -21,9 +21,10 @@ import { gunBaseOf, GunsTable } from "./GunsTable.tsx";
 import { HowCounted } from "./HowCounted.tsx";
 import { MissilesTable, SIZES } from "./MissilesTable.tsx";
 import { missText, type LinkMiss } from "../shared/linkMiss.ts";
-import { initialState, resetAll, saveSoon, setUrl, shareUrl, toSaved } from "./persist.ts";
+import { freshState, initialState, resetAll, saveSoon, setUrl, shareUrl, toSaved } from "./persist.ts";
 import { ShipsTable } from "./ShipsTable.tsx";
 import { BUILD_COLORS, chLabel, MAXB, NAMES, setBuildChannel, shipNameIn, sizeOrAll, sizesOf, type DataSets, type St } from "./state.ts";
+import { Answer } from "./Answer.tsx";
 import { TargetPanel } from "./TargetPanel.tsx";
 
 const SECTIONS = [["s-guns", "Builds"], ["s-guntab", "Guns"], ["s-parts", "Components"], ["s-ships", "Ships"], ["s-missiles", "Missiles"], ["s-gloss", "How it's counted"]] as const;
@@ -138,8 +139,17 @@ export function App() {
     exportImage(DS, chans, st, () => { setSaved(true); window.setTimeout(() => setSaved(false), 1600); });
   }, [DS, st, chans]);
 
+  const undo = useUndo();
+  const reset = () => {
+    if (!DS || !st) { resetAll(); return; }
+    const was = st;
+    setSt(freshState(DS));
+    setMiss(undefined); setDroppedB(0); setBNotes([]);
+    undo.offer("Target, builds and settings are back to the start", () => setSt(was));
+  };
+
   const ok = DS && st && tst && results;
-    const mixed = !!st && st.builds.some((x) => x.ch !== st.channel);
+  const mixed = !!st && st.builds.some((x) => x.ch !== st.channel);
   const summary = ok ? (
     <span className="flex flex-wrap gap-x-3">
       {st.builds.map((_, i) => (
@@ -166,11 +176,12 @@ export function App() {
         actions={<>
           <ActionButton icon={<Link2 aria-hidden className="h-3.5 w-3.5" />} label="Share link" hint="Copy a link that opens this page with the same target, settings and builds" onClick={share} disabled={!ok} confirm={copied ? "Link copied" : undefined} />
           <ActionButton icon={<ImageDown aria-hidden className="h-3.5 w-3.5" />} label="Save image" hint="Download a PNG summary of the target and every build's times, to post or send" onClick={saveImg} disabled={!ok} confirm={saved ? "Saved" : undefined} />
-          <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Clear saved settings" onClick={resetAll} />
+          <ActionButton icon={<RotateCcw aria-hidden className="h-3.5 w-3.5" />} label="Reset all" hint="Back to the starting target, builds and settings" onClick={reset} />
         </>}
       />
+      <UndoBar last={undo.last} onDone={undo.done} />
       {ok ? (
-        <PageShell rail={<TargetPanel DS={DS} chans={chans} st={st} set={set} setShip={setShip} setHull={setHull} />}
+        <PageShell railTitle="Target and rules" rail={<TargetPanel DS={DS} chans={chans} st={st} set={set} setShip={setShip} setHull={setHull} />}
           banner={missed || droppedB > 0 || bNotes.length > 0 ? (<div className="flex flex-col gap-2">
             {missed && <Alert tone="warning" title="Ship not found">{missText(missed, chLabel(chans, st.channel))}</Alert>}
             {(droppedB > 0 || bNotes.length > 0) && <Alert tone="warning" title={droppedB > 0 ? "Some shared builds were left out" : "Some gun changes in the shared builds were not applied"}>
@@ -178,6 +189,7 @@ export function App() {
               {bNotes.length > 0 && <ul className="mt-1 list-disc pl-5">{bNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             </Alert>}
           </div>) : undefined}>
+          <Answer DS={DS} chans={chans} st={st} results={results} setShip={setShip} />
           <BuildsSection DS={DS} chans={chans} st={st} results={results} set={set} act={act} addBuild={newBuild} />
           <GunsTable DS={DS} chans={chans} st={st} tst={tst} set={set} />
           <ComponentsTable DS={DS} chans={chans} st={st} tst={tst} set={set} />
@@ -185,11 +197,9 @@ export function App() {
           <MissilesTable DS={DS} chans={chans} st={st} tst={tst} set={set} />
           <HowCounted r={DS[st.channel].shieldRules} label={chLabel(chans, st.channel)} />
         </PageShell>
-      ) : (
-        <PageShell banner={err ? <Alert tone="critical" title="Failed to load">{err}</Alert> : undefined}>
-          {!err && <Card><p className="m-0 text-sm text-muted">Loading game data…</p></Card>}
-        </PageShell>
-      )}
+      ) : err ? (
+        <PageShell banner={<Alert tone="critical" title="Failed to load">{err}</Alert>}>{null}</PageShell>
+      ) : <PageLoading rail>Loading game data…</PageLoading>}
     </TooltipProvider>
   );
 }

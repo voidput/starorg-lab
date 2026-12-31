@@ -35,21 +35,16 @@ function SysMarks({ sys }: { sys: SystemName[] }) {
   );
 }
 
-/** the reward summary of a row: payout (or "calc"), reputation, blueprints with the surest award, items */
+/** the reward summary of a row: reputation, blueprints with the surest award, items, and the payout when one is stated */
 export function RewardCells({ v, e, compact }: { v: MissionView; e: Entry | null; /** no items column (the detail lists them) */ compact?: boolean }) {
   const pay = e ? entryPay(e) : v.payTop !== null ? [v.payTop, v.payTop] as [number, number] : null;
   const best = e ? entryBest(e) : v.best;
   const bps = e ? Math.max(...e.vars.map((x) => x.bps)) : v.bps;
-  const calc = e ? e.vars.some((x) => x.calc) : v.calc;
   return (
     <span className={cn("inline-grid items-center gap-x-1.5 text-right font-mono text-xs tabular-nums",
-      compact ? "grid-cols-[3.75rem_2.5rem] sm:grid-cols-[3.5rem_5.5rem_2.5rem]" : "grid-cols-[6rem_6.5rem_3.25rem_2rem]")}>
-      <span className="whitespace-nowrap" title={pay ? (pay[0] === pay[1] ? `${fmtInt(pay[0])} ${v.cur || "aUEC"}` : `${fmtInt(pay[0])}–${fmtInt(pay[1])} ${v.cur || "aUEC"}: the stated payouts of its variants`) : calc ? "Calculated reward: the game files carry no amount for it" : "No payout stated"}>
-        {pay ? (pay[0] === pay[1] ? fmtShort(pay[0]) : compact ? <><span className="font-sans text-muted">≤</span>{fmtShort(pay[1])}</> : `${fmtShort(pay[0])}–${fmtShort(pay[1])}`)
-          : calc ? <span className="font-sans text-muted">calc.</span> : <Dash />}
-      </span>
-      <span className={cn("whitespace-nowrap", v.rep ? "text-nominal-ink" : "text-muted", compact && "max-sm:hidden")} title={v.repTitle || undefined}>
-        {v.rep ? <RepSplit v={v} /> : v.crep ? <span className="font-sans">calc.</span> : null}
+      compact ? "grid-cols-[minmax(3rem,auto)_2.5rem] sm:grid-cols-[5.5rem_2.5rem_3.5rem]" : "grid-cols-[6.5rem_3.25rem_2rem_6rem]")}>
+      <span className={cn("whitespace-nowrap", v.rep ? "text-nominal-ink" : "text-muted")} title={v.repTitle || undefined}>
+        {v.rep ? <RepSplit v={v} /> : v.crep ? <span className="font-sans">rep</span> : null}
       </span>
       <span className="inline-flex items-center justify-end gap-1" title={best ? `${bps} blueprint${bps === 1 ? "" : "s"}. ${awardHint(best)}` : undefined}>
         {bps ? <>{best && <AwardDot cls={best} />}{bps}<span className="font-sans text-[10px] text-muted">bp</span></> : null}
@@ -59,6 +54,13 @@ export function RewardCells({ v, e, compact }: { v: MissionView; e: Entry | null
           {v.items ? <><Package aria-hidden className="h-3 w-3" />{v.items}</> : null}
         </span>
       )}
+      {/* only where the files state one: the line above the list says what the gaps are. On a phone, a second line */}
+      {pay ? (
+        <span className={cn("whitespace-nowrap", compact && "max-sm:col-span-2")} title={pay[0] === pay[1] ? `${fmtInt(pay[0])} ${v.cur || "aUEC"}` : `${fmtInt(pay[0])}–${fmtInt(pay[1])} ${v.cur || "aUEC"}: the stated payouts of its variants`}>
+          {pay[0] === pay[1] ? fmtShort(pay[0]) : compact ? <><span className="font-sans text-muted">≤</span>{fmtShort(pay[1])}</> : `${fmtShort(pay[0])}–${fmtShort(pay[1])}`}
+          {compact && <span className="font-sans text-[10px] text-muted sm:hidden"> {v.cur || "aUEC"}</span>}
+        </span>
+      ) : <span className={compact ? "max-sm:hidden" : undefined} />}
     </span>
   );
 }
@@ -157,7 +159,7 @@ export function TableView({ items, st, set, q, onToggleGroup, expanded, onToggle
     } satisfies Column<TableRow>]),
     {
       key: "pay", header: "Rewards", divider: true, sortValue: sv("pay"), firstDir: -1,
-      help: "Payout (stated amounts only; calc. = calculated at run time, no number in the files) · reputation on success per faction (G = the guild's part, then the company's; ≠ = the two differ) · blueprints (dot = surest award: orange Guaranteed, blue From a pool, yellow By chance) · item rewards. Sorts by payout.",
+      help: "Reputation on success per faction (G = the guild's part, then the company's; ≠ = the two differ; rep = the game works it out) · blueprints (dot = surest award: orange Guaranteed, blue From a pool, yellow By chance) · item rewards · payout in aUEC, where the files state one. Sorts by payout.",
       cell: (r) => <RewardCells v={r.child ?? r.e.v} e={r.child ? null : r.e} compact={compact} />,
     },
   ];

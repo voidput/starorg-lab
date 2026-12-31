@@ -10,6 +10,7 @@ import { useState } from "react";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { LOADING_MIN } from "../ui/PageShell.tsx";
 import { cn } from "../ui/tokens.ts";
 import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
 import { useMediaQuery } from "../ui/useMediaQuery.ts";
@@ -121,7 +122,7 @@ export function App() {
     return (
       <TooltipProvider>
         <AppBar page="snares" title="Snares" version={version} actions={actions} />
-        <main className="mx-auto max-w-[1680px] px-4 py-10">
+        <main className={cn(LOADING_MIN, "mx-auto max-w-[1680px] px-4 py-10")}>
           {p.error ? (
             <div role="alert" className="card max-w-xl border-critical/40 p-5">
               <p className="m-0 font-orbitron text-sm font-bold uppercase tracking-wider text-critical-ink">Couldn't load game data</p>

@@ -16,7 +16,7 @@ import { Select } from "../ui/Select.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { Ink } from "./bits.tsx";
 import {
-  ABSORB_LABEL, BLEED_LABEL, chLabel, DEFLECT_LABEL, gensText, HULLBARE_LABEL, HULLORDER_LABEL, opts, optionsFor, POOL_LABEL, shipIn, target,
+  ABSORB_LABEL, BLEED_LABEL, chLabel, DEFLECT_LABEL, gensText, HULLBARE_LABEL, HULLORDER_LABEL, opts, optionsFor, POOL_LABEL, rulesChanged, shipIn, standardRules, target,
   type Absorb, type Bleed, type DataSets, type Deflect, type HullBare, type HullOrder, type PoolBy, type St,
 } from "./state.ts";
 import { shipPage } from "../shared/shipPage.ts";
@@ -35,6 +35,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
   const loaded = chans.filter((c) => DS[c.id]);
   const faces = s.shield.faces > 1;
   const own = st.hull[s.name];
+  const changed = rulesChanged(st);
   const d = `${s.armor.deflection.physical ?? 0} physical / ${s.armor.deflection.energy ?? 0} energy`;
   const D = DS[st.channel];
   const row = (x: TtkData, c: Channel) => {
@@ -84,7 +85,12 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
         </div>
       </Tooltip>
 
-      <SectionHeading className={group}>Shield model</SectionHeading>
+      <details className={group}>
+        <summary className="cursor-pointer rounded text-sm text-fg pointer-coarse:py-2.5">
+          {changed ? <><Ink t="y">{changed} rule{changed === 1 ? "" : "s"} changed</Ink></> : "Standard rules"} <span className="text-muted">· how shields and armour count</span>
+        </summary>
+        {changed > 0 && <Button size="xs" className="mt-2" icon={<RotateCcw aria-hidden className="h-3 w-3" />} onClick={() => set(standardRules(st))}>Back to standard rules</Button>}
+      <SectionHeading className="mt-3">Shield model</SectionHeading>
       <FieldRow label="Gens disabled" htmlFor="ttk-gensoff" help="Shield generators of the target that are shot out, switched off or not fitted. Each one takes its share of the shield pool and regen with it. How much of a hit the shield absorbs stays the same (not known if the game changes that too).">
         <Select id="ttk-gensoff" size="sm" value={String(s.shield.gens - gensOn(s, o))} disabled={!s.shield.gens}
           onValueChange={(v) => set({ gensOff: { ...st.gensOff, [s.name]: +v } })}
@@ -150,6 +156,7 @@ export const TargetPanel = memo(function TargetPanel({ DS, chans, st, set, setSh
         {s.shield.gens > 2 ? ` ${s.shield.gens} shield generators: regen counted as ${st.regen2 && gensOn(s, o) > 2 ? "2 of them" : `${gensOn(s, o)} of them`} (${k(shieldRegen(s, o))}/s).` : ""}
         {" "}The numbers are game data; these choices are how they are applied, taken from patch notes where marked and unproven where not.
       </Note>
+      </details>
       <Note className="mt-3">
         {loaded.map((c) => `${c.label} ${DS[c.id].build}`).join(" · ")} · {D.ships.length} ships · {D.guns.length} guns · {D.missiles.length} missiles
         <br />Health, resistances, fire rates and damage are game data. The order damage takes through shield, armour and hull is from the records' names, not confirmed in game: see <a href="#s-gloss" className="text-accent-300 hover:underline">How it's counted</a>.

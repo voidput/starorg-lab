@@ -36,6 +36,8 @@ export interface BuildCardProps {
   /** page game version, target ship name and its hull HP per build version */
   channel: string; ship: string; hull: number;
   o: GunOpts; wantHull: boolean;
+  /** what the times assume about aim ("if every shot hits") */
+  hits: string;
   r: GunResult | null; base: GunResult | null;
   act: (i: number, a: BuildAct) => void;
 }
@@ -62,7 +64,7 @@ function vsA(i: number, t: number | null | undefined, base: number | null | unde
   return Math.abs(diff) < 0.005 ? "same as A" : diff < 0 ? <Ink t="g">{secs(-diff)} faster than A</Ink> : <Ink t="r">{secs(diff)} slower than A</Ink>;
 }
 
-function StageTiles({ b, i, count, r, base, wantHull }: { b: Build; i: number; count: number; r: GunResult; base: GunResult | null; wantHull: boolean }) {
+function StageTiles({ b, i, count, r, base, wantHull, hits }: { hits: string; b: Build; i: number; count: number; r: GunResult; base: GunResult | null; wantHull: boolean }) {
   const stage = (lab: string, t: number | null, wanted: boolean, bt: number | null | undefined) => !wanted
     ? <Tile title={lab} value="—" tone="muted" sub="enter hull HP" />
     // not reached but the fight is over: the hull died first (bleed-through, or hull and armour draining together)
@@ -82,7 +84,7 @@ function StageTiles({ b, i, count, r, base, wantHull }: { b: Build; i: number; c
         title={`Total ${wantHull ? "to kill" : "shield + armour"}`}
         value={x ? secs(x.t) : "never"} tone={x ? undefined : "critical"} accent={BUILD_COLORS[i]}
         sub={x
-          ? <><b>{heads}</b> crew · <b>{x.hits.toLocaleString("en-US")}</b> hits · first shot to {wantHull ? "hull dead" : "both gone"}{cmp && <> · {cmp}</>}</>
+          ? <><b>{hits}</b> · <b>{heads}</b> crew · <b>{x.hits.toLocaleString("en-US")}</b> hits · first shot to {wantHull ? "hull dead" : "both gone"}{cmp && <> · {cmp}</>}</>
           : <><b>{heads}</b> crew · not within 15 min of fire</>}
       />
     </div>
@@ -196,7 +198,7 @@ function GroupHead({ b, i, r, keyId, on, act }: { b: Build; i: number; r: Row; k
   return (
     <div className={cn("mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-md border border-line bg-elevated/50 px-2 py-1 text-xs", !on && "opacity-45")}>
       <Tag tone={WHO_TONE[cls]} strike={!on} className="min-w-7 justify-center">{tag}</Tag>
-      <span className="min-w-0 flex-1 truncate" title={sub}><span className="text-fg">{name}</span> <span className="text-muted">{sub}</span></span>
+      <span className="min-w-0 flex-1 truncate max-sm:basis-[calc(100%-3rem)] pointer-coarse:basis-[calc(100%-3rem)]" title={sub}><span className="text-fg">{name}</span> <span className="text-muted">{sub}</span></span>
       {r.who === "gunner" && (
         <Tooltip content="Who fires this group. A gunner sits in it (counted in the crew), or the pilot fires it from the cockpit: remote turrets can be slaved to the pilot on many ships. The game data does not say which, so set it as you fly it.">
           <span className="inline-flex w-[5.5rem]">
@@ -228,19 +230,22 @@ function GunRow({ DS, b, i, j, r, on, act, cmp, onCmp }: { DS: DataSets; b: Buil
   const seats = groupsOf(b);
   const grp = [["p", "P · pilot"], ...Array.from({ length: seats }, (_, n) => [`g${n + 1}`, `G${n + 1} · gunner ${n + 1}`]), [`g${seats + 1}`, `G${seats + 1} · new gunner`], ["a", "AI · fires alone"], ["x", "— · no crew"]]
     .map(([value, label]) => ({ value, label, short: label.split(" · ")[0] }));
+  // on a phone or by touch the row takes two lines, so the gun's name has the card's width
   const lockCls = r.lock ? "border-warning/40" : undefined;
   return (
-    <div className={cn("grid grid-cols-[3.5rem_minmax(0,1fr)_3rem_1.75rem_1.75rem_1.75rem] items-center gap-1 py-0.5 pointer-coarse:grid-cols-[3.75rem_minmax(0,1fr)_3rem_2.75rem_2.75rem_2.75rem]", !on && "opacity-40")}>
+    <div className={cn("grid grid-cols-[3.5rem_minmax(0,1fr)_3rem_1.75rem_1.75rem_1.75rem] items-center gap-1 py-0.5", "max-sm:grid-cols-[3.75rem_minmax(0,1fr)_2.75rem_2.75rem_2.75rem] max-sm:border-b max-sm:border-line-soft max-sm:py-1.5 max-sm:last:border-b-0", "pointer-coarse:grid-cols-[3.75rem_minmax(0,1fr)_2.75rem_2.75rem_2.75rem] pointer-coarse:border-b pointer-coarse:border-line-soft pointer-coarse:py-1.5", !on && "opacity-40")}>
       <Tooltip content="Who fires this gun. Pick another group to move it, or a new gunner to start one.">
         <span className="inline-flex min-w-0">
           <Select size="sm" aria-label="Group" value={gkey(r)} onValueChange={(key) => act(i, { t: "grp", j, key })} options={grp}
             className={cn("h-7 gap-1 px-1.5 text-muted", !on && "line-through decoration-critical-ink", lockCls)} />
         </span>
       </Tooltip>
-      <Combobox aria-label={`Gun ${j + 1}`} size="sm" options={optionsFor(DS[b.ch]).guns} value={r.gun} placeholder={r.gun || "Search…"}
-        onValueChange={(v) => act(i, { t: "gun", j, v })} className={cn("h-7", lockCls)} />
+      <div className="min-w-0 max-sm:col-span-4 pointer-coarse:col-span-4">
+        <Combobox aria-label={`Gun ${j + 1}`} size="sm" options={optionsFor(DS[b.ch]).guns} value={r.gun} placeholder={r.gun || "Search…"}
+          onValueChange={(v) => act(i, { t: "gun", j, v })} className={cn("h-7", lockCls)} />
+      </div>
       <Tooltip content="Guns of this kind in the group">
-        <span className="inline-flex min-w-0">
+        <span className="inline-flex min-w-0 max-sm:col-span-2 max-sm:w-16 pointer-coarse:col-span-2 pointer-coarse:w-16">
           <IntField aria-label="Guns" value={r.count} min={0} max={99} fallback={0} onChange={(v) => act(i, { t: "n", j, v })} className={cn("w-full", r.lock && "[&>div]:border-warning/40")} />
         </span>
       </Tooltip>
@@ -266,7 +271,7 @@ function BuildChart({ r, s, o, hull, wantHull, i, name }: { r: GunResult; s: Ttk
   return <div className="mt-2"><DamageChart series={series} wantHull={wantHull} height={130} minWidth={300} /></div>;
 }
 
-export const BuildCard = memo(function BuildCard({ DS, chans, b, i, count, channel, ship, hull, o, wantHull, r, base, act }: BuildCardProps) {
+export const BuildCard = memo(function BuildCard({ DS, chans, b, i, count, channel, ship, hull, o, wantHull, hits, r, base, act }: BuildCardProps) {
   const L = NAMES[i], d = DS[b.ch], s = shipIn(d, ship);
   /** row whose Compare options panel is open */
   const [cmp, setCmp] = useState<number | null>(null);
@@ -302,7 +307,8 @@ export const BuildCard = memo(function BuildCard({ DS, chans, b, i, count, chann
       <FieldRow label="Ship" help="Attacker ship: loads its stock guns; its missile controller and racks set the salvos">
         <Combobox aria-label={`Build ${L} ship`} size="sm" options={optionsFor(d).ships} value={b.stock} onValueChange={(v) => act(i, { t: "stock", v })} />
       </FieldRow>
-      <div className="my-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      {r && s ? <StageTiles b={b} i={i} count={count} r={r} base={base} wantHull={wantHull} hits={hits} /> : null}
+      <div className="mt-3 mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
         <Tooltip content="How many of this ship fire together: every gun count × this">
           <span className="inline-flex items-center gap-1.5">Ships <IntField aria-label="Ships" value={shipsOf(b)} min={1} max={99} fallback={1} onChange={(v) => act(i, { t: "ships", v })} className="w-12" /></span>
         </Tooltip>
@@ -343,7 +349,6 @@ export const BuildCard = memo(function BuildCard({ DS, chans, b, i, count, chann
           </Tooltip></>}
         </p>
       )}
-      {r && s ? <StageTiles b={b} i={i} count={count} r={r} base={base} wantHull={wantHull} /> : null}
       {r?.trace && s ? <BuildChart r={r} s={s} o={o} hull={hull} wantHull={wantHull} i={i} name={`${b.stock} · ${chLabel(chans, b.ch)}`} /> : null}
       <p className="mt-2 mb-0 min-h-[1.5em] text-xs leading-relaxed text-muted [&_b]:font-normal [&_b]:text-fg">
         {notes ? notes.map((n, x) => <span key={x}>{x > 0 && <br />}{n}</span>) : <Ink t="r">{ship} is not in {chLabel(chans, b.ch)}</Ink>}

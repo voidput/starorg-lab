@@ -42,6 +42,7 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
 import { Sheet } from "../ui/Sheet.tsx";
 import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
+import { loadedDepth, useBackCloses } from "../ui/useBackCloses.ts";
 import { RAIL_QUERY, useMediaQuery } from "../ui/useMediaQuery.ts";
 
 const SKEY = "starorg:map:v1";
@@ -177,12 +178,7 @@ export function App() {
   }, [needItems, items]);
 
   // ---- URL + saved view ----
-  useEffect(() => {
-    if (!ix) return;
-    const next = `${location.pathname}?${toSearch(st)}${location.hash}`;
-    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(null, "", next);
-    saveJsonDebounced(SKEY, st);
-  }, [ix, st]);
+  useEffect(() => { if (ix) saveJsonDebounced(SKEY, st); }, [ix, st]);
 
   // ---- your position (shared with the snare planner) ----
   const { fix, turns } = usePosition();
@@ -348,7 +344,18 @@ export function App() {
   // ---- selection / camera ----
   const canvas = useRef<CanvasHandle>(null);
   const flyReq = useRef("");
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(() => loadedDepth() > (st.surf ? 1 : 0));
+  // Back closes the details, then the planet's surface. On a phone the details are a sheet over the map: a place can be
+  // selected with it shut
+  const over = (st.surf ? 1 : 0) + ((roomy ? !!st.sel : detailOpen && (!!st.sel || !!fix)) ? 1 : 0);
+  useBackCloses({
+    query: toSearch(st), depth: over, ready: !!ix,
+    onWalk: (search, depth) => {
+      const { sys = st.sys, sel = "", surf = "" } = parseState(search);
+      set({ sys, sel, surf });
+      setDetailOpen(depth > (surf ? 1 : 0));
+    },
+  });
   const [railOpen, setRailOpen] = useState(false);
   const [railShown, setRailShown] = useState(true);
   /** the floating details were closed with nothing selected (your position only): the info button brings them back */
@@ -384,6 +391,16 @@ export function App() {
     set({ surf: body, sel: site ?? cur.current.ix?.byId.get(body)?.id ?? body });
     if (site) flyReq.current = site;
   }, [set]);
+
+  /** from the search or a list: a place on the ground opens its planet's surface, where it can be seen among the rest */
+  const goSeen = useCallback((id: string) => {
+    const x = cur.current.ix, l = x?.byId.get(id);
+    if (!l?.tw || !l.loc || !x?.byId.has(l.tw)) { go(id); return; }
+    set({ sys: l.s });
+    onSurface(l.tw, id);
+    setRailOpen(false);
+    if (!roomyRef.current) setDetailOpen(true);
+  }, [go, onSurface, set]);
 
   const copyLink = () => {
     navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }).catch(() => {});
@@ -436,7 +453,7 @@ export function App() {
     );
   }
 
-  const rail = <Controls ix={ix} st={st} set={set} go={go} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} ground={groundMeta ?? undefined} />;
+  const rail = <Controls ix={ix} st={st} set={set} go={goSeen} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} ground={groundMeta ?? undefined} />;
   const fromYou = fix && located && ix ? (
     <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} sky={meSky} clock={clockTurn} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
