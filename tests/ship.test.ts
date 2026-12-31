@@ -70,14 +70,14 @@ ok(shapeOf(bare.find((r) => r.id === "AEGS_Gladius")!, bare)[AXES.findIndex((a) 
 
 // pictures and paints
 const hulls = load("hulls.json") as HullFile, paints = load("paints.json") as PaintFile, file = (dir: string, v: string) => existsSync(new URL(`../public/hulls/${dir}/${v}.webp`, import.meta.url));
-ok(Object.keys(hulls).length > 250 && Object.values(hulls).every((d) => ["lit", "zones", "thumb"].every((v) => file(d, v))), "every hull in hulls.json has its three pictures");
-ok(paints.drawn.every((d) => file(d, "lit") && file(d, "zones")), "every hull marked as drawn has both paint pictures");
+ok(Object.keys(hulls).length > 250 && Object.values(hulls).every((d) => ["paint", "bare", "thumb"].every((v) => file(d, v))), "every hull in hulls.json has its three pictures");
+ok(paints.drawn.every((d) => file(d, "paint") && file(d, "bare")), "every hull marked as drawn has both paint pictures");
 ok(paints.build === files.cd.L.build, "paints are of the same build as the ships");
 ok(Object.values(paints.ships).flat().every((i) => paints.paints[i]?.slice(1, 4).every((c) => /^[0-9a-f]{6}$/.test(String(c)))), "every paint has three colours");
 // flat pictures only: nothing under public/ may be a 3D model somebody could take and use
 const served = readdirSync(new URL("../public/", import.meta.url), { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
 ok(!served.some((f) => /\.(glb|gltf|stl|obj|fbx|blend|ply|3mf|usd[acz]?|dae|cga|cgf|skin)$/i.test(f.name)), "no 3D model file is served");
-ok(served.filter((f) => /[\\/]hulls([\\/]|$)/.test(f.parentPath)).every((f) => /^(thumb|lit|zones)\.webp$/.test(f.name)), "public/hulls holds only the known flat pictures");
+ok(served.filter((f) => /[\\/]hulls([\\/]|$)/.test(f.parentPath)).every((f) => /^(thumb|paint|bare)\.webp$/.test(f.name)), "public/hulls holds only the known flat pictures");
 const order = sheetOrder(hulls), dim = webpSize("hull-sheet.webp");
 ok(dim[0] === SHEET.w * SHEET.cols && dim[1] === SHEET.h * Math.ceil(order.length / SHEET.cols), "the sheet of all hulls has a cell for each (build_hulls.py --sheet)");
 ok(sheetCell(order, order[0])?.position === "0% 0%" && sheetCell(order, order[SHEET.cols - 1])?.position === "100% 0%" && !sheetCell(order, "nope"), "cells are found by folder name");
@@ -87,8 +87,10 @@ const opens = (id: string) => factoryLook(paints, id, hullOf(hulls, id)?.dir);
 ok(opens("DRAK_Cutlass_Black")?.name === "Factory look" && opens("ORIG_300i")?.name === "Factory look" && opens("AEGS_Javelin")?.name.includes("not known") && !factoryLook(null, "x", "x"), "a page opens on the factory paint, in grey when its colours are not known");
 ok(Object.keys(hulls).every((id) => opens(id)), "every ship with a picture opens painted");
 ok(paintsOf(paints, "nope").length === 0 && hullOf(null, "x") === undefined, "unknown ships have no picture and no paints");
-const px = paintPixels(new Uint8ClampedArray([128, 128, 128, 255, 128, 128, 128, 255, 9, 9, 9, 0]), new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0]), ["ff0000", "00ff00", "0000ff"]);
+const px = paintPixels(new Uint8ClampedArray([0, 0, 0, 255, 128, 128, 128, 255, 9, 9, 9, 0]), new Uint8ClampedArray([200, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0]), ["ff0000", "00ff00", "0000ff"]);
 ok(px[0] > 100 && px[1] === 0 && px[4] === px[5] && px[4] > 100 && px[11] === 0, "a primary panel takes the first colour, a bare one keeps its own");
+const night = paintPixels(new Uint8ClampedArray([40, 40, 40, 255]), new Uint8ClampedArray([255, 0, 0, 255]), ["000000", "000000", "000000"]);
+ok(night[0] > 30 && night[0] < 90, "black paint keeps its reflections");
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log("ship: all ok");

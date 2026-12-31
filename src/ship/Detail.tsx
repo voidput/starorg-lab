@@ -95,7 +95,7 @@ function Paints({ looks, look, hull, name, channel, onWear }: { looks: Paint[]; 
         {looks.map((p, i) => (
           <li key={i} className="min-w-0">
             <button type="button" aria-pressed={p === look} onClick={() => onWear(p)} className="inset-panel block h-full w-full cursor-pointer text-left transition-colors hover:border-accent/60 aria-pressed:border-accent aria-pressed:bg-accent/10">
-              {hull && <span className="mb-2 flex h-20 items-center justify-center sm:h-24"><PaintedHull dir={hull.dir} paint={p} width={280} label="" className="max-h-full max-w-full object-contain" /></span>}
+              {hull && <span className="ship-glow mb-2 flex h-20 items-center justify-center sm:h-24"><PaintedHull dir={hull.dir} paint={p} width={280} label="" className="max-h-full max-w-full object-contain" /></span>}
               <span className="block text-[13px] font-semibold leading-snug text-fg">{p.name}</span>
               <span className="mt-1.5 flex items-center gap-2 text-xs text-muted"><Swatch paint={p} />{p.patterned && "with a pattern"}</span>
             </button>

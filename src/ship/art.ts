@@ -37,20 +37,26 @@ export function sheetCell(order: string[], dir: string): { size: string; positio
 
 export const rgb = (hex: string): [number, number, number] => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 
-/** Paints a hull: `lit` (RGBA, the ship in white light) times the colour each panel takes. `zones` holds a panel's share of
- *  the primary, secondary and tertiary colour in R, G and B. Dark paints are lifted so the hull stays readable on the dark
- *  page, and the brightest light keeps a little white. Returns new RGBA pixels of the same size. */
-export function paintPixels(lit: Uint8ClampedArray, zones: Uint8ClampedArray, colours: [string, string, string]): Uint8ClampedArray<ArrayBuffer> {
-  const [a, b, c] = colours.map(rgb), out = new Uint8ClampedArray(lit.length);
-  for (let i = 0; i < lit.length; i += 4) {
-    const alpha = lit[i + 3];
+const EXPOSURE = 1.35, STEPS = 4096;
+const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const s = i / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+/** linear light 0..4 to a screen value: bright light rolls off instead of clipping */
+const SCREEN = Uint8ClampedArray.from({ length: STEPS + 1 }, (_, i) => {
+  const x = (i / STEPS) ** 2 * 4 * EXPOSURE, v = (1.25 * x * (1 + x / 6)) / (1 + x);
+  return 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+});
+const screen = (v: number) => SCREEN[Math.min(STEPS, Math.round(Math.sqrt(v / 4) * STEPS))];
+
+/** Paints a hull out of its two pictures (scripts/render_paint.py). `paint` holds the light off the painted panels: R what the
+ *  primary colour gets, G the secondary, B the tertiary. `bare` (RGBA) holds all other light: unpainted parts, glass, and
+ *  the reflections on the paint, so a black ship still shows its shape. Both add up in linear light. `thumbs` in
+ *  scripts/build_paints.py does the same. Returns new RGBA pixels of the same size. */
+export function paintPixels(bare: Uint8ClampedArray, paint: Uint8ClampedArray, colours: [string, string, string]): Uint8ClampedArray<ArrayBuffer> {
+  const [a, b, c] = colours.map((x) => rgb(x).map((v) => LINEAR[Math.round(v * 255)])), out = new Uint8ClampedArray(bare.length);
+  for (let i = 0; i < bare.length; i += 4) {
+    const alpha = bare[i + 3];
     if (!alpha) continue;
-    const za = zones[i] / 255, zb = zones[i + 1] / 255, zc = zones[i + 2] / 255, bare = Math.max(0, 1 - za - zb - zc);
-    const shine = Math.max(0, lit[i + 1] / 255 - 0.7) * 0.35;
-    for (let k = 0; k < 3; k++) {
-      const v = (lit[i + k] / 255) * (za * a[k] + zb * b[k] + zc * c[k] + bare);
-      out[i + k] = 255 * (Math.pow(v, 0.74) * 1.1 + shine);
-    }
+    const la = LINEAR[paint[i]], lb = LINEAR[paint[i + 1]], lc = LINEAR[paint[i + 2]];
+    for (let k = 0; k < 3; k++) out[i + k] = screen(la * a[k] + lb * b[k] + lc * c[k] + LINEAR[bare[i + k]]);
     out[i + 3] = alpha;
   }
   return out;
