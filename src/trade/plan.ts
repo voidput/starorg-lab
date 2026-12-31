@@ -4,17 +4,19 @@
 // Pure: tests/trade_plan.test.ts.
 import {
   danger, flight, keyOf, leadOf, loads, loadSecs, MAX_STOPS, perHour, routes,
-  type Ask, type Hops, type Lead, type Market, type Pace, type Route, type Sort, type Spot, type World,
+  boxOf, handling, partsOf, type Ask, type Hops, type Lead, type Market, type Pace, type Route, type Sort, type Spot, type World,
 } from "./model.ts";
-import type { Hauler } from "./detail.ts";
+import { carried, type Circle } from "./carry.ts";
+import { partOf, withParts, type Hauler } from "./detail.ts";
 
-/** one flight of a plan; no `route` = flown empty */
-export interface PlanLeg { at: Spot; to: Spot; route?: Route; /** seconds: the flight, the loading and unloading, one stop */ secs: number; dist: number | undefined; hops: number; jumps: number }
+/** one flight of a plan; `route` = what is bought here and sold at the next stop, `carry` = what is bought here and sold further on,
+ *  `through` = SCU aboard that were bought at an earlier stop; none of them = flown empty */
+export interface PlanLeg { at: Spot; to: Spot; route?: Route; carry?: Route[]; through?: number; /** seconds: the flight, the loading and unloading, one stop */ secs: number; dist: number | undefined; hops: number; jumps: number }
 export interface Plan {
   legs: PlanLeg[];
   /** the legs' profits added up: at the chosen price, and at the month's worst / mean / best */
   profit: number; low: number; mean: number; high: number;
-  /** the dearest load: the money needed at once */
+  /** the most money in goods aboard at once */
   cost: number;
   secs: number; hour: number;
   dist: number | undefined; hops: number; jumps: number;
@@ -165,6 +167,52 @@ function planOf(at: Spot[], edges: Edge[], w: World, ask: Ask, pace: Pace): Plan
   };
 }
 
+/** a round with goods carried past stops, its fees and time worked out: every stop's boxes, the base time and fee once a stop */
+function carryPlan(c: Circle, w: World, ask: Ask, pace: Pace): Plan | undefined {
+  const k = c.path.length, h = pace.handling, at: Spot[] = [], groups = new Map<string, Circle["hauls"]>();
+  for (const x of c.hauls) { at[x.from] = x.pair.at!; at[(x.from + x.legs) % k] = x.pair.to!; const g = `${x.from}:${x.legs}`; groups.set(g, [...(groups.get(g) ?? []), x]); }
+  // a stop where nothing is bought or sold is no stop
+  if (Array.from({ length: k }, (_, i) => at[i]).some((s) => !s)) return undefined;
+  const legs: PlanLeg[] = [], aboard = new Array<number>(k).fill(0), bought = new Set<number>();
+  for (let i = 0; i < k; i++) {
+    const to = at[(i + 1) % k], hops = hopsOf(w, at[i].id, to.id);
+    if (!hops) return undefined;
+    legs.push({ at: at[i], to, secs: flight(hops, pace) + pace.stop, dist: w.dist(at[i].id, to.id), hops: hops.legs.filter((x) => x > 0).length, jumps: hops.jumps });
+  }
+  const box = (r: Route, side: 0 | 1) => (h ? partsOf(r).reduce((a, p) => a + handling(p.units, boxOf(p, pace.box), { load: 0, unload: 0, box: Object.fromEntries(Object.entries(h.box).map(([s, v]) => [s, side ? [0, v[1], 0] : [v[0], 0, 0]])) } as typeof h), 0) : 0);
+  const sold = new Set<number>(), full: Route[] = [];
+  for (const [, g] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    const { from, legs: far } = g[0], r = withParts(g[0].pair, g.map((x) => partOf(x.pair, x.units, ask.basis)).sort((a, b) => b.profit - a.profit), ask);
+    r.commodity = r.parts![0].commodity; r.thin = g.some((x) => x.pair.thin); r.unsure = g.some((x) => x.pair.unsure);
+    if (h?.fee && bought.has(from)) { r.fee! -= h.fee; r.profit += h.fee; r.low += h.fee; r.mean += h.fee; r.high += h.fee; }
+    if (h) { legs[from].secs += box(r, 0) + (bought.has(from) ? 0 : h.load); legs[from + far - 1].secs += box(r, 1) + (sold.has(from + far) ? 0 : h.unload); }
+    bought.add(from); sold.add(from + far); full.push(r);
+    for (let x = from; x < from + far; x++) { aboard[x] += r.cost; if (x > from) legs[x].through = (legs[x].through ?? 0) + r.units; }
+    if (far === 1) legs[from].route = r; else (legs[from].carry ??= []).push(r);
+  }
+  const sum = (f: (r: Route) => number) => full.reduce((a, r) => a + f(r), 0), secs = legs.reduce((a, l) => a + l.secs, 0), profit = sum((r) => r.profit);
+  return {
+    legs, profit, low: sum((r) => r.low), mean: sum((r) => r.mean), high: sum((r) => r.high), cost: Math.max(...aboard), secs, hour: perHour(profit, secs)!,
+    dist: legs.every((l) => l.dist !== undefined) ? legs.reduce((a, l) => a + l.dist!, 0) : undefined, hops: legs.reduce((a, l) => a + l.hops, 0), jumps: legs.reduce((a, l) => a + l.jumps, 0),
+    thin: full.some((r) => r.thin), unsure: full.some((r) => r.unsure), ...danger(at), lead: leadOf(w, ask, at[0].id),
+  };
+}
+/** carrying goods past a stop is more to keep track of: it must earn this much more than selling everything at the next one */
+const WORTH_CARRYING = 1.01;
+/** the best round with goods carried past stops where that pays, else the best with every load sold at the next stop */
+export function bestRound(m: Market, w: World, ask: Ask, most = DEFAULT_CIRCLE, goal: "hour" | "profit" = "hour"): Plan | undefined {
+  const near = bestPlan(m, w, ask, most, goal), pace = ask.pace;
+  // one commodity a hold, or a least profit for every leg: nothing to carry along
+  if (!pace || !ask.mix || ask.min || ask.minLow || most < 3) return near;
+  let best = near, top = (near?.[goal] ?? 0) * WORTH_CARRYING;
+  for (const c of carried(m, w, ask, most, goal, near ? [near.legs.map((l) => l.at.id)] : [])) {
+    if (!c.hauls.some((x) => x.legs > 1)) continue;
+    const p = carryPlan(c, w, ask, pace);
+    if (p && p[goal] > top) { best = p; top = p[goal]; }
+  }
+  return best;
+}
+
 /** what one ship does best; `key` = what ships are ranked by, higher first. No plan = nothing pays */
 export interface Berth { ship: Hauler; plan: Plan | undefined; key: number }
 /** a ship's best by `sort`, with its own hold, drive, boxes and pads. Profit and per hour: the best circle of at
@@ -173,7 +221,7 @@ export function shipBest(m: Market, w: World, ask: Ask, ship: Hauler, sort: Sort
   const none: Berth = { ship, plan: undefined, key: -Infinity };
   if (!(ship.scu > 0)) return none;
   const own: Ask = { ...ask, scu: ship.scu, need: ship.need, pace: ship.pace, sort };
-  if (sort === "hour" || sort === "profit") { const plan = bestPlan(m, w, own, most, sort); return plan ? { ship, plan, key: plan[sort] } : none; }
+  if (sort === "hour" || sort === "profit") { const plan = bestRound(m, w, own, most, sort); return plan ? { ship, plan, key: plan[sort] } : none; }
   const r = routes(m, w, own)[0];
   if (!r?.at || !r.to) return none;
   // the way back takes the rest of the round's time; without a known distance there is no time at all

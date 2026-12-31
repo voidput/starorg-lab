@@ -4,7 +4,9 @@
 import { readFileSync } from "node:fs";
 import { indexMap } from "../src/map/data.ts";
 import { avoided, DEFAULT, driveOf, flight, loads, loadSecs, loops, parseMarket, perHour, routes, type Ask, type Market, type Pace, type Route, type World } from "../src/trade/model.ts";
-import { bestPlan, byBest, shipBest, type Plan } from "../src/trade/plan.ts";
+import { simplex } from "../src/trade/carry.ts";
+import { limitsOf, partsOf } from "../src/trade/model.ts";
+import { bestPlan, bestRound, byBest, shipBest, type Plan } from "../src/trade/plan.ts";
 import { worldOf } from "../src/trade/world.ts";
 
 let fails = 0;
@@ -17,10 +19,10 @@ const ask = (p: Partial<Ask> = {}): Ask => ({ ...DEFAULT, scu: 64, pace, ...p })
 // a repeatable run of random numbers
 let seed = 7;
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-function made(places: number, goods: number): { m: Market; w: World } {
+function made(places: number, goods: number, share = 1): { m: Market; w: World } {
   const at = Array.from({ length: places }, () => [rnd() * 6e10, rnd() * 6e10]), rows: unknown[] = [];
   for (let c = 0; c < goods; c++) for (let t = 0; t < places; t++) {
-    const x = rnd(), p = Math.round(500 + rnd() * 4000), amount = Math.round(10 + rnd() * 200);
+    const x = rnd(), p = Math.round(500 + rnd() * 4000), amount = Math.max(1, Math.round((10 + rnd() * 200) * share));
     if (x < 0.3) rows.push([c, t, 32, "2026-12-27", p, p, p, p, amount, amount, 0, 0, 0, 0, 0, 0]);
     else if (x < 0.65) rows.push([c, t, 32, "2026-12-27", 0, 0, 0, 0, 0, 0, p, p, p, p, amount, amount]);
   }
@@ -70,8 +72,77 @@ for (let k = 0; k < 12; k++) {
 }
 ok(empty > 0 && longer > 0, "the made-up markets have rounds with an empty leg and rounds over more than two places");
 
+// goods carried past a stop
+near(simplex([3, 2], [[[0, 1], [1, 1]], [[0, 1], [2, 1]]], [4, 2, 3]).reduce((a, x, i) => a + x * [3, 2][i], 0), 10, "simplex: 2 of the first, 2 of the second");
+/** the most profit of any round with goods sold at any later stop of it, every whole amount tried */
+function bruteCarry(m: Market, w: World, a: Ask, places: number, most: number): number {
+  const by = new Map<string, Route[]>();
+  for (const r of routes(m, w, { ...a, mix: false })) { const k = `${r.at!.id}>${r.to!.id}`; by.set(k, [...(by.get(k) ?? []), r]); }
+  let best = 0;
+  const load = (path: string[]) => {
+    const k = path.length, vars: { i: number; legs: number; r: Route; per: number }[] = [];
+    for (let i = 0; i < k; i++) for (let legs = 1; legs < k && i + legs <= k; legs++) for (const r of by.get(`${path[i]}>${path[(i + legs) % k]}`) ?? []) vars.push({ i, legs, r, per: r.profit / r.units });
+    const room = new Array<number>(k).fill(a.scu), left = new Map<string, number>();
+    const go = (j: number, sum: number) => {
+      if (sum > best) best = sum;
+      if (j === vars.length) return;
+      const { i, legs, r, per } = vars[j], l = limitsOf(r.buy, r.sell, a), b = `b${r.buy.t}:${r.buy.c}`, s = `s${r.sell.t}:${r.sell.c}`, hb = left.get(b) ?? l.stock, hs = left.get(s) ?? l.demand;
+      const top = Math.min(hb, hs, ...room.slice(i, i + legs));
+      for (let u = 0; u <= top; u++) {
+        for (let x = i; x < i + legs; x++) room[x] -= u;
+        left.set(b, hb - u); left.set(s, hs - u);
+        go(j + 1, sum + u * per);
+        for (let x = i; x < i + legs; x++) room[x] += u;
+      }
+      left.set(b, hb); left.set(s, hs);
+    };
+    go(0, 0);
+  };
+  const walk = (path: string[]) => { if (path.length > 1) load(path); if (path.length < most) for (let t = 1; t <= places; t++) if (!path.includes(String(t))) walk([...path, String(t)]); };
+  for (let t = 1; t <= places; t++) walk([String(t)]);
+  return best;
+}
+/** a plan's own books: hold and money on every flight, stock and demand of every terminal, profit of all loads */
+const books = (p: Plan, a: Ask, tag: string) => {
+  const k = p.legs.length, scu = new Array<number>(k).fill(0), money = new Array<number>(k).fill(0), used = new Map<string, [number, number]>();
+  let profit = 0;
+  p.legs.forEach((l, i) => { for (const r of [...(l.route ? [l.route] : []), ...(l.carry ?? [])]) {
+    const far = (p.legs.findIndex((x) => x.at.id === r.to!.id) - i + k) % k;
+    ok(r.at!.id === l.at.id && far > 0 && i + far <= k, `${tag}: bought where it stands, sold further on, the hold empty at the start`);
+    ok((far === 1) === (r === l.route), `${tag}: a load for the next stop is the leg's own`);
+    profit += r.profit;
+    for (let x = i; x < i + far; x++) { scu[x] += r.units; money[x] += r.cost; }
+    for (const q of partsOf(r)) { const lim = limitsOf(q.buy, q.sell, a); for (const [key, top] of [[`b${q.buy.t}:${q.buy.c}`, lim.stock], [`s${q.sell.t}:${q.sell.c}`, lim.demand]] as const) used.set(key, [(used.get(key)?.[0] ?? 0) + q.units, top]); }
+  } });
+  ok(scu.every((x) => x <= a.scu), `${tag}: never more than the hold`);
+  ok([...used.values()].every(([u, top]) => u <= top), `${tag}: never more than a seller has or a buyer takes`);
+  ok(!a.budget || money.every((x) => x <= a.budget + 1), `${tag}: never more money than there is`);
+  near(p.cost, Math.max(...money), `${tag}: the money needed at once`);
+  near(p.profit, profit, `${tag}: profit is the loads'`);
+  near(p.secs, p.legs.reduce((x, l) => x + l.secs, 0), `${tag}: time is the legs'`);
+  p.legs.forEach((l, i) => ok((l.through ?? 0) === scu[i] - [...(l.route ? [l.route] : []), ...(l.carry ?? [])].reduce((x, r) => x + r.units, 0), `${tag}: SCU kept aboard`));
+};
+let past = 0;
+for (let k = 0; k < 14; k++) {
+  const { m, w } = made(4, 3, 0.02), a = ask({ scu: 5, pace: { ...pace, handling: undefined } }), tag = `carry ${k}`;
+  const near1 = bestPlan(m, w, a, 3, "profit"), got = bestRound(m, w, a, 3, "profit"), all = bruteCarry(m, w, a, 4, 3);
+  ok((got?.profit ?? 0) >= (near1?.profit ?? 0), `${tag}: never below every load sold at the next stop`);
+  // carrying past a stop must earn 1 % more to be chosen
+  ok((got?.profit ?? 0) <= all + 1e-6 && (got?.profit ?? 0) >= all * 0.985, `${tag}: ${got?.profit} of ${all}, every amount tried`);
+  if (got) books(got, a, tag);
+  if (got?.legs.some((l) => l.carry)) past++;
+}
+ok(past > 0, "some made-up rounds carry goods past a stop");
+
 // the baked prices: never below the best single run or the best round trip of the page
 const market = parseMarket(read("trade.json")), world = worldOf(indexMap(read("map.json")));
+for (const [scu, budget, box] of [[46, 0, 0], [192, 0, 0], [192, 1_000_000, 0], [576, 0, 0], [512, 0, 32]]) for (const goal of ["profit", "hour"] as const) {
+  const a = { ...ask({ scu, budget, need: box ? { dock: false, pad: 0, box } : undefined }), avoid: avoided(DEFAULT) }, tag = `baked ${scu} SCU, ${budget || "no limit"}, box ${box}, ${goal}`;
+  const one = bestPlan(market, world, a, 4, goal), two = bestRound(market, world, a, 4, goal);
+  ok(!!two && two[goal] >= one![goal], `${tag}: at least as good as selling at every next stop`);
+  books(two!, a, tag);
+  if (box) ok(two!.legs.every((l) => [...(l.route ? [l.route] : []), ...(l.carry ?? [])].every((r) => partsOf(r).every((q) => q.units % box === 0))), `${tag}: whole boxes`);
+}
 for (const [scu, budget] of [[46, 0], [576, 500_000], [576, 0]]) {
   const a = ask({ scu, budget, avoid: avoided(DEFAULT), basis: "mean", sort: "hour" }), p = bestPlan(market, world, a, 4)!, tag = `${scu} SCU, ${budget}`;
   sound(p, 4, tag);

@@ -6,14 +6,15 @@ import {
   age, ANY_STOPS, avoided, PVP_PLACES, board, buyAt, cleanState, DEFAULT, demandOf, driveOf, flight, fmtHops, fmtTime, fromUex, handling, loops, perHour, riskOf, scoreOf, type Pace, MAX_LOOPS, MAX_ROUTES, parseMarket, parseState, routes, sellAt, spread, stockOf, toQuery, unfit,
   type Ask, type Loop, type Market, type World,
 } from "../src/trade/model.ts";
-import { boxOf, partsOf, split } from "../src/trade/model.ts";
+import { boxOf, likelyOf, partsOf, split, takenShare, UNSURE_TRUST, openOf, openQuery, untold } from "../src/trade/model.ts";
 import { cleanFleet, matchFleet, readFleet } from "../src/trade/fleet.ts";
-import { compare, investAt, marginOf, others, picks, resize, stow, there } from "../src/trade/detail.ts";
+import { compare, foldPairs, isSure, sameRun, sureFirst, investAt, marginOf, others, aboardOf, goodsFrom, likelyLoad, picks, planB, resize, stow, there } from "../src/trade/detail.ts";
 import { pack, scuOf, type CargoData } from "../src/cargo/model.ts";
 
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { console.error("FAIL", m); fails++; } };
 const eq = (a: unknown, b: unknown, m: string) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+const close = (a: number, b: number, m: string) => ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${m}: ${a} != ${b}`);
 const read = (f: string) => JSON.parse(readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"));
 
 // rows: [commodity, terminal, box, day, buy, lo, mean, hi, stock, stockMean, sell, lo, mean, hi, demand, demandMean]
@@ -363,6 +364,21 @@ const other = others(doubt, rw, ask({ scu: 64, pace }), sure);
 eq(other.map((o) => [o.spot.id, o.got, o.profit, o.unsure]), [[rw.spot(2)!.id, 7040, 6400, true]], "another buyer for the load, its doubt marked");
 const ranks = compare(two, rw, ask({ scu: 64, pace }), paid, [{ id: "s", name: "Small", scu: 8, pace }, { id: "b", name: "Big", scu: 320, pace }, { id: "n", name: "None", scu: 0, pace }]);
 eq(ranks.map((s) => [s.id, s.route.units]), [["b", 320], ["s", 8]], "ships ranked by what they earn an hour");
+// a ship's row shows what the route opens with in that ship, other goods to fill the hold with and all
+{
+  const wm = baked, at = (t: number) => (placed.has(t) ? { id: String(t), name: String(t), sys: "S" } : undefined), bw = { spot: at, dist: () => 1e9 };
+  const q = ask({ scu: 96, pace, mix: true }), hs = [{ id: "a", name: "A", scu: 32, pace }, { id: "b", name: "B", scu: 500, pace }, { id: "c", name: "C", scu: 2000, pace }];
+  let seen = 0;
+  for (const r of routes(wm, bw, q).slice(0, 12)) for (const c of compare(wm, bw, q, r, hs)) {
+    const h = hs.find((x) => x.id === c.id)!, open = sameRun(routes(wm, bw, { ...q, scu: h.scu, need: undefined, pace: h.pace, commodity: "", from: r.at!.id, to: r.to!.id }), r)!;
+    seen++; ok(open.profit === c.route.profit && open.units === c.route.units, `${r.commodity} in ${c.name}: listed ${c.route.units} SCU, opens with ${open.units}`);
+  }
+  ok(seen > 12, "ships compared on the real prices");
+  const l = routes(wm, bw, q), f = foldPairs(l), key = (r: { at?: { id: string }; to?: { id: string } }) => `${r.at!.id}>${r.to!.id}`;
+  ok(f.reduce((a, x) => a + 1 + x.more.length, 0) === l.length && new Set(f.map((x) => key(x.route))).size === f.length && f.every((x) => x.more.every((m) => key(m) === key(x.route))), "one row a pair of places, no load lost");
+  const s = sureFirst(l), firstRisky = s.findIndex((r) => !isSure(r));
+  ok(s.length === l.length && (firstRisky < 0 || !s.slice(firstRisky).some(isSure)), "the safe runs come first");
+}
 const goods2 = T([[0, 0, 10, 500, 500, 0, 0], [0, 1, 0, 0, 0, 110, 500], [1, 0, 10, 500, 500, 0, 0], [1, 1, 0, 0, 0, 900, 500]]);
 const cheap = routes(goods2, rw, ask({ scu: 64, pace })).find((r) => r.commodity === "X")!;
 eq(compare(goods2, rw, ask({ scu: 64, pace }), cheap, [{ id: "a", name: "A", scu: 64, pace }]).map((x) => [x.route.commodity, x.route.profit]), [["X", cheap.profit]], "the comparison keeps the route's goods, though another pays better");
@@ -424,6 +440,49 @@ eq(["Aurora Mk II", "Aurora Mk I MR", "A2 Hercules", "Hercules Starlifter C2", "
   ["RSI_Aurora_Mk2", "RSI_Aurora_GS_MR", "CRUS_Starlifter_A2", "CRUS_Starlifter_C2", "ANVL_Carrack", "ORIG_600i", "CRUS_Star_Runner"], "names the RSI site and the game write differently");
 eq([readFleet({ a: 1 }), readFleet([]), readFleet("x")], [undefined, undefined, undefined], "what is not a fleet is refused");
 eq([cleanFleet({ ships: ["A", "A", "<b>", 3] }), cleanFleet(["B"]), cleanFleet({}), cleanFleet(null)], [["A"], ["B"], [], []], "the saved list");
+
+// how much of a load a buyer with no demand reported is expected to take
+{
+  const few = parseMarket(RAW), many = parseMarket({ ...RAW, terminals: Array.from({ length: 40 }, (_, i) => [i + 1, `T${i + 1}`]), rows: Array.from({ length: 40 }, (_, i) => [0, i, 32, "2026-12-27", 0, 0, 0, 0, 0, 0, 430, 430, 430, 430, i < 20 ? 100 : 1000, 100]) });
+  eq([takenShare(few, 64), takenShare(many, 0)], [UNSURE_TRUST, UNSURE_TRUST], "too few buyers to tell, or no load");
+  eq([50, 100, 200, 1000, 2000].map((u) => +takenShare(many, u).toFixed(4)), [1, 1, 0.75, 0.55, 0.275], "what the buyers with a demand would take");
+  const baked = parseMarket(read("trade.json")), at = [8, 64, 256, 1024, 4096].map((u) => takenShare(baked, u));
+  ok(at.every((x, i) => x > 0 && x <= 1 && (!i || x < at[i - 1])), `the larger the load the less of it is counted on: ${at}`);
+}
+// plan B and the likely load, on places in a row: 1 sells, 2, 3 and 4 buy
+{
+  const buy = (c: number, price: number, stock: number, mean: number, low: number) => [c, 0, 32, "2026-12-27", price, price, price, price, stock, mean, 0, 0, 0, 0, 0, 0, low];
+  const sell = (c: number, t: number, price: number, demand = 1000) => [c, t, 32, "2026-12-27", 0, 0, 0, 0, 0, 0, price, price, price, price, demand, demand];
+  const m = parseMarket({ source: "t", url: "", fetched: "2026-12-28T00:00:00Z", range: "month", commodities: ["A", "B", "C", "D"], terminals: [[1, "One"], [2, "Two"], [3, "Three"], [4, "Four"]],
+    rows: [buy(0, 100, 200, 90, 40), buy(1, 100, 500, 500, 500), buy(2, 100, 500, 500, 500), buy(3, 100, 30, 30, 30), sell(0, 1, 300), sell(1, 1, 150), sell(3, 1, 120), sell(0, 2, 290), sell(2, 2, 260), sell(2, 3, 400)] });
+  const w: World = { spot: (t) => ({ id: String(t), name: `T${t}`, sys: "Stanton" }), dist: (a, b) => Math.abs(+a - +b) * 1e9 };
+  const a = ask({ scu: 100, basis: "low", sort: "profit" }), plan = routes(m, w, { ...a, to: "2" })[0];
+  eq([plan.commodity, plan.units, likelyOf(plan.buy)], ["A", 40, 90], "the safe amount is the month's lowest, the likely one the lower of last report and mean");
+  eq([likelyLoad(m, w, a, plan)?.units, likelyLoad(m, w, { ...a, basis: "mean" }, plan)], [90, undefined], "the likely load of the same run, only when planning on the worst case");
+  const short = resize(plan, { A: 10 }, a), b = planB(m, w, a, short);
+  eq([b.room, b.here!.add.map((p) => [p.commodity, p.units]), b.here!.route.units, b.here!.route.profit], [90, [["B", 90]], 100, 10 * 200 + 90 * 50], "the room is filled with what pays most for the same buyer");
+  eq(b.elsewhere.map((x) => [x.route.to!.id, x.add.map((p) => [p.commodity, p.units]), x.unsold, x.lost, x.route.profit]),
+    [["4", [["C", 90]], 10, 1000, 90 * 300 - 1000], ["3", [["C", 90]], 0, 0, 10 * 190 + 90 * 160]], "other places, what they do not take counted as lost");
+  ok(!b.here!.add.some((p) => p.commodity === "A"), "a commodity of the plan is not offered again");
+  eq(planB(m, w, { ...a, budget: 3000 }, short).here!.add.map((p) => [p.commodity, p.units]), [["B", 20]], "no more than the money left buys");
+  eq(planB(m, w, a, resize(plan, { A: 0 }, a)).elsewhere[0].route.to!.id, "4", "nothing in stock at all: the best other run from here");
+  const slow = { ...a, pace: { ...pace, handling: { load: 120, unload: 120, fee: 100, box: { "32": [18, 18, 680], "16": [12, 12, 400], "8": [8, 8, 190], "4": [4, 4, 100], "2": [3, 3, 60], "1": [2, 2, 40] } } } } as Ask, one = routes(m, w, { ...slow, to: "2" })[0], more = goodsFrom(m, w, slow, one, "2");
+  close(resize(one, { A: 10, B: 0 }, slow, more).secs!, resize(one, { A: 10 }, slow).secs!, "a commodity set to nothing takes no loading time and gives none back");
+  const x = b.elsewhere[0], open = routes(m, w, { ...a, to: "4" })[0], load = aboardOf(x.route, x.lost);
+  close(resize(open, load.units, a, goodsFrom(m, w, a, open, "4"), load.lost).profit, x.route.profit, "opened, it pays what was promised");
+}
+
+// an opened route in the address
+{
+  const o = { commodity: "Recycled Material Composite", at: "RR_P6_L5", dest: "RR_P3_L3" };
+  eq(openOf(`?ship=X&${openQuery(o)}`), o, "an opened route comes back from its own link");
+  const load = { units: { "Construction Materials": 200, Waste: 0 }, lost: 1200, other: 30 };
+  eq(openOf(`?${openQuery({ ...o, load })}`), { ...o, load }, "amounts set by hand come back from the link");
+  eq([openOf("?open=Copper&at=A&dest=B&load=x.Copper,-5.Waste,nonsense"), openOf("?open=Copper&load=5.Copper")], [{ commodity: "Copper", at: "A", dest: "B" }, { commodity: "Copper", at: "", dest: "" }], "a broken load, or one with no places, is left out");
+  eq([untold(DEFAULT), untold({ ...DEFAULT, budget: 5 }), untold({ ...DEFAULT, from: "A" }), untold({ ...DEFAULT, scu: 96 })], [true, false, false, false], "nothing said about ship, money or route yet");
+  eq([openOf("?open=Copper&from=A&to=B"), openOf("?open=Copper&at=A"), openOf("?ship=X"), openOf("?open=Copper&at=%3Cb%3E&dest=B")], [{ commodity: "Copper", at: "", dest: "" }, { commodity: "Copper", at: "", dest: "" }, null, { commodity: "Copper", at: "", dest: "" }], "older links and broken places");
+  eq(parseState(`?${openQuery(o)}`, { scu: 5, v: 2 }).scu, DEFAULT.scu, "a link to a route is a whole view: saved settings stay out of it");
+}
 
 if (fails) { console.error(`trade: ${fails} failed`); process.exit(1); }
 console.log("trade: all ok");
