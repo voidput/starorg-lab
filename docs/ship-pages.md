@@ -36,7 +36,7 @@ other ships this one equals or beats. A gun, hold or drive the ship lacks counts
 ## Pictures
 
 Every picture shows the ship in its factory paint. They are drawn by `scripts/build_paints.py --render`, see Paints:
-`lit.webp` and `zones.webp` make the big picture, `thumb.webp` is the small one for lists.
+`paint.webp` and `bare.webp` make the big picture, `thumb.webp` is the small one for lists.
 
 `public/hulls.json` names the hull each ship shows (`npm run bake:hulls`). A special edition without a hull of its own shows
 the one its id starts with, and the page says so. A ship without a hull gets "No picture of this ship yet".
@@ -56,10 +56,14 @@ of the same build as the datasets: `uv run python scripts/records.py --channel l
 - A paint's three colours: the ship record's `SubGeometry` entry whose `Tags` name the paint points at a `TintPalette`.
 - Which panel takes which colour: `palette_tint` in the hull's materials.
 
-`npm run bake:paints -- --render` also draws the hulls: StarBreaker exports each one from `Data.p4k`, Blender renders
-`lit.webp` (white light) and `zones.webp` (primary, secondary, tertiary panels as red, green, blue), and the browser
-multiplies them with a paint's colours (`paintPixels` in `src/ship/art.ts`). It skips hulls that are already drawn, so it
-can be stopped and started again; `JOBS` sets how many run at once (default 6). `drawn` in `paints.json` lists the hulls
+`npm run bake:paints -- --render` also draws the hulls: StarBreaker exports each one with its textures from `Data.p4k` and
+Blender ray traces two pictures in the same light (`scripts/render_paint.py`, 10 to 30 s a hull on an NVIDIA card):
+`paint.webp`, the light off the painted panels (red = what the primary colour gets, green = secondary, blue = tertiary), and
+`bare.webp`, all other light (unpainted parts, glass, reflections on the paint). The browser adds them up with a paint's
+colours in linear light (`paintPixels` in `src/ship/art.ts`), so panel edges mix right and a black ship keeps its shape.
+Textures give light and dark only: on some materials they are blend masks, not colours.
+It skips hulls that are already drawn, so it
+can be stopped and started again; `JOBS` sets how many run at once (default 2, each takes a few GB of memory). `drawn` in `paints.json` lists the hulls
 that have both pictures. The others show their paints as colour swatches.
 
 A ship's page opens with the factory look. `fixed` in `paints.json` lists drawn hulls with no panels a paint

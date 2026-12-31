@@ -30,6 +30,7 @@ function load(url: string, width: number): Promise<ImageData> {
         cv.width = w; cv.height = h;
         const cx = cv.getContext("2d", { willReadFrequently: true });
         if (!cx) { no(new Error("no canvas")); return; }
+        cx.imageSmoothingQuality = "high";
         cx.drawImage(img, 0, 0, w, h);
         ok(cx.getImageData(0, 0, w, h));
       };
@@ -48,11 +49,11 @@ export function PaintedHull({ dir, paint, width, label, className }: { dir: stri
   const key = paint.colours.join("-");
   useEffect(() => {
     let live = true;
-    Promise.all([load(picture(dir, "lit"), width), load(picture(dir, "zones"), width)]).then(([lit, zones]) => {
+    Promise.all([load(picture(dir, "bare"), width), load(picture(dir, "paint"), width)]).then(([bare, light]) => {
       const cv = ref.current;
       if (!live || !cv) return;
-      cv.width = lit.width; cv.height = lit.height;
-      cv.getContext("2d")?.putImageData(new ImageData(paintPixels(lit.data, zones.data, key.split("-") as Paint["colours"]), lit.width, lit.height), 0, 0);
+      cv.width = bare.width; cv.height = bare.height;
+      cv.getContext("2d")?.putImageData(new ImageData(paintPixels(bare.data, light.data, key.split("-") as Paint["colours"]), bare.width, bare.height), 0, 0);
     }).catch(() => {});
     return () => { live = false; };
   }, [dir, key, width]);

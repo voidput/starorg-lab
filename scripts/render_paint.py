@@ -1,13 +1,17 @@
-"""Blender: a ship GLB with colour zones (StarBreaker, --materials colors) -> <out>/lit.png and <out>/zones.png.
+"""Blender: a ship GLB with colour zones (StarBreaker, --materials textures) -> <out>/paint.png and <out>/bare.png.
 
   blender -b -P scripts/render_paint.py -- <in.glb> <out dir> [px]
 
-lit.png: the ship lit in white, every material at its own shade. zones.png: which palette entry colours each panel, flat:
-red = A (primary), green = B (secondary), blue = C (tertiary), black = not painted. The page multiplies the two with a
-paint's colours (src/ship/paint.ts). Run by scripts/build_paints.py. Only 2D pictures leave this machine.
+Ray traced (Cycles), the same light in both. paint.png: the light that comes off the painted panels, as if the primary
+colour were pure red, the secondary green and the tertiary blue. bare.png: everything else, which is the unpainted parts
+in their own colours, glass, and the reflections on the paint. Light adds up, so a paint's picture is
+R x primary + G x secondary + B x tertiary + bare in linear light (paintPixels in src/ship/art.ts), right at edges too.
+Uses the GPU when there is one (GPU=0: the processor, THREADS of it). Run by scripts/build_paints.py. Only 2D pictures
+leave this machine.
 """
 import json
 import math
+import os
 import struct
 import sys
 from pathlib import Path
@@ -144,30 +148,98 @@ cam.rotation_euler = Matrix((x, y, z)).transposed().to_euler()
 corners = [Vector((a, b, c)) - center for a in (lo.x, hi.x) for b in (lo.y, hi.y) for c in (lo.z, hi.z)]
 cam_data.ortho_scale = 2 * max(max(abs(p.dot(x)) for p in corners), max(abs(p.dot(y)) for p in corners)) * 1.02
 
+
 r = scene.render
-r.engine, r.film_transparent, r.resolution_x, r.resolution_y = "BLENDER_WORKBENCH", True, px, px
-r.image_settings.file_format, r.image_settings.color_mode = "PNG", "RGBA"
-scene.display.render_aa = "8"  # and twice the size of the picture
-sh = scene.display.shading
-sh.color_type = "MATERIAL"
-
-
-def paint(f):
-    for m in bpy.data.materials:
-        m.diffuse_color = (*f(look[m.name]), 1)
-        m.metallic, m.roughness = 0.0, 0.45
-
-
-paint(lambda k: k[2])
+r.engine, r.film_transparent, r.resolution_x, r.resolution_y = "CYCLES", True, px, px
+r.threads_mode, r.threads = "FIXED", int(os.environ.get("THREADS", "8"))
+r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.color_depth = "PNG", "RGBA", "16"
+c = scene.cycles
+c.device, c.samples, c.use_denoising, c.max_bounces, c.diffuse_bounces, c.glossy_bounces = "CPU", int(os.environ.get("SPP", "48")), True, 4, 2, 2
+if os.environ.get("GPU", "1") == "1":
+    try:
+        cp = bpy.context.preferences.addons["cycles"].preferences
+        cp.compute_device_type = "OPTIX"
+        cp.get_devices()
+        for d in cp.devices:
+            d.use = d.type == "OPTIX"
+        if any(d.use for d in cp.devices):
+            c.device = "GPU"
+    except (KeyError, TypeError):  # no NVIDIA card
+        pass
 scene.view_settings.view_transform = "Standard"
-sh.light, sh.show_cavity, sh.cavity_type, sh.show_specular_highlight = "STUDIO", True, "BOTH", True
-sh.show_shadows = True
-r.filepath = f"{out}/lit.png"
-bpy.ops.render.render(write_still=True)
 
-paint(lambda k: tuple(1.0 if k[1] == i else 0.0 for i in (1, 2, 3)))
-scene.view_settings.view_transform = "Raw"
-sh.light, sh.show_cavity, sh.show_shadows, sh.show_specular_highlight = "FLAT", False, False, False
-r.filepath = f"{out}/zones.png"
-bpy.ops.render.render(write_still=True)
-print(f"RENDER_OK {src} zones={sorted({k[1] for k in look.values()})} size={(hi - lo)[:]}")
+w = bpy.data.worlds.new("w"); scene.world = w; w.use_nodes = True
+nt = w.node_tree; bg = nt.nodes["Background"]
+co, ma, se, ra = (nt.nodes.new(k) for k in ("ShaderNodeTexCoord", "ShaderNodeMapping", "ShaderNodeSeparateXYZ", "ShaderNodeValToRGB"))
+nt.links.new(co.outputs["Generated"], se.inputs[0])
+mr = nt.nodes.new("ShaderNodeMapRange"); mr.inputs[1].default_value = -1
+nt.links.new(se.outputs[2], mr.inputs[0]); nt.links.new(mr.outputs[0], ra.inputs[0])
+e = ra.color_ramp.elements
+e[0].position, e[0].color = 0.35, (0.10, 0.10, 0.11, 1)
+e[1].position, e[1].color = 0.95, (0.75, 0.78, 0.84, 1)
+nt.links.new(ra.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 0.6
+
+def sun(d, power, angle):
+    l = bpy.data.lights.new("s", "SUN"); l.energy, l.angle = power, angle
+    o = bpy.data.objects.new("s", l); scene.collection.objects.link(o)
+    o.rotation_euler = Vector(d).to_track_quat("Z", "Y").to_euler()
+sun(x * -0.55 + y * 0.75 + z * 0.5, 4.4, 0.08)   # key: upper left of the picture
+sun(x * 0.9 + y * 0.35 - z * 0.25, 1.6, 0.2)     # rim from behind on the right
+
+def build(m, mode):
+    drop, zone, col = look[m.name]
+    m.use_nodes = True
+    n = m.node_tree.nodes; L = m.node_tree.links
+    p = next((q for q in n if q.type == "BSDF_PRINCIPLED"), None)
+    if not p or drop: return
+    st = keep.setdefault(m.name, {"base": p.inputs["Base Color"].links[0].from_socket if p.inputs["Base Color"].links else None})
+    for k in ("Base Color", "Metallic", "Roughness", "Alpha", "Emission Color"):
+        for l in list(p.inputs[k].links): L.remove(l)
+    p.inputs["Alpha"].default_value, p.inputs["Emission Strength"].default_value = 1, 0
+    p.inputs["Transmission Weight"].default_value = 0
+    glass = col == (0.012, 0.02, 0.035)
+    p.inputs["Roughness"].default_value = 0.08 if glass else 0.42 if zone else 0.38
+    p.inputs["Metallic"].default_value = 0.0
+    flat = tuple(1.0 if zone == i else 0.0 for i in (1, 2, 3))
+    if mode == "paint":
+        p.inputs["Specular IOR Level"].default_value = 0
+        c3 = flat if zone else (0, 0, 0)
+        s = 0.9
+    else:
+        p.inputs["Specular IOR Level"].default_value = 0.22 if zone else 0.4
+        c3 = (0, 0, 0) if zone else col
+        s = 1
+        if not zone and not glass: p.inputs["Metallic"].default_value = 0.35
+    # the texture gives light and dark only: on some materials it is a mask for blending layers, not a colour
+    tex = st["base"]
+    if tex is not None and any(c3) and not glass:
+        b = n.new("ShaderNodeRGBToBW"); L.new(tex, b.inputs[0])
+        q = n.new("ShaderNodeMath"); q.operation, q.inputs[1].default_value = "DIVIDE", max(0.05, mean(tex))
+        L.new(b.outputs[0], q.inputs[0])
+        cl = n.new("ShaderNodeClamp"); cl.inputs[1].default_value, cl.inputs[2].default_value = 0.45, 1.35
+        L.new(q.outputs[0], cl.inputs[0])
+        v = n.new("ShaderNodeVectorMath"); v.operation = "SCALE"; v.inputs[0].default_value = [k * s for k in c3]
+        L.new(cl.outputs[0], v.inputs["Scale"]); L.new(v.outputs[0], p.inputs["Base Color"])
+    else:
+        p.inputs["Base Color"].default_value = (*[k * s for k in c3], 1)
+
+keep, means = {}, {}
+def mean(sock):
+    img = getattr(sock.node, "image", None)
+    if not img:
+        img = next((q.image for q in sock.node.id_data.nodes if q.type == "TEX_IMAGE" and q.image), None)
+    if not img: return 0.5
+    if img.name not in means:
+        import numpy as np
+        a = np.empty(len(img.pixels), dtype=np.float32); img.pixels.foreach_get(a)
+        a = a.reshape(-1, img.channels)[:, :3]
+        if img.colorspace_settings.name == "sRGB": a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+        means[img.name] = float((a @ np.array([0.2126, 0.7152, 0.0722])).mean())
+    return means[img.name]
+
+for mode in ("paint", "bare"):
+    for m in bpy.data.materials: build(m, mode)
+    r.filepath = f"{out}/{mode}.png"
+    bpy.ops.render.render(write_still=True)
+print(f"RENDER_OK {src} on {c.device}")
+
