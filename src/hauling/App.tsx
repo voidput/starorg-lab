@@ -14,7 +14,7 @@ import { Card, InsetPanel, Note } from "../ui/Card.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
-import { PageShell } from "../ui/PageShell.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { Tag } from "../ui/Tag.tsx";
@@ -150,9 +150,7 @@ export function App() {
     return (
       <TooltipProvider>
         {appBar}
-        <PageShell banner={err ? <Alert tone="critical" title="Failed to load the game data">{err}. Reload the page; if it stays, the site is being updated.</Alert> : undefined}>
-          {!err && <div className="card p-4"><p className="m-0 text-sm text-muted">Loading game data…</p></div>}
-        </PageShell>
+        {err ? <PageShell banner={<Alert tone="critical" title="Failed to load the game data">{err}. Reload the page; if it stays, the site is being updated.</Alert>}>{null}</PageShell> : <PageLoading rail>Loading game data…</PageLoading>}
       </TooltipProvider>
     );
   }

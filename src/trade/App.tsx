@@ -38,7 +38,7 @@ import { MyShipsButton } from "../ui/MyShips.tsx";
 import { cleanFleet, FLEET_KEY } from "./fleet.ts";
 import { RouteDetail } from "./RouteDetail.tsx";
 import { Invest, CAP_TEXT, CAP_TITLE, Load, NoRoutes, Picks, routeKey, RouteList, type Limit } from "./RouteList.tsx";
-import { UndoBar, type Undone } from "./Undo.tsx";
+import { UndoBar, useUndo } from "../ui/Undo.tsx";
 import { worldOf } from "./world.ts";
 
 const UEX_LIVE = "https://api.uexcorp.space/2.0/commodities_prices_all";
@@ -132,10 +132,7 @@ export function App() {
   const [st, setSt] = useState<TradeState>(() => parseState(location.search, loadJson(LS_KEY)));
   const [fleet, setFleet] = useState<string[]>(() => cleanFleet(loadJson(FLEET_KEY)));
   // what was just taken away can be put back
-  const [undone, setUndone] = useState<Undone | null>(null);
-  const undoId = useRef(0);
-  const offerUndo = (text: string, undo: () => void) => setUndone({ id: ++undoId.current, text, undo });
-  const undoDone = useCallback(() => setUndone(null), []);
+  const { last: undone, offer: offerUndo, done: undoDone } = useUndo();
   const keepFleet = (ids: string[]) => {
     const was = fleet, put = (list: string[]) => { const f = cleanFleet(list); setFleet(f); saveJsonDebounced(FLEET_KEY, { ships: f }, 0); return f; };
     const f = put(ids), off = was.filter((id) => !f.includes(id)).length;

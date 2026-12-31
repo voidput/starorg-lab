@@ -40,19 +40,14 @@ export function GroupStatText({ g }: { g: ListGroup<Entry, GroupStat> }) {
   );
 }
 
-/** the reward line of a card or ladder line: payout or "calculated", reputation, blueprints with the surest award, items */
+/** the reward line of a card or ladder line: reputation, blueprints with the surest award, items, and the payout when one is stated */
 export function RewardLine({ e, className }: { e: Entry; className?: string }) {
   const v = e.v;
   const pay = entryPay(e);
   const best = entryBest(e);
   const bps = Math.max(...e.vars.map((x) => x.bps));
-  const calc = e.vars.some((x) => x.calc);
   return (
     <span className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs", className)}>
-      <span className="font-mono tabular-nums text-fg/90">
-        {pay ? <>{pay[0] === pay[1] ? fmtInt(pay[0]) : `${fmtShort(pay[0])}–${fmtShort(pay[1])}`} <span className="font-sans text-muted">{v.cur || "aUEC"}</span></>
-          : calc ? <span className="font-sans text-muted" title="The game works the payout out at run time: the files carry no number">payout calculated</span> : <span className="font-sans text-muted">no payout stated</span>}
-      </span>
       {(v.rep > 0 || v.crep) && <span className={cn("font-mono tabular-nums", v.rep ? "text-nominal-ink" : "text-muted")} title={v.repTitle}>{v.rep ? <><RepSplit v={v} long /> rep</> : "rep calculated"}</span>}
       {bps > 0 && best && (
         <span className="inline-flex items-center gap-1" title={awardHint(best)}>
@@ -60,6 +55,7 @@ export function RewardLine({ e, className }: { e: Entry; className?: string }) {
         </span>
       )}
       {v.items > 0 && <span className="inline-flex items-center gap-1 text-muted"><Package aria-hidden className="h-3 w-3" />{v.items} item{v.items === 1 ? "" : "s"}</span>}
+      {pay && <span className="font-mono tabular-nums text-fg/90">{pay[0] === pay[1] ? fmtInt(pay[0]) : `${fmtShort(pay[0])}–${fmtShort(pay[1])}`} <span className="font-sans text-muted">{v.cur || "aUEC"}</span></span>}
     </span>
   );
 }

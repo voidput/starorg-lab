@@ -18,7 +18,7 @@ import {
 } from "./state.ts";
 import { useChannels, type Channel } from "../shared/channels.ts";
 import { ActionButton, AppBar, type AppBarProps } from "../ui/AppBar.tsx";
-import { PageShell } from "../ui/PageShell.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, Note } from "../ui/Card.tsx";
@@ -281,8 +281,8 @@ export function App() {
     return (
       <TooltipProvider>
         {appBar()}
-        <main className="mx-auto max-w-[1680px] px-4 py-10">
-          {err ? (
+        {err ? (
+          <main className="mx-auto max-w-[1680px] px-4 py-10">
             <div role="alert" className="card max-w-xl border-critical/40 p-5">
               <p className="m-0 font-orbitron text-sm font-bold uppercase tracking-wider text-critical-ink">Couldn't load ordnance data</p>
               <p className="mt-2 font-mono text-xs text-muted">{err}</p>
@@ -291,8 +291,8 @@ export function App() {
                 {chan.id !== "live" && chans.some((c) => c.id === "live") && <Button variant="ghost" onClick={() => setWantChannel("live")}>Load LIVE instead</Button>}
               </div>
             </div>
-          ) : <p className="font-mono text-sm text-muted">Loading game data…</p>}
-        </main>
+          </main>
+        ) : <PageLoading rail>Loading game data…</PageLoading>}
       </TooltipProvider>
     );
   }

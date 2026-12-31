@@ -17,6 +17,7 @@ import { TooltipProvider } from "../ui/Tooltip.tsx";
 import { useArt } from "./Art.tsx";
 import { Detail } from "./Detail.tsx";
 import { ShipList } from "./List.tsx";
+import { warmRows } from "../ranking/model.ts";
 import { addressOf, buildShips, resolveShip, stateIn, type Files, type ShipState } from "./model.ts";
 
 const fileOf = (list: Channel[], id: string) => list.find((c) => c.id === id)?.file ?? "";
@@ -50,11 +51,14 @@ export function App() {
     const extra = (file: string) => (file ? get(file).catch((e: Error) => { if (e.name === "AbortError") throw e; return null; }) : Promise.resolve(null));
     const [l, ...rest] = names.split("|");
     setErr("");
-    Promise.all([get(l), ...rest.map(extra)]).then(([L, T, cargo, repair, rrr]) => {
+    Promise.all([get(l), ...rest.map(extra)]).then(async ([L, T, cargo, repair, rrr]) => {
       const load = L as LoadoutData | null;
       if (!load || !Array.isArray(load.ships) || !load.items) throw new Error(`${l}: not ship data`);
       const same = <X extends { build: string; ships: unknown[] }>(x: unknown) => { const y = x as X | null; return y && Array.isArray(y.ships) && y.build === load.build ? y : undefined; };
-      setData({ ch, files: { cd: { L: load, T: same<TtkData>(T) }, cargo: same<CargoData>(cargo), repair: same<RepairData>(repair), rrr: same<RrrData>(rrr) } });
+      const ttk = same<TtkData>(T);
+      if (ttk) await warmRows(ttk, ctl.signal);
+      if (ctl.signal.aborted) return;
+      setData({ ch, files: { cd: { L: load, T: ttk }, cargo: same<CargoData>(cargo), repair: same<RepairData>(repair), rrr: same<RrrData>(rrr) } });
     }).catch((e: Error) => { if (e.name !== "AbortError") setErr(e.message); });
     return () => ctl.abort();
   }, [names]);

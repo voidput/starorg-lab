@@ -5,7 +5,7 @@ import { k, secs } from "../shared/format.ts";
 import type { Channel } from "../shared/channels.ts";
 import { buildResults, totalOf } from "./calc.ts";
 import { accText, gensText,
-  BUILD_HEX, chLabel, DEFLECT_LABEL, gunnersOf, headsOf, hullHp, NAMES, seatsOf, shipsOf, target, volleys, type DataSets, type St,
+  BUILD_HEX, chLabel, DEFLECT_LABEL, gunnersOf, headsOf, hullHp, NAMES, seatsOf, shipsOf, target, volleys, type DataSets, type St, hitsText
 } from "./state.ts";
 
 /** theme.css tokens as hex (void, card, fg, muted, line on void, critical-ink, accent-300) */
@@ -48,7 +48,7 @@ export function exportImage(DS: DataSets, chans: Channel[], st: St, done: () => 
   text(`vs ${tgt.name}`, pad + 170, 40, mono(20, true), acc);
   text(`shield ${k(shieldMax(tgt, o))}${o.oneFace && tgt.shield.faces > 1 ? " (one face)" : ""}${gensText(tgt, o)} · armour ${k(tgt.armor.hp)} · hull ${wantHull ? k(hullHp(DS, st)) : "not counted"} · deflects ≤ ${tgt.armor.deflection.physical ?? 0} phys / ${tgt.armor.deflection.energy ?? 0} energy`, pad, 66, mono(13), fg);
   text(`${st.fire} fire · ${accText(st)} · shield absorb ${st.absorb}${st.regen ? "" : " · no regen"} · deflection ${DEFLECT_LABEL[st.deflect]}${st.bleed === "on" ? " · bleed-through resisted" : ""}${st.pool === "mult" ? " · armour × multiplier" : ""}${st.hullBare === "off" ? " · hull × armour multiplier" : ""}`, pad, 88, mono(12), dim);
-  text("every shot on target, all crewed guns bearing · model notes on the page", pad, 106, mono(12), dim);
+  text(`${hitsText(st, st.builds.flatMap((b) => b.rows.map((r) => r.gun)))}, all crewed guns bearing · model notes on the page`, pad, 106, mono(12), dim);
   let y = head;
   for (let from = 0; from < blocks.length; from += cols) {
     const h = bh(from), n = rowsOf(from);

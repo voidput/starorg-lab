@@ -3,7 +3,7 @@
 import { cancelSave, loadJson, removeJson, saveJson, saveJsonDebounced } from "../shared/persist.ts";
 import { b64u } from "../shared/share.ts";
 import { encodeKit, isEmptyKit } from "./schema.ts";
-import { keptOnReset, SETTINGS_REV, shareSettings, type Saved, type SavedKit, type St } from "./state.ts";
+import { initialState, keptOnReset, SETTINGS_REV, shareSettings, type Saved, type SavedKit, type St } from "./state.ts";
 
 export const SKEY = "lab:kit:v1";
 
@@ -32,7 +32,10 @@ export function setUrl(st: St) {
 }
 export const shareUrl = (st: St) => `${location.origin}${location.pathname}${pageQuery(st)}`;
 
-/** clear the settings, the channel and the current kit; saved kits stay (they are the user's work, not settings).
+/** the page as a first visit shows it, with the saved kits (they are the user's work, not settings) */
+export const freshState = (saved: SavedKit[], channels: string[]): St => ({ ...initialState("", {}, channels).st, saved });
+
+/** for a page whose data never came in: clear the settings, the channel and the current kit and load again; saved kits stay (they are the user's work, not settings).
  *  `page` = the page's saved kits, undefined before the page has state (storage's list is kept then). */
 export function resetAll(page?: SavedKit[]) {
   const keep = keptOnReset(page, loadSaved());

@@ -17,7 +17,7 @@ import { EmptyState } from "../ui/EmptyState.tsx";
 import { NumberField } from "../ui/NumberField.tsx";
 import { MyShipsButton } from "../ui/MyShips.tsx";
 import { mineFirst, useMyIds } from "../shared/myShips.ts";
-import { PageShell } from "../ui/PageShell.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { SliderRow } from "../ui/Slider.tsx";
@@ -118,7 +118,7 @@ export function App() {
     return (
       <TooltipProvider>
         {appBar}
-        <PageShell banner={banner}>{!err && <Card><p className="m-0 text-sm text-muted">Loading game data…</p></Card>}</PageShell>
+        {err ? <PageShell banner={banner}>{null}</PageShell> : <PageLoading rail>Loading game data…</PageLoading>}
       </TooltipProvider>
     );
   }

@@ -361,7 +361,9 @@ Baked by `scripts/version_history.py` (called from `bake()` in `build_contracts.
 
 ## Gaps the pages state instead of guessing
 
-Payouts: most contracts carry no amount (`calculated` by the game at run time) and the page says so. Award odds
+Payouts: most contracts carry no amount (`calculated` by the game at run time). The lists show a payout only where the
+files state one, after reputation and blueprints; one line above the list says how many do, and the detail says
+"calculated". Award odds
 are the pool chance times the blueprint's share of the pool weight; outcomes tied to another result are shown as
 "other outcome". Time units, standing names and place names are shown as the files write them. Each page lists
 these in its "How to read this" card, marked game data or inferred.

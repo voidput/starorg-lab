@@ -17,10 +17,11 @@ import { Card } from "../ui/Card.tsx";
 import { DataTable, type Column } from "../ui/DataTable.tsx";
 import { DefList, type DefItem } from "../ui/DefList.tsx";
 import { DetailPanel, useDetailWide } from "../ui/DetailPanel.tsx";
+import { useBackCloses } from "../ui/useBackCloses.ts";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { FacetChips } from "../ui/FacetChips.tsx";
 import { Highlight } from "../ui/Highlight.tsx";
-import { PageShell } from "../ui/PageShell.tsx";
+import { PageLoading, PageShell } from "../ui/PageShell.tsx";
 import { SearchBox } from "../ui/SearchBox.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { sortByKeys, sortKeysFor } from "../ui/sort.ts";
@@ -116,7 +117,8 @@ export function App() {
 
   // the URL follows the state (defaults left out)
   const qs = toQuery(st);
-  useEffect(() => { history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`); }, [qs]);
+  const detail = st.tab === "mining" ? st.m : st.tab === "resources" ? st.r : "";
+  useBackCloses({ query: qs, depth: detail ? 1 : 0, onWalk: (search) => { const { tab, m, r } = parseState(search); set({ tab, m, r }); } });
 
   const d = data?.d ?? null;
   const shownChan = data?.chan;
@@ -222,9 +224,7 @@ export function App() {
     return (
       <TooltipProvider>
         {appBar}
-        <PageShell banner={failed}>
-          {!err && <Card><p className="m-0 text-sm text-muted" role="status">Loading mining and resources…</p></Card>}
-        </PageShell>
+        {err ? <PageShell banner={failed}>{null}</PageShell> : <PageLoading>Loading mining and resources…</PageLoading>}
       </TooltipProvider>
     );
   }
