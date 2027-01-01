@@ -56,6 +56,8 @@ export interface Loc {
   ringFrom?: string;
   /** a surface site from map-sites.json (sites.ts), not a star map object */
   site?: SiteInfo;
+  /** a bare spot named by a link (point.ts), not a place of the game files */
+  pt?: 1;
 }
 
 export type MineKind = "ship" | "vehicle" | "hand";

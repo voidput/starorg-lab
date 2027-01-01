@@ -1,6 +1,6 @@
 // Game map page (map.html): system map per star system, surface drill-down, mining / zones / trade layers.
 // LIVE / PTU like the other pages; the whole view lives in the URL (a link is a share) and in localStorage.
-import { CloudSun, Crosshair, Filter, Image, Info, Link2, Maximize2, Minus, Mountain, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, SlidersHorizontal, SunMoon, Triangle, X } from "lucide-react";
+import { CloudSun, Crosshair, Filter, Image, Info, Link2, MapPin, Maximize2, Minus, Mountain, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, SlidersHorizontal, SunMoon, Triangle, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { amenityIds, amenityLabel, placesWithAmenities } from "./amenities.ts";
@@ -11,6 +11,7 @@ import { HoverCard } from "./HoverCard.tsx";
 import { FromYou } from "./FromYou.tsx";
 import { fmtDist, latLon } from "./geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "./me.ts";
+import { isPointId, pointAt, pointId, pointLoc, withPoint } from "./point.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { parseLoot, type LootMeta } from "./loot.ts";
@@ -62,7 +63,10 @@ export function App() {
   const [sitesRaw, setSitesRaw] = useState<{ raw: unknown; err: string } | null>(null);
   // what each site can be looted for, and its contracts (map-site-loot.json): the map works without it
   const [loot, setLoot] = useState<LootMeta | null>(null);
-  const ix = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw, loot) : baseIx), [baseIx, sitesRaw, loot]);
+  const placesIx = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw, loot) : baseIx), [baseIx, sitesRaw, loot]);
+  // a link can select a bare spot on a planet or moon (point.ts): it is a place for as long as it is selected
+  const point = isPointId(st.sel) ? st.sel : "";
+  const ix = useMemo(() => (placesIx && point ? withPoint(placesIx, point, st.pn) : placesIx), [placesIx, point, st.pn]);
   const [err, setErr] = useState("");
   const [switchErr, setSwitchErr] = useState("");
   /** the link names an ore this data lacks */
@@ -89,10 +93,11 @@ export function App() {
         // keep what still exists in this bake
         setSt((s) => {
           // a surface site is not in this file: keep it until map-sites.json says whether it exists
-          const sel = nix.byId.has(s.sel) || isSiteId(s.sel) ? s.sel : "";
+          const spot = pointLoc(nix, s.sel);
+          const sel = nix.byId.has(s.sel) || isSiteId(s.sel) || spot ? s.sel : "";
           const surfL = nix.byId.get(s.surf);
           const surf = surfL && (surfL.k === "planet" || surfL.k === "moon") ? s.surf : "";
-          const sys = nix.byId.get(sel)?.s ?? (surf ? surfL!.s : s.sys);
+          const sys = nix.byId.get(sel)?.s ?? spot?.s ?? (surf ? surfL!.s : s.sys);
           const ore = s.ore && nix.D.mining.ores[s.ore] ? s.ore : "";
           const known = amenityIds(nix), am = s.am.filter((a) => known.has(a));
           return { ...s, sel, surf, sys, ore, am: am.length === s.am.length ? s.am : am, channel: want.id };
@@ -318,7 +323,7 @@ export function App() {
   const surfaces = useMemo(() => {
     if (!ix) return [];
     const count = new Map<string, number>();
-    for (const l of ix.D.locations) if (l.tw && l.loc) count.set(l.tw, (count.get(l.tw) ?? 0) + 1);
+    for (const l of ix.D.locations) if (l.tw && l.loc && !l.pt) count.set(l.tw, (count.get(l.tw) ?? 0) + 1);
     const ok = (l: Loc) => ix.world.has(l.id) && (!!reliefIx?.bodies[l.id] || !!count.get(l.id));
     const bodies = (ix.bySystem.get(st.sys) ?? []).filter((l) => l.k === "planet" || l.k === "moon");
     const byId = (a: Loc, b: Loc) => a.id.localeCompare(b.id, "en", { numeric: true });
@@ -351,8 +356,8 @@ export function App() {
   useBackCloses({
     query: toSearch(st), depth: over, ready: !!ix,
     onWalk: (search, depth) => {
-      const { sys = st.sys, sel = "", surf = "" } = parseState(search);
-      set({ sys, sel, surf });
+      const { sys = st.sys, sel = "", pn = "", surf = "" } = parseState(search);
+      set({ sys, sel, pn, surf });
       setDetailOpen(depth > (surf ? 1 : 0));
     },
   });
@@ -401,6 +406,22 @@ export function App() {
     setRailOpen(false);
     if (!roomyRef.current) setDetailOpen(true);
   }, [go, onSurface, set]);
+
+  // marking a point: the next click on the ground is a spot to name and share (point.ts)
+  const [marking, setMarking] = useState(false);
+  useEffect(() => setMarking(false), [st.surf]);
+  useEffect(() => {
+    if (!marking) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMarking(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [marking]);
+  const onMark = (lat: number, lon: number, alt: number) => {
+    if (!surfBody) return;
+    setMarking(false);
+    set({ sel: pointId(surfBody.id, pointAt(lat, lon, surfBody.body?.radius ?? surfBody.r, alt)), pn: "" });
+    if (!roomyRef.current) setDetailOpen(true);
+  };
 
   const copyLink = () => {
     navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }).catch(() => {});
@@ -458,7 +479,8 @@ export function App() {
     <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} sky={meSky} clock={clockTurn} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
   const details = selL ? (
-    <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} hasRelief={hasRelief} />
+    <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} hasRelief={hasRelief}
+      point={selL.pt ? { name: st.pn, onName: (pn) => set({ pn }), onCopy: copyLink, copied } : undefined} />
   ) : (
     <p className="m-0 text-sm text-muted">Click a place on the map, or search for one, to see what it is, its zones, what you can mine there and its trade terminals.</p>
   );
@@ -514,7 +536,7 @@ export function App() {
       {rail}
       {surfBody && (
         <p className="m-0 border-t border-line/60 pt-2 text-xs text-muted">
-          <span className="text-fg/85">{sites.filter((x) => !x.orbit).length.toLocaleString("en-US")} sites on {surfBody.n}</span> · lat / long in the body's frame.{" "}
+          <span className="text-fg/85">{sites.filter((x) => !x.orbit && !x.l.pt).length.toLocaleString("en-US")} sites on {surfBody.n}</span> · lat / long in the body's frame.{" "}
           {orbiting.length > 0 && <>In orbit (not on the globe): {orbiting.slice(0, 6).map((x, i) => <span key={x.l.id}>{i > 0 && ", "}<button type="button" className="text-fg/85 hover:text-accent-300 hover:underline" onClick={() => go(x.l.id, false)}>{x.l.n}</button></span>)}{orbiting.length > 6 && ` and ${orbiting.length - 6} more`}. </>}
           {unplaced.length > 0 && <>{unplaced.length} more with no position in the game files (listed under the body's details).</>}
         </p>
@@ -545,7 +567,7 @@ export function App() {
           <h2 className="sr-only">{surfBody ? `${surfBody.n} surface` : `${st.sys} system`}</h2>
           {surfBody ? (
             <Suspense fallback={<p className="absolute inset-0 m-0 grid place-items-center font-mono text-sm text-muted">Loading the surface view…</p>}>
-            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} tip={tip} className="h-full w-full"
+            <SurfaceCanvas ref={canvas} body={surfBody} sites={sites} sel={st.sel} heat={heat} heatColor={heatColor} onPick={onPick} onMark={marking ? onMark : undefined} tip={tip} className="h-full w-full"
               regions={regions} tilesOf={bodySites.length ? tilesFor : undefined} ground={ground}
               terrain={reliefErr ? undefined : terrain} relief={reliefOn} peaks={st.peaks} meta={globeMeta} photo={st.photo && globeMeta?.img ? photo : undefined} clouds={st.wx && globeMeta?.clouds ? clouds : undefined} sun={sun} padLeft={dock ? 344 : 0} onDetail={wantDetail} loadingFull={loadingFull}
               me={meOver ? { lat: meOver.lat, lon: meOver.lon, label: meLabel } : undefined} />
@@ -578,6 +600,7 @@ export function App() {
               {legendHeat && <Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })} title={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}>Only matches</Button>}
             </div>
           )}
+          {marking && <div role="status" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-accent/50 px-3 py-1.5 text-sm`}><span>Click the ground to mark a point. Drag still moves the globe.</span><Button size="xs" variant="ghost" onClick={() => setMarking(false)}>Cancel</Button></div>}
           {oreMiss && !st.ore && <div role="status" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-warning/50 px-3 py-1.5 text-sm`}><span className="min-w-0 break-words">{missText(oreMiss, shownChan.label)}</span><Button size="xs" variant="ghost" onClick={() => setOreMiss(undefined)}>Dismiss</Button></div>}
           {switchErr && <div role="alert" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-critical/50 px-3 py-1.5 text-sm`}><span>{switchErr}</span><Button size="xs" variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button></div>}
           {surfBody && reliefErr && <div role="alert" className={`${PANEL} pointer-events-auto px-3 py-2 text-xs text-warning`}>Couldn't load the relief of {surfBody.n} ({reliefErr}).</div>}
@@ -607,6 +630,11 @@ export function App() {
               {tool(!globeMeta?.img ? `No colour picture of ${surfBody.n} in the game files` : st.photo ? "Show altitude colours instead of the picture" : "Show the colour picture", <Image aria-hidden className={ic} />, () => set({ photo: !st.photo }), { active: st.photo && !!globeMeta?.img, disabled: !globeMeta?.img })}
               {tool(st.day ? "Hide daylight" : "Show daylight: day and night right now, sunrise and sunset", <SunMoon aria-hidden className={ic} />, () => set({ day: !st.day }), { active: st.day })}
               {tool(st.wx ? "Hide weather" : "Show weather: clouds, wind, temperature, rain and snow", <CloudSun aria-hidden className={ic} />, () => set({ wx: !st.wx }), { active: st.wx })}
+            </div>
+          )}
+          {surfBody && (
+            <div role="group" aria-label="Share a point" className={`${PANEL} p-1`}>
+              {tool(marking ? "Stop marking a point" : "Mark a point to share", <MapPin aria-hidden className={ic} />, () => setMarking((v) => !v), { active: marking })}
             </div>
           )}
           <div role="group" aria-label="Zoom" className={`${PANEL} flex flex-col gap-0.5 p-1`}>

@@ -96,6 +96,21 @@ offers up to four as "Standing at X?" and one click sets the body's turn from th
 how far the clock was off and "Copy the reading" copies `<body> turn <deg> at <ms>`: what is needed to refit
 `src/snares/lib/turnOffsets.json`. "Copy link with my position" carries the reading time (`met=`) too.
 
+## A link to any spot
+
+**Mark a point to share** (the pin in the map tools, on a planet or moon): the next click on the ground drops a point;
+Enter drops it at the middle of the view, Escape cancels. The details panel names it and copies the link. One point at a
+time, and only the link keeps it.
+
+`sel=p:<body>:<x>_<y>_<z>` selects a bare spot on a planet or moon; `pn=` names it. The numbers are whole metres in the
+body's own turning frame, as `loc` in `map-sites.json`:
+
+    map.html?channel=live&sys=Nyx&sel=p:Nyx1:-842841_-350728_408189&pn=Meet%20here&surf=Nyx1
+
+It gets a marker, a details panel and the [Open in Codex](open-in-codex.md) buttons for as long as it is selected. A
+spot on no known body, or far from its ground, is dropped.
+Code: `src/map/point.ts`. Test: `tests/map_point.test.ts`.
+
 ## Loot and missions
 
 The details panel of a Nyx I site lists its loot slots and the board contracts that can send you there. Both come from

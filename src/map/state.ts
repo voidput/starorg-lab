@@ -2,6 +2,7 @@
 // localStorage (a refresh keeps it). Parse / serialise are pure (tests/map_state.test.ts).
 import type { Kind, SystemId } from "./data.ts";
 import { SYSTEMS } from "./data.ts";
+import { isPointId, MAX_POINT_NAME } from "./point.ts";
 import { DEFAULT_SITE_CATS, SITE_CATS, SITE_FINDS } from "./sites.ts";
 
 export type LayerId = "bodies" | "station" | "lz" | "outpost" | "poi" | "lagrange" | "jump" | "asteroid" | "comm" | "om";
@@ -46,6 +47,8 @@ export interface MapState {
   sys: SystemId;
   /** selected location id ("" none) */
   sel: string;
+  /** name of the selected point when `sel` is a bare spot (point.ts) */
+  pn: string;
   /** planet / moon shown as a surface ("" = system view) */
   surf: string;
   layers: LayerId[];
@@ -84,7 +87,7 @@ export interface MapState {
 }
 
 export const DEFAULT_STATE: MapState = {
-  channel: "live", sys: "Stanton", sel: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", peaks: false, photo: true, day: false, wx: false, item: "", sc: DEFAULT_SITE_CATS, gh: false, az: false, sf: [], zn: DEFAULT_GROUND,
+  channel: "live", sys: "Stanton", sel: "", pn: "", surf: "", layers: LAYERS.filter((l) => l.def).map((l) => l.id), zones: [], hid: false, tilt: false, only: false, tab: "places", am: [], ore: "", tt: "", peaks: false, photo: true, day: false, wx: false, item: "", sc: DEFAULT_SITE_CATS, gh: false, az: false, sf: [], zn: DEFAULT_GROUND,
 };
 
 const LAYER_IDS = new Set<string>(LAYERS.map((l) => l.id));
@@ -109,6 +112,8 @@ export function parseState(search: string): Partial<MapState> {
     const v = q.get(key);
     if (v !== null && v.length <= 200) out[key] = v;
   }
+  // the name belongs to the spot: a link to anything else clears it
+  if (out.sel !== undefined) out.pn = isPointId(out.sel) ? (q.get("pn") ?? "").slice(0, MAX_POINT_NAME * 2) : "";
   if (q.has("layers")) out.layers = csv(q.get("layers")).filter((x): x is LayerId => LAYER_IDS.has(x));
   if (q.has("zones")) out.zones = csv(q.get("zones")).filter((x): x is ZoneId => ZONE_IDS.has(x));
   if (q.has("am")) out.am = amList(csv(q.get("am")));
@@ -135,6 +140,7 @@ export function toSearch(st: MapState): string {
   q.set("channel", st.channel);
   q.set("sys", st.sys);
   if (st.sel) q.set("sel", st.sel);
+  if (st.pn && isPointId(st.sel)) q.set("pn", st.pn);
   if (st.surf) q.set("surf", st.surf);
   if (!sameSet(st.layers, DEFAULT_STATE.layers)) q.set("layers", LAYERS.map((l) => l.id).filter((id) => st.layers.includes(id)).join(","));
   if (st.zones.length) q.set("zones", ZONES.map((z) => z.id).filter((id) => st.zones.includes(id)).join(","));
@@ -163,6 +169,7 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
   const clean = (p: Partial<MapState>): Partial<MapState> => {
     const o: Partial<MapState> = {};
     if (typeof p.channel === "string") o.channel = p.channel;
+    if (typeof p.pn === "string") o.pn = p.pn;
     if (p.sys && SYSTEMS.includes(p.sys)) o.sys = p.sys;
     for (const key of ["sel", "surf", "ore", "tt", "item"] as const) if (typeof p[key] === "string") o[key] = p[key];
     if (Array.isArray(p.layers)) o.layers = p.layers.filter((x) => LAYER_IDS.has(x));
@@ -182,6 +189,6 @@ export function mergeState(saved: Partial<MapState>, url: Partial<MapState>): Ma
   };
   // a shared link is a whole view: selection / finders from a saved session don't leak into it
   const fromUrl = Object.keys(url).some((k) => k !== "channel");
-  const base = fromUrl ? { ...clean(saved), sel: "", surf: "", am: [], ore: "", tt: "", item: "", only: false, gh: false, az: false, sf: [] } : clean(saved);
+  const base = fromUrl ? { ...clean(saved), sel: "", pn: "", surf: "", am: [], ore: "", tt: "", item: "", only: false, gh: false, az: false, sf: [] } : clean(saved);
   return { ...DEFAULT_STATE, ...base, ...clean(url) };
 }
