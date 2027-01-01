@@ -3,7 +3,7 @@
 // Maths: ../kitmodel.ts; kit object and link codec: ./schema.ts.
 import { Link2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { decodeKitData, decodeKitRules, environment, massBreakdown, massTiers, protectionCrafted, SLOT_LABEL, wornCrafted, type KitData, type KitDb, type KitRules, type KitRulesData } from "../kitmodel.ts";
+import { decodeKitData, decodeKitRules, environment, massBreakdown, massTiers, protectionCrafted, SLOT_LABEL, wornCrafted, type ArmorSlot, type KitData, type KitDb, type KitRules, type KitRulesData } from "../kitmodel.ts";
 import { loadOwned, saveOwned, toggleOwned } from "../blueprints/owned.ts";
 import { indexBlueprints, isBlueprintsData } from "../contracts/data.ts";
 import { blueprintsByItem, readAdd } from "../contracts/kitlink.ts";
@@ -22,11 +22,12 @@ import { HowCounted } from "./HowCounted.tsx";
 import { KitCard } from "./KitCard.tsx";
 import { freshState, loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
 import { ProtectionPanel } from "./Protection.tsx";
-import { isEmptyKit, resolveKit, type Dropped, type KitV1 } from "./schema.ts";
+import { isEmptyKit, resolveKit, withArmor, withCraft, type Dropped, type KitV1 } from "./schema.ts";
 import { addToKit, craftOf, exampleKit, gunsOf, initialState, lookupOf, MIT_LABEL, wornOf, type Settings, type St } from "./state.ts";
+import { TiersPanel } from "./Tiers.tsx";
 import { TtkPanel, WeightPanel } from "./Weight.tsx";
 
-const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-bp", "Blueprints"], ["s-ttk", "Time to kill"], ["s-how", "How it is counted"]] as const;
+const SECTIONS = [["s-prot", "Protection"], ["s-env", "Environment"], ["s-weight", "Weight and movement"], ["s-craft", "Crafted quality"], ["s-bp", "Blueprints"], ["s-ttk", "Time to kill"], ["s-tiers", "Armour tier list"], ["s-how", "How it is counted"]] as const;
 
 export function App() {
   const { list: chanList, ready, known } = useChannels("kit");
@@ -153,6 +154,10 @@ export function App() {
     setDropped(r.dropped.length ? { ch, list: r.dropped } : null);
     setSt((s) => (s && s.channel === ch ? { ...s, kit: r.kit } : s));
   }, []);
+  const wear = useCallback((id: string, slot: ArmorSlot, q: number | null) => {
+    setPicking(false);
+    setSt((s) => (s ? { ...s, kit: withCraft(withArmor(s.kit, slot, id), slot, q) } : s));
+  }, []);
   const setSettings = useCallback((p: Partial<Settings>) => setSt((s) => (s ? { ...s, settings: { ...s.settings, ...p } } : s)), []);
   const setSaved = useCallback((saved: St["saved"]) => setSt((s) => (s ? { ...s, saved } : s)), []);
   const setChannel = useCallback((ch: string) => setSt((s) => (s && s.channel !== ch ? { ...s, channel: ch } : s)), []);
@@ -263,6 +268,7 @@ export function App() {
           <BlueprintsPanel bps={bpBy[st.channel] ?? null} loading={!(st.channel in bpBy)} worn={worn} guns={guns} channel={st.channel} kitBuild={db.build} owned={owned} setOwn={setOwn} />
           <TtkPanel />
           </>}
+          <TiersPanel db={db} rules={rules} settings={st.settings} wornIds={Object.values(worn).map((p) => p.id).join(",")} onWear={wear} />
           <HowCounted settings={st.settings} setSettings={setSettings} />
         </PageShell>
       ) : (
