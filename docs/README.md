@@ -12,6 +12,7 @@
 - [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)
 - [Map globe: camera, daylight and weather](map-globe-daylight-weather.md)
 - [Map surface sites](map-surface-sites.md)
+- [FPS kit: armour tier list](fps-kit-tiers.md)
 - [List kit: shared UI for long filtered lists](ui-kit.md)
 - [TTK: is "How it's counted" right?](research/ttk-how-its-counted.md)
 - [Spec: missions and blueprints](plans/specs/missions-and-blueprints.md)
