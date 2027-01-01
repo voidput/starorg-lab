@@ -27,7 +27,7 @@ interface Props {
   /** the player over this body: a point when the turn is known (lon), else a latitude ring */
   me?: { lat: number; lon?: number; label: string };
   onPick(id: string): void;
-  /** set while a point is being marked: the next click on the ground (Enter: the middle of the view) gives its spot */
+  /** set while a waypoint is being placed: the next click on the ground (Enter: the middle of the view) gives its spot */
   onMark?(lat: number, lon: number, alt: number): void;
   /** hover card for a place (mouse only) */
   tip?(id: string): ReactNode;
@@ -361,7 +361,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
 
     const out: Drawn[] = [];
     const dimmed = !!heat && heat.size > 0;
-    const colorOf = (l: Loc) => (l.site ? cssColor(catOf(l.site.c).color) : layerColor.get(LAYER_OF[l.k]) ?? fg);
+    const colorOf = (l: Loc) => (l.pt ? cssColor("--color-critical") : l.site ? cssColor(catOf(l.site.c).color) : layerColor.get(LAYER_OF[l.k]) ?? fg);
     const zoomedIn = ppm >= TILE_PPM;
     // where a metre east and a metre south of the point looked at go on screen (turned and foreshortened with the view)
     const hd = flat() ? 0 : (v.head * Math.PI) / 180, ch = Math.cos(hd), sh = Math.sin(hd);
@@ -407,7 +407,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       ctx.save();
       ctx.globalAlpha = faded ? 0.3 : 1;
       ctx.beginPath();
-      if (square) ctx.rect(x - r, y - r, r * 2, r * 2); else ctx.arc(x, y, r, 0, Math.PI * 2);
+      if (l.pt) { ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath(); }
+      else if (square) ctx.rect(x - r, y - r, r * 2, r * 2); else ctx.arc(x, y, r, 0, Math.PI * 2);
       const col = colorOf(l);
       if (l.h) { ctx.strokeStyle = col; ctx.lineWidth = 1.25; ctx.stroke(); } else { ctx.fillStyle = col; ctx.fill(); }
       if (hot !== undefined) { ctx.globalAlpha = 1; ctx.strokeStyle = cssColor(heatColor); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke(); }

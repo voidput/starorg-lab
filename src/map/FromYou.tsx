@@ -119,7 +119,7 @@ function Over({ over, fix, ix, places, turns, sky, clock }: { over: NonNullable<
   const turnedSite = site?.loc && body.pos && deg !== undefined ? rotateZ(site.loc, deg) : undefined;
   const off = turnedSite && body.pos ? dist(fix.pos, [body.pos[0] + turnedSite[0], body.pos[1] + turnedSite[1], body.pos[2] + turnedSite[2]]) : undefined;
   // sites the fix could be standing at (same height and latitude): one click sets the turn
-  const here = useMemo(() => (turns[body.id] ? [] : standingAt(fix.pos, body, places).filter((h) => !ix.byId.get(h.place.id)?.site?.g).slice(0, 4)), [fix.pos, body, places, turns, ix]);
+  const here = useMemo(() => (turns[body.id] ? [] : standingAt(fix.pos, body, places).filter((h) => !ix.byId.get(h.place.id)?.site?.g && !ix.byId.get(h.place.id)?.pt).slice(0, 4)), [fix.pos, body, places, turns, ix]);
   // the turn in use against the clock's, both at the moment of the fix: what to send to get the clock corrected
   const own = turnAt(turns, body, fix.t), byClock = body.spin ? clock?.({ id: body.id, spin: body.spin }, fix.t) : undefined;
   const clockOff = own !== undefined && byClock !== undefined ? ((own - byClock + 540) % 360) - 180 : undefined;

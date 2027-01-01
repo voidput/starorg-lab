@@ -1,7 +1,7 @@
 // Links to a bare spot on a planet or moon (src/map/point.ts). Run: node --no-warnings tests/map_point.test.ts
 import { readFileSync } from "node:fs";
 import { indexMap } from "../src/map/data.ts";
-import { isPointId, pointAt, pointId, pointLoc, pointName, withPoint } from "../src/map/point.ts";
+import { isPointId, pointAt, pointId, pointLoc, pointName, withPoints } from "../src/map/point.ts";
 import { surfaceSites } from "../src/map/scene.ts";
 import { DEFAULT_STATE, mergeState, parseState, toSearch } from "../src/map/state.ts";
 import { codexLink } from "../src/shared/codexLink.ts";
@@ -15,17 +15,17 @@ ok(pointId("Nyx1", [-842841, -350728, 408189]) === ID && pointId("Nyx1", [-0.2, 
 ok(isPointId(ID) && !isPointId("s:Nyx1:45dc236f94") && !isPointId("p:Nyx1:1_2") && !isPointId("p:Nyx1:1e9_2_3") && !isPointId(`${ID} `), "only whole ids count");
 const l = pointLoc(ix, ID, "Meet here");
 ok(l?.n === "Meet here" && l.s === "Nyx" && l.tw === "Nyx1" && l.loc?.join() === "-842841,-350728,408189", "a spot on Nyx I");
-ok(pointLoc(ix, ID)?.n === "Marked point", "no name: a plain one");
+ok(pointLoc(ix, ID)?.n === "Waypoint", "no name: a plain one");
 ok(!pointLoc(ix, "p:Nope:-842841_-350728_408189") && !pointLoc(ix, "p:Nyx1:0_0_0") && !pointLoc(ix, "p:Nyx1:-8428410_0_0"), "unknown body, its middle and open space are refused");
 ok(pointName(" a\u202eb\n ") === "ab" && Array.from(pointName("🚀".repeat(200))).length === 80, "names: no hidden characters, cut whole");
 
 const at = pointAt(24.091, -157.407, 1_000_000, 5);
 ok(Math.hypot(at[0] + 842841, at[1] + 350728, at[2] - 408189) < 60 && Math.abs(Math.hypot(...at) - 1_000_005) < 1e-6, "latitude / longitude / height to the body's frame");
 
-const p = withPoint(ix, ID, "x");
-ok(p.byId.has(ID) && p.world.has(ID) && !ix.byId.has(ID) && p.D.locations.length === ix.D.locations.length + 1, "added to a copy, the base stays as it was");
+const p = withPoints(ix, [{ id: ID, n: "x" }, { id: ID, n: "y" }, { id: "p:Nope:1_2_3", n: "" }]);
+ok(p.byId.has(ID) && p.world.has(ID) && !ix.byId.has(ID) && p.D.locations.length === ix.D.locations.length + 1, "added once to a copy, the base stays as it was");
 ok(surfaceSites(p, "Nyx1").some((s) => s.l.id === ID && !s.orbit), "drawn on the surface");
-ok(withPoint(ix, "") === ix && withPoint(ix, "Nyx1") === ix, "nothing to add: the same index");
+ok(withPoints(ix, []) === ix && withPoints(ix, [{ id: "Nyx1", n: "" }]) === ix, "nothing to add: the same index");
 
 const q = `channel=live&sys=Nyx&sel=${ID}&pn=Meet%20here&surf=Nyx1`;
 const st = mergeState({}, parseState(`?${q}`));

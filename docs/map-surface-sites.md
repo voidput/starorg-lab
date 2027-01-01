@@ -96,18 +96,29 @@ offers up to four as "Standing at X?" and one click sets the body's turn from th
 how far the clock was off and "Copy the reading" copies `<body> turn <deg> at <ms>`: what is needed to refit
 `src/snares/lib/turnOffsets.json`. "Copy link with my position" carries the reading time (`met=`) too.
 
-## A link to any spot
+## Waypoints
 
-**Mark a point to share** (the pin in the map tools, on a planet or moon): the next click on the ground drops a point;
-Enter drops it at the middle of the view, Escape cancels. The details panel names it and copies the link. One point at a
-time, and only the link keeps it.
+The pin in the map tools (on a planet or moon) places a waypoint at the next click on the ground; Enter places it at the
+middle of the view, Escape cancels. It is saved at once in the browser (`starorg:map:waypoints:v1`, at most 200, the same
+in every open tab) and listed under the search. The details panel renames, removes and shares it; a removal can be undone
+for 20 seconds. The page's Reset leaves the waypoints alone.
+
+Sharing: one waypoint is a link that selects it (below). The list copies a link to all of them, or to one planet's:
+
+    map.html?channel=live&sys=Nyx&surf=Nyx1#wp=Nyx1:-842841_-350728_408189:Meet%20here,Nyx1:...
+
+The hash is not sent to the host. Waypoints from a link are shown, and saved only when the reader presses Save; a spot
+that is on the list already keeps its own name. Code: `src/map/waypoints.ts`, `useWaypoints.ts`, `WaypointList.tsx`.
+Test: `tests/map_waypoints.test.ts`.
+
+## A link to any spot
 
 `sel=p:<body>:<x>_<y>_<z>` selects a bare spot on a planet or moon; `pn=` names it. The numbers are whole metres in the
 body's own turning frame, as `loc` in `map-sites.json`:
 
     map.html?channel=live&sys=Nyx&sel=p:Nyx1:-842841_-350728_408189&pn=Meet%20here&surf=Nyx1
 
-It gets a marker, a details panel and the [Open in Codex](open-in-codex.md) buttons for as long as it is selected. A
+It gets a marker, a details panel with a Save button and the [Open in Codex](open-in-codex.md) buttons for as long as it is selected. A
 spot on no known body, or far from its ground, is dropped.
 Code: `src/map/point.ts`. Test: `tests/map_point.test.ts`.
 

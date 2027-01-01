@@ -31,11 +31,13 @@ interface Props {
   zoneCounts: Record<ZoneId, number>;
   /** ground maps (geology, terrain) of the bodies that have one */
   ground?: ZonesMeta;
+  /** the saved waypoints, under the search */
+  waypoints?: ReactNode;
 }
 
 const Swatch = ({ v }: { v: string }) => <i aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: `var(${v})` }} />;
 
-export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts, ground }: Props) {
+export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts, ground, waypoints }: Props) {
   const groundBody = st.surf ? ground?.bodies.get(st.surf) : undefined;
   const search = useMemo(() => searchOptions(ix, st.sys, st.hid), [ix, st.sys, st.hid]);
   const counts = useMemo(() => layerCounts(ix, st.sys, st.hid), [ix, st.sys, st.hid]);
@@ -50,6 +52,7 @@ export function Controls({ ix, st, set, go, items, itemsErr, zoneCounts, ground 
         <label htmlFor="map-search" className="sr-only">Find a place in {st.sys}</label>
         <Combobox id="map-search" aria-label={`Find a place in ${st.sys}`} placeholder={`Search ${st.sys}: places, moons, stations…`} options={search} value={st.sel && ix.byId.get(st.sel)?.s === st.sys ? st.sel : ""} onValueChange={(id) => id && go(id)} />
       </div>
+      {waypoints}
       <SegmentedControl<Tab> aria-label="Panel" fullWidth value={st.tab} onValueChange={(tab) => set({ tab })}
         options={[{ value: "places", label: "Places" }, { value: "mining", label: "Mining" }, { value: "trade", label: "Trade" }]} />
 

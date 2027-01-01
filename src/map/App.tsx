@@ -11,7 +11,10 @@ import { HoverCard } from "./HoverCard.tsx";
 import { FromYou } from "./FromYou.tsx";
 import { fmtDist, latLon } from "./geo.ts";
 import { gridFileOf, gridsOf, placesOf } from "./me.ts";
-import { isPointId, pointAt, pointId, pointLoc, withPoint } from "./point.ts";
+import { isPointId, pointAt, pointId, pointLoc, withPoints } from "./point.ts";
+import { useWaypoints } from "./useWaypoints.ts";
+import { WaypointList } from "./WaypointList.tsx";
+import { addWaypoints, encodeWaypoints, MAX_WAYPOINTS, nextName, type Waypoint } from "./waypoints.ts";
 import { oreHeat } from "./mining.ts";
 import { shown, surfaceSites, systemScene, unplacedUnder } from "./scene.ts";
 import { parseLoot, type LootMeta } from "./loot.ts";
@@ -43,6 +46,7 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
 import { Sheet } from "../ui/Sheet.tsx";
 import { Tooltip, TooltipProvider } from "../ui/Tooltip.tsx";
+import { UndoBar, useUndo } from "../ui/Undo.tsx";
 import { loadedDepth, useBackCloses } from "../ui/useBackCloses.ts";
 import { RAIL_QUERY, useMediaQuery } from "../ui/useMediaQuery.ts";
 
@@ -64,9 +68,14 @@ export function App() {
   // what each site can be looted for, and its contracts (map-site-loot.json): the map works without it
   const [loot, setLoot] = useState<LootMeta | null>(null);
   const placesIx = useMemo(() => (baseIx && sitesRaw?.raw ? withSites(baseIx, sitesRaw.raw, loot) : baseIx), [baseIx, sitesRaw, loot]);
-  // a link can select a bare spot on a planet or moon (point.ts): it is a place for as long as it is selected
+  // waypoints: the browser's own, the ones a link brought, and the one a link selects (point.ts, waypoints.ts)
+  const wp = useWaypoints();
+  const undo = useUndo();
   const point = isPointId(st.sel) ? st.sel : "";
-  const ix = useMemo(() => (placesIx && point ? withPoint(placesIx, point, st.pn) : placesIx), [placesIx, point, st.pn]);
+  const savedSel = wp.list.find((w) => w.id === point);
+  /** the selected waypoint's name as typed: the saved one, else the one it was shared with, else the link's */
+  const pn = (savedSel ?? wp.shared.find((w) => w.id === point))?.n ?? st.pn;
+  const ix = useMemo(() => (placesIx ? withPoints(placesIx, [...wp.list, ...wp.shared, ...(point ? [{ id: point, n: pn }] : [])]) : placesIx), [placesIx, wp.list, wp.shared, point, pn]);
   const [err, setErr] = useState("");
   const [switchErr, setSwitchErr] = useState("");
   /** the link names an ore this data lacks */
@@ -303,7 +312,7 @@ export function App() {
     const turn = turnAt(turns, { id: surfBody.id, name: surfBody.n, kind: surfBody.k, spin: rot }, sunAt) ?? clockTurn({ id: surfBody.id, spin: rot }, sunAt);
     return turn === undefined ? undefined : sunOver(pos, at, turn);
   }, [st.day, surfBody, ix, turns, sunAt]);
-  const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || (!only && shown(s.l, layers, st.hid, cats))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only, cats]);
+  const sites = useMemo(() => (ix && surfBody ? surfaceSites(ix, surfBody.id).filter((s) => s.l.id === st.sel || heat?.has(s.l.id) || !!s.l.pt || (!only && shown(s.l, layers, st.hid, cats))) : []), [ix, surfBody, layers, st.hid, st.sel, heat, only, cats]);
   // the body's own site data (Nyx I): regions for the globe, every site for the category counts
   const bodySites = useMemo(() => (ix && surfBody ? sitesOn(ix, surfBody.id) : []), [ix, surfBody]);
   const regions = useMemo(() => {
@@ -354,7 +363,7 @@ export function App() {
   // selected with it shut
   const over = (st.surf ? 1 : 0) + ((roomy ? !!st.sel : detailOpen && (!!st.sel || !!fix)) ? 1 : 0);
   useBackCloses({
-    query: toSearch(st), depth: over, ready: !!ix,
+    query: toSearch({ ...st, pn }), depth: over, ready: !!ix,
     onWalk: (search, depth) => {
       const { sys = st.sys, sel = "", pn = "", surf = "" } = parseState(search);
       set({ sys, sel, pn, surf });
@@ -407,7 +416,7 @@ export function App() {
     if (!roomyRef.current) setDetailOpen(true);
   }, [go, onSurface, set]);
 
-  // marking a point: the next click on the ground is a spot to name and share (point.ts)
+  // placing a waypoint: the next click on the ground drops it, saved in this browser
   const [marking, setMarking] = useState(false);
   useEffect(() => setMarking(false), [st.surf]);
   useEffect(() => {
@@ -419,9 +428,26 @@ export function App() {
   const onMark = (lat: number, lon: number, alt: number) => {
     if (!surfBody) return;
     setMarking(false);
-    set({ sel: pointId(surfBody.id, pointAt(lat, lon, surfBody.body?.radius ?? surfBody.r, alt)), pn: "" });
+    const id = pointId(surfBody.id, pointAt(lat, lon, surfBody.body?.radius ?? surfBody.r, alt)), n = nextName(wp.list);
+    wp.update((l) => addWaypoints(l, [{ id, n }]));
+    set({ sel: id, pn: n });
     if (!roomyRef.current) setDetailOpen(true);
   };
+
+  const removeWaypoint = (id: string) => {
+    const at = wp.list.findIndex((w) => w.id === id), w = wp.list[at];
+    if (!w) return;
+    wp.update((l) => l.filter((x) => x.id !== id));
+    if (st.sel === id) set({ sel: "", pn: "" });
+    undo.offer(`Removed ${ix?.byId.get(id)?.n ?? "the waypoint"}.`, () => wp.update((l) => (l.some((x) => x.id === id) ? l : [...l.slice(0, at), w, ...l.slice(at)])));
+  };
+  /** a link that shows these waypoints, on the globe of the first */
+  const waypointLink = (list: Waypoint[]) => {
+    const first = ix?.byId.get(list[0]?.id ?? ""), q = new URLSearchParams({ channel: shownChan.id, sys: first?.s ?? st.sys, ...(first?.tw ? { surf: first.tw } : {}) });
+    return `${location.origin}${location.pathname}?${q}#${encodeWaypoints(list)}`;
+  };
+  const newShared = wp.shared.filter((w) => ix?.byId.has(w.id) && !wp.list.some((x) => x.id === w.id)).length;
+  const room = MAX_WAYPOINTS - wp.list.length;
 
   const copyLink = () => {
     navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }).catch(() => {});
@@ -474,13 +500,18 @@ export function App() {
     );
   }
 
-  const rail = <Controls ix={ix} st={st} set={set} go={goSeen} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} ground={groundMeta ?? undefined} />;
+  const rail = <Controls ix={ix} st={st} set={set} go={goSeen} items={items} itemsErr={itemsErr} zoneCounts={zoneCounts} ground={groundMeta ?? undefined}
+    waypoints={<WaypointList ix={ix} list={wp.list} kept={wp.kept} sel={st.sel} onOpen={goSeen} onRemove={removeWaypoint} linkTo={waypointLink} />} />;
   const fromYou = fix && located && ix ? (
     <FromYou ix={ix} fix={fix} channel={shownChan.id} noGrids={!gridFile || (grids.file === gridFile && grids.m.size === 0)} at={located} places={mePlaces} turns={turns} now={now} sel={st.sel} sky={meSky} clock={clockTurn} onSelect={(id) => go(id)} onCentre={centreOnMe} />
   ) : null;
   const details = selL ? (
     <Details ix={ix} id={selL.id} am={am} onAmenity={(a) => set({ tab: "places", am: st.tab === "places" && st.am.includes(a) ? st.am.filter((x) => x !== a) : [...(st.tab === "places" ? st.am : []), a] })} onSelect={(id) => go(id)} onFly={fly} onSurface={(b, s) => { onSurface(b, s); setDetailOpen(false); }} inSurface={st.surf} hasRelief={hasRelief}
-      point={selL.pt ? { name: st.pn, onName: (pn) => set({ pn }), onCopy: copyLink, copied } : undefined} />
+      point={selL.pt ? {
+        name: pn, onCopy: copyLink, copied, saved: !!savedSel, full: room <= 0,
+        onName: (n) => { if (savedSel) wp.update((l) => l.map((w) => (w.id === selL.id ? { ...w, n } : w))); else wp.renameShared(selL.id, n); set({ pn: n }); },
+        onSave: () => wp.update((l) => addWaypoints(l, [{ id: selL.id, n: pn }])), onRemove: () => removeWaypoint(selL.id),
+      } : undefined} />
   ) : (
     <p className="m-0 text-sm text-muted">Click a place on the map, or search for one, to see what it is, its zones, what you can mine there and its trade terminals.</p>
   );
@@ -600,7 +631,14 @@ export function App() {
               {legendHeat && <Button size="xs" variant="ghost" active={st.only} icon={<Filter aria-hidden className="h-3.5 w-3.5" />} onClick={() => set({ only: !st.only })} title={st.only ? "Show the other places again (dimmed)" : "Hide every place that doesn't match"}>Only matches</Button>}
             </div>
           )}
-          {marking && <div role="status" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-accent/50 px-3 py-1.5 text-sm`}><span>Click the ground to mark a point. Drag still moves the globe.</span><Button size="xs" variant="ghost" onClick={() => setMarking(false)}>Cancel</Button></div>}
+          {marking && <div role="status" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-accent/50 px-3 py-1.5 text-sm`}><span>Click the ground to place a waypoint. Drag still moves the globe.</span><Button size="xs" variant="ghost" onClick={() => setMarking(false)}>Cancel</Button></div>}
+          {wp.shared.length > 0 && (
+            <div role="status" className={`${PANEL} pointer-events-auto flex flex-wrap items-center gap-2 border-accent/50 px-3 py-1.5 text-sm`}>
+              <span>{newShared === 0 ? "The waypoints of this link are on your list already, or cannot be placed." : `Shared with you: ${newShared} waypoint${newShared === 1 ? "" : "s"}.${newShared > room ? ` Your list has room for ${room}.` : ""}`}</span>
+              {newShared > 0 && room > 0 && <Button size="xs" variant="primary" onClick={wp.keep}>Save to my waypoints</Button>}
+              <Button size="xs" variant="ghost" onClick={wp.dismiss}>{newShared ? "Dismiss" : "Close"}</Button>
+            </div>
+          )}
           {oreMiss && !st.ore && <div role="status" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-warning/50 px-3 py-1.5 text-sm`}><span className="min-w-0 break-words">{missText(oreMiss, shownChan.label)}</span><Button size="xs" variant="ghost" onClick={() => setOreMiss(undefined)}>Dismiss</Button></div>}
           {switchErr && <div role="alert" className={`${PANEL} pointer-events-auto flex items-center gap-2 border-critical/50 px-3 py-1.5 text-sm`}><span>{switchErr}</span><Button size="xs" variant="ghost" onClick={() => setSwitchErr("")}>Dismiss</Button></div>}
           {surfBody && reliefErr && <div role="alert" className={`${PANEL} pointer-events-auto px-3 py-2 text-xs text-warning`}>Couldn't load the relief of {surfBody.n} ({reliefErr}).</div>}
@@ -633,8 +671,8 @@ export function App() {
             </div>
           )}
           {surfBody && (
-            <div role="group" aria-label="Share a point" className={`${PANEL} p-1`}>
-              {tool(marking ? "Stop marking a point" : "Mark a point to share", <MapPin aria-hidden className={ic} />, () => setMarking((v) => !v), { active: marking })}
+            <div role="group" aria-label="Waypoints" className={`${PANEL} p-1`}>
+              {tool(marking ? "Stop placing a waypoint" : "Place a waypoint", <MapPin aria-hidden className={ic} />, () => setMarking((v) => !v), { active: marking })}
             </div>
           )}
           <div role="group" aria-label="Zoom" className={`${PANEL} flex flex-col gap-0.5 p-1`}>
@@ -659,6 +697,7 @@ export function App() {
       </main>
       {!wide && <Sheet open={railOpen} onOpenChange={setRailOpen} title="Search, layers & finders" returnFocus={railOpener}>{railFull}</Sheet>}
       {!roomy && <Sheet open={detailOpen && hasPanel} onOpenChange={setDetailOpen} title={selL?.n ?? "Your position"} side="right" returnFocus={detailOpener}>{panel}</Sheet>}
+      <UndoBar last={undo.last} onDone={undo.done} />
     </TooltipProvider>
   );
 }

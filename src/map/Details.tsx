@@ -1,5 +1,5 @@
 // Detail panel for the selected place: what it is, where, its zones, mining, UEX terminals and children.
-import { Check, Globe2, Link2, LocateFixed } from "lucide-react";
+import { BookmarkPlus, Check, Globe2, Link2, LocateFixed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { amenityId } from "./amenities.ts";
 import type { Index, Loc } from "./data.ts";
@@ -54,8 +54,8 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   inSurface: string;
   /** the body has a height map to show, even with no places on it */
   hasRelief?(id: string): boolean;
-  /** the selected place is a marked point: its name as typed, and the link to share it */
-  point?: { name: string; onName(name: string): void; onCopy(): void; copied: boolean };
+  /** the selected place is a waypoint: its name as typed, the link to share it, and whether this browser keeps it */
+  point?: { name: string; onName(name: string): void; onCopy(): void; copied: boolean; saved: boolean; full: boolean; onSave(): void; onRemove(): void };
 }) {
   const [allKids, setAllKids] = useState(false);
   const l = ix.byId.get(id);
@@ -75,7 +75,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   const uex = ix.D.uex;
   // a surface site (map-sites.json): what it is comes from its category, not the star map type
   const site = l.site;
-  const kindLabel = site ? catOf(site.c).one : l.pt ? "Marked point" : KIND_LABEL[l.k];
+  const kindLabel = site ? catOf(site.c).one : l.pt ? "Waypoint" : KIND_LABEL[l.k];
   const tiles = site ? tilesOf(ix, l) : [];
   const region = site ? regionOf(ix, l) : undefined, cluster = site ? clusterOf(ix, l) : undefined;
   const mates = site ? clusterMates(ix, l) : [];
@@ -121,11 +121,14 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         </div>
         {point && (
           <div className="mt-2 flex flex-col gap-1.5">
-            <label className="flex flex-col gap-1 text-xs text-muted">Name of the point
-              <TextInput size="sm" value={point.name} maxLength={MAX_POINT_NAME} placeholder="Marked point" onChange={(e) => point.onName(e.target.value)} />
+            <label className="flex flex-col gap-1 text-xs text-muted">Name of the waypoint
+              <TextInput size="sm" value={point.name} maxLength={MAX_POINT_NAME} placeholder="Waypoint" onChange={(e) => point.onName(e.target.value)} />
             </label>
-            <Button size="sm" variant="primary" icon={point.copied ? <Check aria-hidden className="h-3.5 w-3.5" /> : <Link2 aria-hidden className="h-3.5 w-3.5" />} onClick={point.onCopy}>{point.copied ? "Link copied" : "Copy link to this point"}</Button>
-            <p className="m-0 text-xs text-muted">Marked by hand, not a place from the game files. Only the link keeps it.</p>
+            <Button size="sm" variant="primary" icon={point.copied ? <Check aria-hidden className="h-3.5 w-3.5" /> : <Link2 aria-hidden className="h-3.5 w-3.5" />} onClick={point.onCopy}>{point.copied ? "Link copied" : "Copy link to this waypoint"}</Button>
+            {point.saved
+              ? <Button size="sm" variant="ghost" icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} onClick={point.onRemove}>Remove waypoint</Button>
+              : <Button size="sm" disabled={point.full} icon={<BookmarkPlus aria-hidden className="h-3.5 w-3.5" />} onClick={point.onSave}>{point.full ? "Your waypoint list is full" : "Save to my waypoints"}</Button>}
+            <p className="m-0 text-xs text-muted">Placed by hand, not from the game files. {point.saved ? "Saved in this browser only." : "Not saved yet."}</p>
           </div>
         )}
         {ground && <p className="mt-1 mb-0 text-xs text-muted">{CODEX_NEEDS} If nothing opens, copy the link and paste it on its Navigation page.</p>}
