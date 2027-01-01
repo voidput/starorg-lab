@@ -27,6 +27,8 @@ interface Props {
   /** the player over this body: a point when the turn is known (lon), else a latitude ring */
   me?: { lat: number; lon?: number; label: string };
   onPick(id: string): void;
+  /** set while a waypoint is being placed: the next click on the ground (Enter: the middle of the view) gives its spot */
+  onMark?(lat: number, lon: number, alt: number): void;
   /** hover card for a place (mouse only) */
   tip?(id: string): ReactNode;
   /** named regions of the body (surface sites file): faint labels while zoomed out */
@@ -359,7 +361,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
 
     const out: Drawn[] = [];
     const dimmed = !!heat && heat.size > 0;
-    const colorOf = (l: Loc) => (l.site ? cssColor(catOf(l.site.c).color) : layerColor.get(LAYER_OF[l.k]) ?? fg);
+    const colorOf = (l: Loc) => (l.pt ? cssColor("--color-critical") : l.site ? cssColor(catOf(l.site.c).color) : layerColor.get(LAYER_OF[l.k]) ?? fg);
     const zoomedIn = ppm >= TILE_PPM;
     // where a metre east and a metre south of the point looked at go on screen (turned and foreshortened with the view)
     const hd = flat() ? 0 : (v.head * Math.PI) / 180, ch = Math.cos(hd), sh = Math.sin(hd);
@@ -405,7 +407,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
       ctx.save();
       ctx.globalAlpha = faded ? 0.3 : 1;
       ctx.beginPath();
-      if (square) ctx.rect(x - r, y - r, r * 2, r * 2); else ctx.arc(x, y, r, 0, Math.PI * 2);
+      if (l.pt) { ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath(); }
+      else if (square) ctx.rect(x - r, y - r, r * 2, r * 2); else ctx.arc(x, y, r, 0, Math.PI * 2);
       const col = colorOf(l);
       if (l.h) { ctx.strokeStyle = col; ctx.lineWidth = 1.25; ctx.stroke(); } else { ctx.fillStyle = col; ctx.fill(); }
       if (hot !== undefined) { ctx.globalAlpha = 1; ctx.strokeStyle = cssColor(heatColor); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke(); }
@@ -512,7 +515,8 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     // a surface site: close enough to see its tiles (the whole site across ~3/4 of the view); other places as before
     const tiles = s.l.site ? P.current.tilesOf?.(s.l) ?? [] : [];
     const ext = s.l.site ? Math.max(60, siteExtent(tiles)) : 0;
-    const zoom = ext ? clampZoom((0.38 * bodyR()) / ext) : Math.max(view.current.zoom, 0.9);
+    // a bare spot: the ground some 60 km around it, to see what it lies in
+    const zoom = ext ? clampZoom((0.38 * bodyR()) / ext) : s.l.pt ? clampZoom((0.38 * bodyR()) / 60_000) : Math.max(view.current.zoom, 0.9);
     flyTo({ lat0: Math.max(-89, Math.min(89, s.ll.lat)), lon0: s.ll.lon, zoom });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invalidate]);
@@ -608,6 +612,14 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
     invalidate();
   };
 
+  /** the spot under a point of the view (pixels from its top left), with the height of the ground there */
+  const markAt = (x: number, y: number) => {
+    const ll = globeInverse(globeCam(view.current, flat()), (x - size.current.w / 2) / R(), -(y - size.current.h / 2) / R());
+    if (!ll) return;
+    const a = T.current ? altAt(T.current, ll.lat, ll.lon) : 0;
+    P.current.onMark?.(ll.lat, ll.lon, T.current?.m.sea ? Math.max(0, a) : a);
+  };
+
   return (
     <div className={`relative min-h-0 overflow-hidden bg-void ${props.className ?? ""}`}>
       <canvas ref={glCanvas} aria-hidden className="absolute inset-0 h-full w-full" />
@@ -631,13 +643,15 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           else if (e.key === "+" || e.key === "=") { zoomBy(1.5); invalidate(); }
           else if (e.key === "-" || e.key === "_") { zoomBy(1 / 1.5); invalidate(); }
           else if (e.key === "0") flyTo({ zoom: HOME_ZOOM, head: 0, tilt: 0 });
-          else if (e.key === "Escape") P.current.onPick("");
+          else if (P.current.onMark && e.key === "Enter") markAt(size.current.w / 2, size.current.h / 2);
+          else if (e.key === "Escape" && !P.current.onMark) P.current.onPick("");
           else if (e.key === "Enter" && hover.current) P.current.onPick(hover.current);
           else return;
           e.preventDefault();
         }}
         onContextMenu={(e) => e.preventDefault()}
         onDoubleClick={(e) => {
+          if (P.current.onMark) return;
           const r = e.currentTarget.getBoundingClientRect();
           const ll = globeInverse(globeCam(view.current, flat()), (e.clientX - r.left - r.width / 2) / R(), (r.height / 2 - (e.clientY - r.top)) / R());
           if (ll) flyTo({ lat0: Math.max(-89, Math.min(89, ll.lat)), lon0: ll.lon, zoom: clampZoom(view.current.zoom * 2.5) });
@@ -677,13 +691,13 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
             return;
           }
           const x = e.clientX - rect.left, y = e.clientY - rect.top;
-          const id = pick(x, y, e.pointerType !== "mouse");
+          const id = P.current.onMark ? "" : pick(x, y, e.pointerType !== "mouse");
           if (id !== hover.current) {
             const o = id && e.pointerType === "mouse" ? drawn.current.find((d) => d.id === id) : undefined;
             setTipAt(o ? { id, x: o.x, y: o.y } : null);
           }
           hover.current = id;
-          e.currentTarget.style.cursor = id ? "pointer" : "grab";
+          e.currentTarget.style.cursor = P.current.onMark ? "crosshair" : id ? "pointer" : "grab";
           const rad = R();
           const ll = globeInverse(globeCam(view.current, flat()), (x - size.current.w / 2) / rad, -(y - size.current.h / 2) / rad);
           const name = id ? P.current.sites.find((s) => s.l.id === id)?.l.n : "";
@@ -707,6 +721,7 @@ export const SurfaceCanvas = forwardRef<CanvasHandle, Props>(function SurfaceCan
           }
           if (!d || d.moved || e.button !== 0) return;
           const rect = e.currentTarget.getBoundingClientRect();
+          if (P.current.onMark) { markAt(e.clientX - rect.left, e.clientY - rect.top); return; }
           const id = pick(e.clientX - rect.left, e.clientY - rect.top, e.pointerType !== "mouse");
           if (id) P.current.onPick(id);
         }}

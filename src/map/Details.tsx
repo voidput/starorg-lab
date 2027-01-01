@@ -1,5 +1,5 @@
 // Detail panel for the selected place: what it is, where, its zones, mining, UEX terminals and children.
-import { Globe2, LocateFixed } from "lucide-react";
+import { BookmarkPlus, Check, Globe2, Link2, LocateFixed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { amenityId } from "./amenities.ts";
 import type { Index, Loc } from "./data.ts";
@@ -13,6 +13,8 @@ import { snapDate, termLabel } from "./trade.ts";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tag } from "../ui/Tag.tsx";
+import { TextInput } from "../ui/TextInput.tsx";
+import { MAX_POINT_NAME } from "./point.ts";
 import { CodexLink } from "../ui/CodexLink.tsx";
 import { SectionHeading } from "../ui/SectionHeading.tsx";
 import { CODEX_NEEDS } from "../shared/codexLink.ts";
@@ -38,7 +40,7 @@ function Fact({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
-export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inSurface, hasRelief }: {
+export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inSurface, hasRelief, point }: {
   ix: Index; id: string;
   /** amenity ids ringed on the map right now */
   am: string[];
@@ -52,6 +54,8 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   inSurface: string;
   /** the body has a height map to show, even with no places on it */
   hasRelief?(id: string): boolean;
+  /** the selected place is a waypoint: its name as typed, the link to share it, and whether this browser keeps it */
+  point?: { name: string; onName(name: string): void; onCopy(): void; copied: boolean; saved: boolean; full: boolean; onSave(): void; onRemove(): void };
 }) {
   const [allKids, setAllKids] = useState(false);
   const l = ix.byId.get(id);
@@ -63,7 +67,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   const terms = ix.termsAt.get(id) ?? [];
   const placed = ix.world.has(id) || (l.k === "belt" && !!l.ring);
   const isBody = l.k === "planet" || l.k === "moon";
-  const surfaceKids = isBody ? ix.D.locations.filter((x) => x.tw === id).length : 0;
+  const surfaceKids = isBody ? ix.D.locations.filter((x) => x.tw === id && !x.pt).length : 0;
   const R = l.body?.radius ?? (isBody ? l.r : undefined);
   const by = minesBy(mines);
   const harvest = mines.flatMap((p) => (Array.isArray(p.harv) ? p.harv : []));
@@ -71,11 +75,11 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
   const uex = ix.D.uex;
   // a surface site (map-sites.json): what it is comes from its category, not the star map type
   const site = l.site;
-  const kindLabel = site ? catOf(site.c).one : KIND_LABEL[l.k];
+  const kindLabel = site ? catOf(site.c).one : l.pt ? "Waypoint" : KIND_LABEL[l.k];
   const tiles = site ? tilesOf(ix, l) : [];
   const region = site ? regionOf(ix, l) : undefined, cluster = site ? clusterOf(ix, l) : undefined;
   const mates = site ? clusterMates(ix, l) : [];
-  const ll = site && l.loc && l.tw ? latLon(l.loc, ix.byId.get(l.tw)?.body?.radius ?? ix.byId.get(l.tw)?.r ?? 0) : undefined;
+  const ll = (site || l.pt) && l.loc && l.tw ? latLon(l.loc, ix.byId.get(l.tw)?.body?.radius ?? ix.byId.get(l.tw)?.r ?? 0) : undefined;
   // a spot on the ground can be handed to StarOrg Codex
   const twR = l.tw ? ix.byId.get(l.tw)?.body?.radius ?? ix.byId.get(l.tw)?.r ?? 0 : 0;
   const ground = l.tw && l.loc && !inOrbit(l.k, latLon(l.loc, twR).alt) ? { body: l.tw, loc: l.loc } : undefined;
@@ -115,6 +119,18 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
           {l.tw && l.loc && inSurface !== l.tw && <Button size="xs" icon={<Globe2 aria-hidden className="h-3.5 w-3.5" />} onClick={() => onSurface(l.tw!, id)}>On the surface</Button>}
           {ground && <CodexLink key={id} body={ground.body} loc={ground.loc} name={l.n} ch={ix.D.channel} sel={id} />}
         </div>
+        {point && (
+          <div className="mt-2 flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1 text-xs text-muted">Name of the waypoint
+              <TextInput size="sm" value={point.name} maxLength={MAX_POINT_NAME} placeholder="Waypoint" onChange={(e) => point.onName(e.target.value)} />
+            </label>
+            <Button size="sm" variant="primary" icon={point.copied ? <Check aria-hidden className="h-3.5 w-3.5" /> : <Link2 aria-hidden className="h-3.5 w-3.5" />} onClick={point.onCopy}>{point.copied ? "Link copied" : "Copy link to this waypoint"}</Button>
+            {point.saved
+              ? <Button size="sm" variant="ghost" icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />} onClick={point.onRemove}>Remove waypoint</Button>
+              : <Button size="sm" disabled={point.full} icon={<BookmarkPlus aria-hidden className="h-3.5 w-3.5" />} onClick={point.onSave}>{point.full ? "Your waypoint list is full" : "Save to my waypoints"}</Button>}
+            <p className="m-0 text-xs text-muted">Placed by hand, not from the game files. {point.saved ? "Saved in this browser only." : "Not saved yet."}</p>
+          </div>
+        )}
         {ground && <p className="mt-1 mb-0 text-xs text-muted">{CODEX_NEEDS} If nothing opens, copy the link and paste it on its Navigation page.</p>}
       </div>
       {desc && <p className="m-0 text-[13px] leading-relaxed whitespace-pre-line text-fg/85">{desc}</p>}
@@ -123,7 +139,7 @@ export function Details({ ix, id, am, onAmenity, onSelect, onFly, onSurface, inS
         {region && <Fact k="Region">{region.n}{region.b ? ` (${region.b})` : ""}</Fact>}
         {cluster?.n && <Fact k="Cluster">{cluster.n}</Fact>}
         {ll && <Fact k="Lat / long">{fmtLatLon(ll.lat, ll.lon, 3)}</Fact>}
-        {ll && <Fact k="Altitude">{fmtDist(ll.alt)} over the mean radius</Fact>}
+        {ll && <Fact k="Altitude">{fmtDist(Math.abs(ll.alt))} {Math.round(ll.alt) < 0 ? "under" : "over"} the mean radius</Fact>}
         {site?.pad && <Fact k="Largest pad">{site.pad} m</Fact>}
         {(site?.loot?.holder || site?.fac) && <Fact k="Held by">{site.loot?.holder ? `${site.loot.holder.n}${site.loot.holder.h ? ` (${site.loot.holder.h.toLowerCase()} by default)` : ""}` : site.fac}</Fact>}
         {site?.az && <Fact k="Armistice">no weapons, melee, takedowns, self-destruct</Fact>}

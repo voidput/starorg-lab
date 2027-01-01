@@ -15,7 +15,7 @@ export function HoverCard({ ix, id }: { ix: Index; id: string }) {
   return (
     <div className="w-max max-w-[19rem] rounded-md border border-line bg-card/95 px-2.5 py-2 text-xs shadow-lg backdrop-blur-sm">
       <div className="flex flex-wrap items-center gap-1">
-        <Tag tone="info">{h.site?.what ?? KIND_LABEL[h.kind]}</Tag>
+        <Tag tone="info">{ix.byId.get(id)?.pt ? "Waypoint" : h.site?.what ?? KIND_LABEL[h.kind]}</Tag>
         {h.site?.guildHall && <Tag tone="orange">guild hall</Tag>}
         {h.site?.armistice && <Tag tone="nominal">armistice</Tag>}
         {!!h.site?.comps && <Tag tone="info">{h.site.comps} component slots</Tag>}

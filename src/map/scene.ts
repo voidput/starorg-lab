@@ -19,12 +19,14 @@ export const shown = (l: Loc, layers: Set<LayerId>, hid: boolean, cats?: Set<str
   layers.has(LAYER_OF[l.k]) && (!l.h || hid || ALWAYS.has(l.k)) && (!l.site || !cats || cats.has(l.site.c));
 
 /** label priority of a place: surface sites rank by what they are (hubs first, unnamed markers last) */
-export const prioOf = (l: Loc) => (l.site ? sitePrio(l.site) : PRIO[l.k]);
+export const prioOf = (l: Loc) => (l.pt ? 2 : l.site ? sitePrio(l.site) : PRIO[l.k]);
 
 /** a system's places that pass the filters and have somewhere to be drawn */
 export function systemScene(ix: Index, sys: SystemId, layers: Set<LayerId>, hid: boolean, keep: Set<string> = new Set(), cats?: Set<string>): { l: Loc; p: Vec3 }[] {
   const out: { l: Loc; p: Vec3 }[] = [];
   for (const l of ix.bySystem.get(sys) ?? []) {
+    // waypoints lie on a globe: here they would only hide it
+    if (l.pt && !keep.has(l.id)) continue;
     // surface sites: only the hubs here (1,700 dots on one planet say nothing); the surface view draws them all
     if (!keep.has(l.id) && (!shown(l, layers, hid, cats) || (l.site && !siteInSystemView(l.site)))) continue;
     const p = ix.world.get(l.id) ?? (l.k === "belt" && l.ring ? ix.world.get(ix.star.get(sys)?.id ?? "") : undefined);
@@ -73,7 +75,7 @@ export function unplacedUnder(ix: Index, bodyId: string): Loc[] {
 /** layer counts for a system (what the toggles show) */
 export function layerCounts(ix: Index, sys: SystemId, hid: boolean): Record<LayerId, number> {
   const out = Object.fromEntries(LAYERS.map((l) => [l.id, 0])) as Record<LayerId, number>;
-  for (const l of ix.bySystem.get(sys) ?? []) if (!l.site && (!l.h || hid || ALWAYS.has(l.k))) out[LAYER_OF[l.k]]++;
+  for (const l of ix.bySystem.get(sys) ?? []) if (!l.site && !l.pt && (!l.h || hid || ALWAYS.has(l.k))) out[LAYER_OF[l.k]]++;
   out.om = (ix.bySystem.get(sys) ?? []).filter((l) => (l.k === "planet" || l.k === "moon") && l.ob && ix.world.has(l.id)).length * 6;
   return out;
 }
@@ -88,15 +90,15 @@ export function searchOptions(ix: Index, sys: SystemId, hid: boolean): { value: 
   const order = Object.values(GROUP).filter((g, i, a) => a.indexOf(g) === i);
   return (ix.bySystem.get(sys) ?? [])
     .filter((l) => (!l.h || hid || ALWAYS.has(l.k)) && !l.site?.g)
-    .map((l) => ({ value: l.id, label: labelOf(ix, l), group: GROUP[l.k] ?? "Other", prio: prioOf(l) }))
+    .map((l) => ({ value: l.id, label: labelOf(ix, l), group: l.pt ? "My waypoints" : GROUP[l.k] ?? "Other", prio: prioOf(l) }))
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.prio - b.prio || a.label.localeCompare(b.label))
     .map(({ value, label, group }) => ({ value, label, group }));
 }
 
-/** where a globe opens: the selected site, else the first landing zone, else the sites' mean longitude */
+/** where a globe opens: the selected site, else a waypoint, else the first landing zone, else the sites' mean longitude */
 export function globeStart(sites: Site[], sel: string): { lat: number; lon: number } {
   const ground = sites.filter((s) => !s.orbit);
-  const pick = ground.find((s) => s.l.id === sel) ?? ground.find((s) => s.l.k === "lz");
+  const pick = ground.find((s) => s.l.id === sel) ?? ground.find((s) => s.l.pt) ?? ground.find((s) => s.l.k === "lz");
   if (pick) return { lat: Math.max(-60, Math.min(60, pick.ll.lat)), lon: pick.ll.lon };
   if (!ground.length) return { lat: 20, lon: 0 };
   let x = 0, y = 0;

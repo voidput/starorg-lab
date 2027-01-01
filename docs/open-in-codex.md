@@ -1,14 +1,15 @@
 ---
 title: Open in Codex
 tags: [codex, map, daylight, links]
-updated: 2026-12-25
+updated: 2027-01-01
 ---
 
 # Open in Codex
 
 Places on a planet or moon carry two buttons: **Open in Codex** hands the place to the StarOrg Codex app, **Copy** copies
 the same link to paste on Codex's Navigation page. They are in the map's details panel (places and regions) and on each
-row of the Daylight page. Places in orbit or open space have none.
+row of the Daylight page. Places in orbit or open space have none. A bare spot has them too: see
+[A link to any spot](map-surface-sites.md#a-link-to-any-spot).
 
     starorg-codex://nav/go?v=1&body=Nyx1&loc=-861870,164967,488168&n=Western%20Expanse
 
