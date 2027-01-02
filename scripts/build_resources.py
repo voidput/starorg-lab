@@ -13,6 +13,8 @@ Sources: parsed sc-gamedata datasets only (no raw records), so CI can bake from 
 - the rock calculator's mining gear ("gear": ship heads, modules, gadgets, ships with head seats), from
   game-weapons, game-strings-english, game-item-tags, game-ships, game-mining and game-blueprints: see
   scripts/mining_gear.py. Left out (null) when one of them is missing.
+- data/game-bodies.json and scripts/data/mining-areas*.json (scripts/build_mining_areas.py, from raw records): what
+  spawns where on each planet ("planets"): see scripts/mining_planets.py.
 
 What is worked out here (each one an estimate the page marks as such):
 - share of rolls at 700 or more: integer rolls on a normal curve cut to the curve's range;
@@ -38,6 +40,7 @@ import re
 from pathlib import Path
 
 from mining_gear import bake_gear
+from mining_planets import PLANT_NAMES, PLANTS, build_planets
 
 ROOT = Path(__file__).resolve().parent.parent
 GAMEDATA = Path(os.environ.get("SC_GAMEDATA") or ROOT.parent / "sc-gamedata")
@@ -47,7 +50,7 @@ CHANNELS = {
 }
 PAGE = "resources"
 REQUIRED = ("game-commodities", "game-mining-spawns")
-OPTIONAL = ("game-mining", "game-refining", "game-weapons", "game-strings-english", "game-item-tags", "game-ships", "game-blueprints")
+OPTIONAL = ("game-mining", "game-refining", "game-weapons", "game-strings-english", "game-item-tags", "game-ships", "game-blueprints", "game-bodies")
 MAX_BYTES = 2 * 1024 * 1024
 HIGH_QUALITY = 700
 
@@ -430,12 +433,23 @@ def bake(data: Path, channel: str, prev: dict | None = None) -> dict:
                for p in rdoc.get("processes") or []]
     methods.sort(key=lambda p: (-(p["ranks"][0] or 0), p["ranks"][1] or 0, p["name"]))
 
+    # ---- planets: what spawns on each body and belt, by biome
+    def plant_of(name: str) -> tuple[str, str | None]:
+        r = by_name.get(PLANTS.get(name, name).lower())
+        return (display(r), r["name"]) if r else (PLANT_NAMES.get(name, name.capitalize()), None)
+
+    areas_file = ROOT / "scripts" / "data" / f"mining-areas{CHANNELS[channel][2]}.json"
+    areas = load(areas_file) if areas_file.exists() else None
+    planets = build_planets(sdoc, docs.get("game-bodies"), areas, minerals, plant_of,
+                            lambda o: ORE_ALIASES.get(ore_core(o), ore_core(o)), place_label)
+
     doc = {
         "channel": channel, "build": build, "extracted": cdoc.get("_extracted"),
         "counts": {"minerals": len(minerals), "places": sum(len(m["places"]) for m in minerals), "spots": sum(len(m["spots"]) for m in minerals),
                    "resources": len(rows), "physics": physics, "refining": "game-refining" in docs},
         "minerals": minerals, "resources": rows, "damage": damage, "methods": methods,
         "gear": bake_gear(docs, prev),
+        "planets": planets, "areasBuild": (areas or {}).get("build"),
     }
     bad = [(p, s[:80]) for p, s in walk_strings(doc) if RAW_TOKEN.search(s) or "<EM" in s or s.startswith("@")]
     if bad:
@@ -446,6 +460,8 @@ def bake(data: Path, channel: str, prev: dict | None = None) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--channel", choices=sorted(CHANNELS), default="live")
+    ap.add_argument("--planets-only", action="store_true", help="change only the planets of the file as it is (a dev machine's "
+                    "datasets carry item descriptions the published dumps leave out)")
     args = ap.parse_args()
     data_dir, label, suffix = CHANNELS[args.channel]
     data = GAMEDATA / data_dir
@@ -459,6 +475,10 @@ def main() -> None:
     except (OSError, ValueError):
         prev = None
     doc = bake(data, args.channel, prev)
+    if args.planets_only:
+        if not prev or prev.get("build") != doc["build"] or prev.get("minerals") != doc["minerals"]:
+            raise SystemExit(f"{out.relative_to(ROOT)} is another build or has other minerals: bake it whole")
+        doc = {**prev, "planets": doc["planets"], "areasBuild": doc["areasBuild"]}
     text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
     size = len(text.encode())
     if size > MAX_BYTES:

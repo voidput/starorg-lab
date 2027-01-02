@@ -2,6 +2,7 @@
 // list rows, search, filters, sorts, labels and the links in and out. The rules are the StarOrg Codex app's
 // (its Commodities screen, Mining and Commodities tabs). No DOM: node tests import this. Guide:
 // docs/mining-and-resources.md.
+import { normalizePlanets, type Planet } from "./planets.ts";
 
 /** [shown value, estimated share of rolls (null: not known), first roll, last roll] */
 export type Step = [shown: number, share: number | null, start: number, end: number];
@@ -60,6 +61,10 @@ export interface ResourcesData {
   channel: string; build: string | null; extracted?: string;
   counts: { minerals: number; places: number; spots: number; resources: number; physics: boolean; refining: boolean };
   minerals: Mineral[]; resources: Resource[]; damage: Damage[]; methods: Method[];
+  /** what spawns on each body and belt, by biome (planets.ts); absent in files baked before it */
+  planets?: Planet[];
+  /** game build the biome rules were read from */
+  areasBuild?: string | null;
 }
 
 export function isResourcesData(j: unknown): j is ResourcesData {
@@ -126,6 +131,7 @@ export function normalizeResourcesData(j: unknown): ResourcesData | null {
   const count = (k: string, def: number) => (typeof c[k] === "number" && Number.isFinite(c[k]) ? (c[k] as number) : def);
   return {
     ...j, channel: typeof j.channel === "string" ? j.channel : "", build: str(j.build) ? j.build : null, minerals, resources,
+    planets: normalizePlanets(j.planets), areasBuild: str(j.areasBuild) ? j.areasBuild : null,
     counts: {
       minerals: count("minerals", minerals.length), places: count("places", minerals.reduce((a, m) => a + m.places.length, 0)),
       spots: count("spots", minerals.reduce((a, m) => a + m.spots.length, 0)), resources: count("resources", resources.length),

@@ -1,0 +1,315 @@
+{
+ "build": "5.0.205.51942",
+ "presets": 47,
+ "areas": {
+  "pyro1": [
+   {
+    "name": "Deserts",
+    "all": 1.0,
+    "scenery": [
+     "angular_weathered_01",
+     "angular_weathered_02",
+     "fractured_sharp_01",
+     "hoodoos_eroded_01",
+     "dried_lava_cells_01",
+     "angler_fern_01_a",
+     "angler_fern_01_b"
+    ],
+    "mods": {
+     "plant_decari": 0.0,
+     "plant_fotia": 0.0
+    }
+   }
+  ],
+  "pyro2": [
+   {
+    "name": "Deserts",
+    "all": 1.0,
+    "scenery": [
+     "succulent_desert_bleached_01",
+     "succulent_desert_bleached_02",
+     "succulent_desert_bleached_03",
+     "succulent_desert_bleached_04",
+     "succulent_desert_bleached_05",
+     "succulent_desert_bleached_06",
+     "succulent_desert_rocks_01"
+    ],
+    "mods": {
+     "plant_pingala": 0.0
+    }
+   },
+   {
+    "name": "DeadSavannah",
+    "all": 1.0,
+    "scenery": [
+     "smooth_canyons_01",
+     "smooth_canyons_02"
+    ],
+    "mods": {
+     "plant_pingala": 0.0
+    }
+   }
+  ],
+  "pyro3": [
+   {
+    "name": "Coastline",
+    "all": 1.0,
+    "scenery": [
+     "blobs_crumbly_01"
+    ],
+    "mods": {}
+   }
+  ],
+  "stanton1": [
+   {
+    "name": "Deserts",
+    "all": 1.0,
+    "scenery": [
+     "hurston_generic_desert_01",
+     "hurston_generic_desert_02",
+     "mining_pit_manmade_01",
+     "mining_pit_vegetation_01",
+     "baobab_socotra_trees_01",
+     "baobab_trees_01"
+    ],
+    "mods": {
+     "plant_prota": 0.0,
+     "plant_pitambu": 0.0,
+     "plant_goldenmedmon": 0.0,
+     "plant_revenant": 2.0,
+     "scrap_compboard": 0.0
+    }
+   },
+   {
+    "name": "Trash",
+    "all": 1.0,
+    "scenery": [
+     "hurston_trash_dense_01",
+     "trash_dump_01",
+     "trash_dump_02",
+     "trash_dump_03",
+     "trash_dump_04",
+     "trash_dump_05"
+    ],
+    "mods": {
+     "plant_prota": 0.0,
+     "plant_pitambu": 0.0,
+     "plant_goldenmedmon": 0.0,
+     "plant_revenant": 0.0,
+     "plant_degnous": 0.0,
+     "groundvehiclemining_glacosite": 0.0,
+     "groundvehiclemining_feynmaline": 0.0,
+     "fpsmining_hadanite": 0.0,
+     "fpsmining_aphorite": 0.0,
+     "fpsmining_dolivine": 0.0,
+     "scrap_compboard": 2.0,
+     "mining_common_aluminum": 0.0,
+     "mining_common_tin": 0.0,
+     "mining_epic_ouratite": 0.0,
+     "mining_legendary_quantainium": 0.0
+    }
+   },
+   {
+    "name": "Savanna",
+    "all": 1.0,
+    "scenery": [
+     "hurston_savanna_01",
+     "hurston_savanna_forest_01",
+     "hurston_savanna_grassland_dry_01",
+     "savanna_shrubland_01",
+     "savanna_shrubland_02",
+     "savanna_shrubland_03",
+     "savanna_shrubland_04",
+     "savanna_shrubland_05",
+     "hurston_savannah_woodland_01",
+     "hurston_savannah_woodland_02",
+     "savanna_vegetation_mix_01"
+    ],
+    "mods": {
+     "plant_prota": 0.0,
+     "scrap_compboard": 0.0,
+     "plant_degnous": 0.0,
+     "plant_pitambu": 2.0,
+     "plant_goldenmedmon": 2.0,
+     "plant_revenant": 2.0
+    }
+   },
+   {
+    "name": "Acidic",
+    "all": 1.0,
+    "scenery": [
+     "hurston_acidic_dried_geyser_02",
+     "hurston_acidic_dried_geyser_01",
+     "hurston_acidic_dried_geyser_03",
+     "hurston_acidic_dried_pools_01",
+     "hurston_acidic_geysers_aged_01",
+     "hurston_acidic_geysers_fresh_01",
+     "hurston_acidic_dried_sparse_01"
+    ],
+    "mods": {
+     "plant_prota": 2.0,
+     "plant_pitambu": 0.0,
+     "plant_goldenmedmon": 0.0,
+     "plant_revenant": 0.0,
+     "scrap_compboard": 0.0,
+     "mining_common_aluminum": 0.0,
+     "mining_common_tin": 0.0,
+     "mining_epic_ouratite": 0.0,
+     "mining_legendary_quantainium": 0.0
+    }
+   },
+   {
+    "name": "Polluted",
+    "all": 0.0,
+    "scenery": [
+     "desert_polluted_shrubland_01",
+     "desert_polluted_shrubland_02",
+     "desert_polluted_succulents_01",
+     "desert_polluted_succulents_02",
+     "desert_polluted_succulents_03",
+     "desert_polluted_succulents_04",
+     "desert_polluted_boulders_01"
+    ],
+    "mods": {
+     "scrap_compboard": 0.0,
+     "plant_degnous": 0.0
+    }
+   },
+   {
+    "name": "Coastline",
+    "all": 4.0,
+    "scenery": [
+     "harvestable_degnous_root_01"
+    ],
+    "mods": {
+     "plant_degnous": 2.0
+    }
+   }
+  ],
+  "stanton1a": [
+   {
+    "name": "Acidic",
+    "all": 1.0,
+    "scenery": [
+     "acidic_pools_01",
+     "acidic_pools_02",
+     "acidic_pools_03",
+     "acidic_geyser_01",
+     "acidic_geyser_02",
+     "acidic_geyser_03"
+    ],
+    "mods": {
+     "mining_common_aluminum": 0.0,
+     "mining_common_tin": 0.0,
+     "mining_common_hephaestanite": 0.0,
+     "mining_common_corundum": 0.0,
+     "mining_epic_ouratite": 0.0,
+     "mining_legendary_quantainium": 0.0
+    }
+   }
+  ],
+  "stanton4": [
+   {
+    "name": "Obsidian",
+    "all": 1.0,
+    "scenery": [
+     "obsidian_set_a_01",
+     "obsidian_set_a_02",
+     "obsidian_set_a_03",
+     "obsidian_set_a_04",
+     "pole_rocks_01",
+     "angular_concave_02_a"
+    ],
+    "mods": {
+     "groundvehiclemining_beradom": 0.0,
+     "groundvehiclemining_glacosite": 0.0,
+     "groundvehiclemining_feynmaline": 0.0,
+     "fpsmining_aphorite": 0.0,
+     "fpsmining_dolivine": 0.0,
+     "fpsmining_janalite": 0.0,
+     "plant_sunsetberry": 0.0,
+     "plant_pitambu": 0.0,
+     "plant_goldenmedmon": 0.0,
+     "mining_common_iron": 0.0,
+     "mining_common_ice": 0.0,
+     "mining_common_hephaestanite": 0.0,
+     "mining_legendary_quantainium": 0.0
+    }
+   },
+   {
+    "name": "Snow",
+    "all": 1.0,
+    "scenery": [
+     "mountain_rocks_snow_01",
+     "mountain_rocks_snow_02",
+     "mountain_rocks_snow_03",
+     "snow_mound_02",
+     "snow_pile_01",
+     "snow_bush_01",
+     "taiga_spruce_snow_med_01",
+     "taiga_spruce_snow_dead_01",
+     "taiga_spruce_snow_heavy_01",
+     "pole_rocks_01",
+     "round_smooth_03_ice_a",
+     "ice_berg_01",
+     "taiga_birch_snow_01",
+     "angular_weathered_01_snow_a",
+     "corylus_snow_spruce_dead_a",
+     "spruce_snow_med_01",
+     "spruce_forest_frozen_cluster_snowy_01",
+     "spruce_forest_frozen_cluster_snowy_02",
+     "spruce_forest_frozen_cluster_snowy_03",
+     "microtech_frozen_geysers_01",
+     "spruce_forest_frozen_cluster_01",
+     "empty",
+     "taiga_spruce_snow_01",
+     "birch_snow_dead_shrub_a",
+     "spruce_snow_heavy_01",
+     "round_smooth_03_ice_b",
+     "coast_ice_01",
+     "tundra_snow_dense_01",
+     "tundra_snow_dense_02",
+     "tundra_snow_dense_03",
+     "tundra_snow_sparse_01",
+     "tundra_snow_sparse_01_birch_01",
+     "tundra_snow_sparse_02",
+     "tundra_snow_sparse_03"
+    ],
+    "mods": {
+     "plant_goldenmedmon": 0.0,
+     "plant_pitambu": 0.0
+    }
+   },
+   {
+    "name": "Tundra",
+    "all": 1.0,
+    "scenery": [
+     "tundra_cotton_grassland_01",
+     "tundra_grassland_01",
+     "tundra_roots_01",
+     "tundra_fireweed_01",
+     "tundra_rocks_01",
+     "daisy_field_01",
+     "spruce_lush_angular_smooth_01_a",
+     "petrified_roots_grass_a",
+     "corylus_bushes_green_01"
+    ],
+    "mods": {
+     "plant_goldenmedmon": 0.0,
+     "plant_pitambu": 0.0,
+     "plant_sunsetberry": 0.0
+    }
+   },
+   {
+    "name": "Rivers",
+    "all": 50.0,
+    "scenery": [
+     "stanton4rivers"
+    ],
+    "mods": {
+     "plant_goldenmedmon": 0.0
+    }
+   }
+  ]
+ }
+}
