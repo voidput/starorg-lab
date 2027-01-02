@@ -5,8 +5,8 @@
 import type { SortDir } from "../ui/sort.ts";
 import { KIND_IDS, MINERAL_SORT, ONLY_IDS, RESOURCE_SORT, SYSTEMS } from "./data.ts";
 
-export type Tab = "mining" | "resources" | "refining" | "calc";
-export const TABS: readonly Tab[] = ["mining", "resources", "refining", "calc"];
+export type Tab = "mining" | "planets" | "resources" | "refining" | "calc";
+export const TABS: readonly Tab[] = ["mining", "planets", "resources", "refining", "calc"];
 /** Refining tab: the whole matrix, one ore's refineries, or one refinery's ores */
 export type RefView = "matrix" | "ore" | "ref";
 export const REF_VIEWS: readonly RefView[] = ["matrix", "ore", "ref"];
@@ -22,6 +22,8 @@ export interface ResourcesState {
   dir: SortDir;
   /** open mineral: its id, or anything findMineral reads (a resource record, an ore key) */
   m: string;
+  /** Planets: the body or belt shown (its key, Stanton1 = Hurston; "" = the first that matches) */
+  p: string;
   /** Resources: groups (any of), "only" chips (all of), sort */
   group: string[];
   only: string[];
@@ -48,7 +50,7 @@ export interface ResourcesState {
 }
 
 export const DEFAULT: ResourcesState = {
-  channel: "live", tab: "mining", q: "", kind: [], sys: [], sort: "name", dir: 1, m: "", group: [], only: [], rsort: "group", rdir: 1, r: "", rv: "matrix", ore: "", ref: "",
+  channel: "live", tab: "mining", q: "", kind: [], sys: [], sort: "name", dir: 1, m: "", p: "", group: [], only: [], rsort: "group", rdir: 1, r: "", rv: "matrix", ore: "", ref: "",
   ships: [], seats: [], gad: "", mass: null, rres: null, rinst: null, sg: false, rm: "", comp: [],
 };
 
@@ -101,6 +103,7 @@ export function parseState(search: string): ResourcesState {
     sort: sort in MINERAL_SORT ? sort : DEFAULT.sort,
     dir: dirOf(q.get("dir"), DEFAULT.dir),
     m: ID.test(m) ? m : "",
+    p: ID.test((q.get("p") ?? "").trim()) ? (q.get("p") ?? "").trim() : "",
     group: list(q, "group").filter((g) => g.length <= 40).slice(0, 12),
     only: ONLY_IDS.filter((o) => only.includes(o)),
     rsort: rsort in RESOURCE_SORT ? rsort : DEFAULT.rsort,
@@ -132,6 +135,7 @@ export function toQuery(st: ResourcesState): string {
   if (st.sort !== DEFAULT.sort) q.set("sort", st.sort);
   if (st.dir !== DEFAULT.dir) q.set("dir", st.dir > 0 ? "asc" : "desc");
   if (st.m) q.set("m", st.m);
+  if (st.p && st.tab === "planets") q.set("p", st.p);
   if (st.group.length) q.set("group", st.group.join(","));
   if (st.only.length) q.set("only", ONLY_IDS.filter((o) => st.only.includes(o)).join(","));
   if (st.rsort !== DEFAULT.rsort) q.set("rsort", st.rsort);
@@ -155,10 +159,10 @@ export function toQuery(st: ResourcesState): string {
 
 /** switching tabs: the Refining and Calculator tabs have no list, so the open mineral and resource are closed and
  *  the link names only what is on screen */
-export const tabPatch = (tab: Tab): Partial<ResourcesState> => (tab === "refining" || tab === "calc" ? { tab, m: "", r: "" } : { tab });
+export const tabPatch = (tab: Tab): Partial<ResourcesState> => (tab === "refining" || tab === "calc" || tab === "planets" ? { tab, m: "", r: "" } : { tab });
 
 /** a filter of the shown tab is on (what "Clear filters" clears; not the search) */
 export const isFiltered = (st: ResourcesState): boolean =>
-  (st.tab === "mining" ? st.kind.length > 0 || st.sys.length > 0 : st.tab === "resources" ? st.group.length > 0 || st.only.length > 0 : false);
+  (st.tab === "mining" ? st.kind.length > 0 || st.sys.length > 0 : st.tab === "planets" ? st.sys.length > 0 : st.tab === "resources" ? st.group.length > 0 || st.only.length > 0 : false);
 export const clearFilters = (st: ResourcesState): Partial<ResourcesState> =>
-  (st.tab === "mining" ? { kind: [], sys: [] } : st.tab === "resources" ? { group: [], only: [] } : {});
+  (st.tab === "mining" ? { kind: [], sys: [] } : st.tab === "planets" ? { sys: [] } : st.tab === "resources" ? { group: [], only: [] } : {});
