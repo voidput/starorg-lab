@@ -4,10 +4,12 @@ import { itemOf } from "../build/resolve.ts";
 import { baysOf, countsText, duration, largestBox, onlySize, pack, padOf, planOf, scu } from "../cargo/model.ts";
 import { Hardpoints } from "../loadout/Hardpoints.tsx";
 import { k, pct } from "../shared/format.ts";
+import { offersOf, useShops } from "../shared/shops.ts";
 import { dmgTotal } from "../ttkmodel.ts";
 import { Card, Note } from "../ui/Card.tsx";
 import { Combobox } from "../ui/Combobox.tsx";
 import { DataTable, type Column } from "../ui/DataTable.tsx";
+import { ShopList } from "../ui/ShopList.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import type { SortState } from "../ui/DataTable.tsx";
 import { TabList, TabPanel, type TabDef } from "../ui/Tabs.tsx";
@@ -107,6 +109,23 @@ function Paints({ looks, look, hull, name, channel, onWear }: { looks: Paint[]; 
   );
 }
 
+/** shops that sell and rent the ship (UEX reports) */
+function WhereToBuy({ r }: { r: ShipRow }) {
+  const shops = useShops(), x = shops?.ships[r.id];
+  if (!shops) return null;
+  const buy = offersOf(shops, x?.buy), rent = offersOf(shops, x?.rent);
+  return (
+    <Card id="s-buy" title="Where to buy" description={`In-game prices players reported to UEX for LIVE, as of ${shops.fetched}. Not game data.`}>
+      <div className="grid min-w-0 gap-x-8 gap-y-4 md:grid-cols-2">
+        <div className="min-w-0"><h3 className="m-0 mb-1 text-sm font-semibold text-fg">Buy</h3>
+          {buy.length ? <ShopList key={r.id} offers={buy} fetched={shops.fetched} label={`Shops selling the ${r.name}`} /> : <p className="m-0 text-sm text-muted">No shop is known to sell it.</p>}</div>
+        <div className="min-w-0"><h3 className="m-0 mb-1 text-sm font-semibold text-fg">Rent</h3>
+          {rent.length ? <ShopList key={r.id} offers={rent} fetched={shops.fetched} label={`Shops renting out the ${r.name}`} /> : <p className="m-0 text-sm text-muted">No shop is known to rent it out.</p>}</div>
+      </div>
+    </Card>
+  );
+}
+
 function Overview({ r, rows, peers, among, value, onPeers }: { r: ShipRow; rows: ShipRow[]; peers: ShipRow[]; among: string; value: Peers; onPeers: (p: Peers) => void }) {
   const { best, worst } = useMemo(() => standouts(r, peers), [r, peers]);
   const say = (x: Standout) => <li key={x.m.key} className="grid grid-cols-[minmax(0,1fr)_auto_5.5rem] items-baseline gap-x-3 border-b border-line-soft py-1.5 text-sm last:border-b-0"><span className="text-fg">{x.m.label}</span> <span className="font-mono font-semibold tabular-nums text-fg">{figure(x.m, x.p.value)}</span> <span className="text-right font-mono text-xs tabular-nums text-muted">{ordinal(x.p.place)} of {x.p.of}</span></li>;
@@ -125,6 +144,7 @@ function Overview({ r, rows, peers, among, value, onPeers }: { r: ShipRow; rows:
           </div>
         </div>
       </Card>
+      <WhereToBuy r={r} />
       <Grid>
         {GROUPS.map(([g, title]) => (
           <Card key={g} id={`s-${g}`} title={title}>
