@@ -30,7 +30,7 @@ rank by, and **Sold in shops** hides the rest. Ship pages have the same list for
 can be ordered by price.
 
 - Prices are in no game file. `public/shops.json` holds what players reported to UEX for LIVE, baked by
-  `npm run bake:shops` from a UEX snapshot (folder in `UEX_DATA`). CI keeps the baked file. The page names its date.
+  `npm run bake:shops` (or `npm run bake:shop-prices`, with a fresh copy) from a UEX snapshot (folder in `UEX_DATA`). CI keeps the baked file. The page names its date.
 - A report more than 90 days older than the snapshot is marked old.
 - Parts join on the record's uuid, ships on their name without the maker (four aliases in the script). Ground vehicles
   have no ship page, so their prices are not in the file.

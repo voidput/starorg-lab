@@ -4,6 +4,7 @@
 - [Open in Codex](open-in-codex.md)
 - [Hauling route](hauling-route.md)
 - [Cargo grids](cargo-grids.md)
+- [Shops](shops.md)
 - [Trade routes](trade-routes.md)
 - [Ship pages](ship-pages.md)
 - [My ships](my-ships.md)

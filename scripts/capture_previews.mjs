@@ -32,6 +32,7 @@ const SHOTS = {
   components: { url: "/components.html" },
   repair: { url: "/repair.html" },
   rrr: { url: "/rrr.html?carrier=RSI_Polaris&fleet=AEGS_Gladius:4,ANVL_Hornet_F7A_Mk2:2&dmg=75&n=2" },
+  shops: { url: "/shops.html?tab=list&aim=price&list=i77:4,i215,i517:6,i558:2,i1" },
   trade: { url: "/trade.html?ship=MISC_Hull_C&scu=4608&sys=Stanton" },
   cargo: { url: "/cargo.html?v=DRAK_Caterpillar,MISC_Freelancer_MAX", act: async (p) => { await p.waitForTimeout(800); } },
   kit: { url: "/kit.html", act: async (p) => { await tap(p, p.getByRole("button", { name: /load example kit/i }), 1500); } },

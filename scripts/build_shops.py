@@ -46,6 +46,20 @@ def records(o):
             yield from records(x)
 
 
+def shop_name(t: dict) -> tuple[str, str]:
+    """A UEX terminal's shop name without its place, and the place."""
+    place = next((t[k] for k in ("city_name", "displayname", "space_station_name", "outpost_name") if t.get(k)), t["name"])
+    name = t["name"]
+    # "Clothing Shop - ARC-L2": the place stands in its own column
+    short = [place, t.get("displayname") or "", place.replace(" ", ""), place.split(" ")[0]]
+    for s in short:
+        if s and name.lower().endswith(f" - {s}".lower()):
+            name = name[: -len(s) - 3]
+            break
+    # "Platinum Bay - Pyro Gateway (Nyx)": place and system are known
+    return re.sub(rf" - {re.escape(place)} \([^)]*\)$", "", name), place
+
+
 def main() -> int:
     need = [UEX / f"uex-{n}.json" for n in ("item-prices", "vehicle-prices", "terminals")]
     missing = [str(p) for p in need if not p.exists()]
@@ -62,16 +76,7 @@ def main() -> int:
     def shop(tid: int) -> int:
         if tid not in index:
             t = term[tid]
-            place = next((t[k] for k in ("city_name", "displayname", "space_station_name", "outpost_name") if t.get(k)), t["name"])
-            name = t["name"]
-            # "Clothing Shop - ARC-L2": the place stands in its own column
-            short = [place, t.get("displayname") or "", place.replace(" ", ""), place.split(" ")[0]]
-            for s in short:
-                if s and name.lower().endswith(f" - {s}".lower()):
-                    name = name[: -len(s) - 3]
-                    break
-            # "Platinum Bay - Pyro Gateway (Nyx)": place and system are known
-            name = re.sub(rf" - {re.escape(place)} \([^)]*\)$", "", name)
+            name, place = shop_name(t)
             index[tid] = len(shops)
             shops.append([name, place, t["star_system_name"], at.get(tid)])
         return index[tid]
