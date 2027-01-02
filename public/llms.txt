@@ -13,7 +13,7 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [Time to kill](https://lab.starorg.tools/ttk.html): Ship guns and missiles against a ship's shields, armour and hull; up to 8 builds side by side.
 - [Fire targets](https://lab.starorg.tools/fire.html): Which components start fires when destroyed, and the cheapest kill order to set a ship burning.
 - [Missiles & countermeasures](https://lab.starorg.tools/ordnance.html): Will a missile lock, can a decoy pull it, how many flares or noise a salvo costs.
-- [Loadout workbench](https://lab.starorg.tools/loadout.html): A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build.
+- [Loadout workbench](https://lab.starorg.tools/loadout.html): Swap a ship's parts, set its power pips and read what they add up to: DPS, shields, cooling, EM, IR, detection range, flight and quantum, with a link that reproduces the build.
 - [Ships](https://lab.starorg.tools/ship.html): A page for every ship (`?ship=<record id or name>`): guns, shields, speed, cargo, upkeep, its place among ships of its size the closest rivals, and the paints that fit it.
 - [Ship ranking](https://lab.starorg.tools/ranking.html): Every ship's stock build in one sortable table: DPS, shield, armour and hull.
 - [Component tier list](https://lab.starorg.tools/components.html): Ship components and guns of one size in tiers by any stat: power pips, cooling, shields, quantum speed, DPS, EM and IR, as found and at each crafted quality.
@@ -37,7 +37,7 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [ttk.json](https://lab.starorg.tools/ttk.json): Ships, guns, missiles, shields, armour and hull for the time-to-kill and ranking pages.
 - [fire.json](https://lab.starorg.tools/fire.json): Ship components, their health and fire behaviour, with the fire rules.
 - [ordnance.json](https://lab.starorg.tools/ordnance.json): Missiles, lock ranges, signatures and countermeasures.
-- [loadout.json](https://lab.starorg.tools/loadout.json): Ship hardpoints and the stock items fitted to them.
+- [loadout.json](https://lab.starorg.tools/loadout.json): Ship hardpoints, the stock items fitted to them, the sizes and items each slot takes, and power segments.
 - [repair.json](https://lab.starorg.tools/repair.json): Ship health pools, repair tools and canisters.
 - [rrr.json](https://lab.starorg.tools/rrr.json): Carriers, holds, fuel tanks, countermeasure and ordnance counts.
 - [cargo.json](https://lab.starorg.tools/cargo.json): Every ship's cargo grids: cells wide, long and high (one cell is 1.25 m, a 1 SCU box), how many of each, and the largest item each grid's record lists; each ship's bounding box; the auto-loading seconds and fee per box size; the game's landing pad sizes; the places whose star map record lists a freight elevator, a loading dock or docking; and for a ship with a module bay the modules that add cargo, with their grids (`mods`); and each ship's quantum drive as delivered (`qd`, `qdn`).

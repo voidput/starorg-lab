@@ -12,6 +12,9 @@ fetched snapshot the dumps do not carry:
 - data/game-fire.json: network (default power distribution, max power-to-coolant ratio)
 - data/uex-item-prices.json (LIVE, optional): "sold somewhere" per item. Missing (CI: the dumps carry none) = the
   store pool already baked in public/loadout.json is kept, as build_map.py keeps map-uex.json.
+- scripts/data/loadout-ports(-ptu).json (scripts/build_ports.py, needs the installed game, so CI uses the
+  committed file): slot size limits, the items a gun or missile slot takes, and each ship's engine segments. When it is
+  from another build the doc says so in portsBuild.
 Ship and gun ids come from build_fire.ship_plan / gun_plan so they match ttk.json; missile ids are ttk.json's.
 
 Slot keys (frozen: links and other pages join on them):
@@ -44,6 +47,7 @@ CHANNELS = {
     "ptu": ("data-ptu", "loadout-ptu.json", "PTU"),
 }
 TTK = {"live": "ttk.json", "ptu": "ttk-ptu.json"}
+PORTS = {"live": "loadout-ports.json", "ptu": "loadout-ports-ptu.json"}
 INDEX = ROOT / "public/loadout-channels.json"
 
 # slot category -> (game-ships loadout key, game-ship-components key, swappable in the workbench at all)
@@ -285,6 +289,34 @@ def network(fire: dict) -> dict:
     return {k: n[k] for k in ("defaultPowerDistribution", "maxPowerToCoolantRatio", "powerModifiers") if k in n}
 
 
+def merge_ports(channel: str, doc: dict) -> int:
+    """Add scripts/build_ports.py's limits, item lists and engine segments to the doc; ships with engine segments."""
+    p = ROOT / "scripts/data" / PORTS[channel]
+    extra = load(p) if p.exists() else {}
+    if not extra:
+        print(f"  note: no {p.name}: no slot limits or engine segments baked")
+        return 0
+    if extra["build"] != doc["build"]:
+        # limits rarely move between builds: the last known ones beat none, and the page names their build
+        print(f"  note: {p.name} is {extra['build']}, not {doc['build']}: run scripts/build_ports.py on a machine with the game")
+        doc["portsBuild"] = extra["build"]
+    doc["fits"] = extra["fits"]
+    bespoke = set(extra["bespoke"])
+    for xs in doc["items"].values():
+        for x in xs:
+            if x["id"] in bespoke:
+                x["bespoke"] = True
+    n = 0
+    for s in doc["ships"]:
+        e = extra["ships"].get(s["id"]) or {}
+        if e.get("engine"):
+            s["pools"]["engine"] = e["engine"]
+            n += 1
+        for x in s["slots"]:
+            x.update((e.get("slots") or {}).get(x["key"]) or {})
+    return n
+
+
 def write_index(channel: str, build: str | None) -> None:
     try:
         rows = {r["id"]: r for r in load(INDEX)}
@@ -326,13 +358,14 @@ def main() -> None:
     items = catalogue(comp_doc, sh, galias, obtain, store)
     doc = {"channel": args.channel, "build": build, "storeSource": store_src or None, "network": network(load(data / "game-fire.json")),
            "items": items, "ships": sh}
+    engines = merge_ports(args.channel, doc)
     text = json.dumps(doc, separators=(",", ":"))
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
     n_slots = sum(len(s["slots"]) for s in sh)
     print(f"{out.relative_to(ROOT)}: {len(sh)} ships, {n_slots} slots, "
           f"{', '.join(f'{len(v)} {k}' for k, v in items.items())}; store pool {sum(1 for v in items.values() for x in v if x['pool'].get('store'))}, "
-          f"{out.stat().st_size // 1024} KB ({label} {build})")
+          f"{engines} with engine segments, {out.stat().st_size // 1024} KB ({label} {build})")
     write_index(args.channel, build)
 
 

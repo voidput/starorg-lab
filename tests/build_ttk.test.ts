@@ -38,7 +38,7 @@ ok(eq(toTtkBuild(DS, forced, L)!.rows, stockRows(DS.live, DS.live.ships.find((s)
 ok(toTtkBuild(DS, stockBuild("live", "NOT_A_SHIP"), L) === null && toTtkBuild(DS, stockBuild("tech", G), L) === null, "unknown ship / channel -> null");
 
 {
-  const g3 = DS.live.guns.find((g) => g.size === 3 && g.id !== "GATS_BallisticGatling_S3")!;
+  const g3 = DS.live.guns.find((g) => g.size === 3 && g.id !== "GATS_BallisticGatling_S3" && !L.live.items.gun?.find((x) => x.id === g.id)?.bespoke)!;
   const tb = toTtkBuild(DS, { v: 1, ch: "live", ship: G, slots: { "gun:hardpoint_gun_nose#1": g3.id } }, L)!;
   ok(tb.rows.some((x) => x.gun === g3.name && x.who === "pilot") && !tb.rows.some((x) => x.gun === "Mantis GT-220 Gatling"), `a swapped gun (${g3.name}) lands on the pilot's station`);
   ok(tb.ref?.slots?.["gun:hardpoint_gun_nose#1"] === g3.id, "the build rides along as ref");

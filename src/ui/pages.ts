@@ -26,7 +26,7 @@ export const PAGES = [
   { id: "ordnance", label: "Missiles & CM", href: "./ordnance.html", group: "Combat numbers", icon: "Rocket", tint: 2, preview: "./previews/ordnance.webp", title: "Missiles & countermeasures",
     blurb: "Lock ranges, signatures, flares and noise needed, missile by missile." },
   { id: "loadout", label: "Loadout", href: "./loadout.html", group: "Ships and builds", icon: "Wrench", tint: 1, preview: "./previews/loadout.webp", title: "Loadout workbench",
-    blurb: "A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build." },
+    blurb: "Swap a ship's parts, set its power pips and read what they add up to: DPS, shields, cooling, signature and how far off it is noticed, with a link that reproduces the build." },
   { id: "ship", label: "Ships", href: "./ship.html", group: "Ships and builds", icon: "Plane", tint: 10, preview: "./previews/ship.webp",
     blurb: "A page for every ship: guns, shields, speed, cargo and upkeep, how each figure places among ships of its size, and the closest rivals." },
   { id: "ranking", label: "Ranking", href: "./ranking.html", group: "Ships and builds", icon: "ListOrdered", tint: 7, preview: "./previews/ranking.webp",

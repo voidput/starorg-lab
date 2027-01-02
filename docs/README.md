@@ -12,6 +12,7 @@
 - [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)
 - [Map globe: camera, daylight and weather](map-globe-daylight-weather.md)
 - [Map surface sites](map-surface-sites.md)
+- [Loadout: parts, pips and detection](loadout.md)
 - [Component tier list](component-tiers.md)
 - [FPS kit: armour tier list](fps-kit-tiers.md)
 - [List kit: shared UI for long filtered lists](ui-kit.md)
