@@ -7,7 +7,7 @@ Star Citizen tools built on numbers read from the game files, for LIVE and PTU: 
 | Time to kill (`ttk.html`) | Ship guns and missiles against a ship's shields, armour and hull; up to 8 builds side by side. |
 | Fire targets (`fire.html`) | Which components start fires when destroyed, and the cheapest kill order to set a ship burning. |
 | Missiles & countermeasures (`ordnance.html`) | Will a missile lock, can a decoy pull it, how many flares / noise per salvo. |
-| Loadout (`loadout.html`) | A ship's component and weapon fit: power, cooling, shields and gun totals for the chosen parts; builds shared as `?b=` links and opened in Time to kill. |
+| Loadout (`loadout.html`) | Swap a ship's parts and guns for anything that fits, deal out its power pips by hand or from a preset, and read DPS, shields, cooling, EM, IR and how far off it is noticed; builds shared as `?b=` links and opened in Time to kill ([docs/loadout.md](docs/loadout.md)). |
 | Ships (`ship.html`) | A page for every ship: guns, shields, speed, cargo and upkeep, how each figure places among ships of its size, and the closest rivals, with holograms and its paints |
 | Ranking (`ranking.html`) | Every ship in one sortable table: stock burst and sustained DPS, shields, hull and effective hit points (model numbers are marked). |
 | Components (`components.html`) | Power plants, coolers, shields, quantum drives, radars and guns of one size in tiers S to D by any stat, as found and crafted across the quality range ([docs/component-tiers.md](docs/component-tiers.md)). |

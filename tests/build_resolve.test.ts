@@ -62,7 +62,7 @@ const onlyLive = L.live.items.shd!.find((i) => i.size === 1 && !ptuIds.has(i.id)
   ok(!!pg && r.rows.find((x) => x.key === shdKey)!.item === pg.slots.find((x) => x.key === shdKey)!.stock && eq(r.dropped, [{ key: shdKey, item: onlyLive }]), `item absent on PTU (${onlyLive}) falls back to stock and is reported`);
 }
 {
-  const g3 = DS.live.guns.find((g) => g.size === 3 && g.id !== "GATS_BallisticGatling_S3")!;
+  const g3 = DS.live.guns.find((g) => g.size === 3 && g.id !== "GATS_BallisticGatling_S3" && !L.live.items.gun?.find((x) => x.id === g.id)?.bespoke)!;
   const r = resolve(cd("live"), { v: 1, ch: "live", ship: G, slots: { "gun:hardpoint_gun_nose#1": g3.id, "gun:hardpoint_gun_left_wing#1": DS.live.guns.find((g) => g.size === 5)!.id } })!;
   ok(r.rows.find((x) => x.key === "gun:hardpoint_gun_nose#1")!.item === g3.id && r.rejected.length === 1, `gun swap checked against ttk.json sizes (${g3.name})`);
 }

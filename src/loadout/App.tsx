@@ -1,12 +1,13 @@
-// Loadout workbench (loadout.html), phase 1: a ship's stock hardpoints and the stats they add up to, for LIVE and PTU,
-// with a link that reproduces the build. The build lives in src/build/ (shared with TTK and the pages to come); this
+// Loadout workbench (loadout.html): a ship's parts, which you can swap, its power pips, and the stats they add up to, for
+// LIVE and PTU, with a link that reproduces the build. The build lives in src/build/ (shared with TTK and the pages to come); this
 // page loads loadout*.json for ships, slots and items and ttk*.json for guns and missiles of the same game build.
 import { Link2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { encode, stockBuild } from "../build/codec.ts";
 import { shipOf, type ChannelData } from "../build/resolve.ts";
-import type { BuildV1, LoadoutData } from "../build/schema.ts";
-import { MODEL } from "../build/stats.ts";
+import { fitPips, PRESETS, presetPips, type Preset } from "../build/pips.ts";
+import type { BuildV1, LoadoutData, PowerCat, Slot } from "../build/schema.ts";
+import { MODEL, noticed, radarSens, type RadarSize } from "../build/stats.ts";
 import { useChannels } from "../shared/channels.ts";
 import { shipPage } from "../shared/shipPage.ts";
 import type { TtkData } from "../ttkmodel.ts";
@@ -19,11 +20,12 @@ import { Combobox } from "../ui/Combobox.tsx";
 import { DefList } from "../ui/DefList.tsx";
 import { TooltipProvider } from "../ui/Tooltip.tsx";
 import { Hardpoints } from "./Hardpoints.tsx";
-import { itemName, shipOptions, stockStats, statsOf } from "./lib.ts";
+import { itemName, shipOptions, statsOf, withItem } from "./lib.ts";
 import { DEFAULT_SHIP, initialBuild, loadSaved, resetAll, saveSoon, setUrl, shareUrl } from "./persist.ts";
+import { PipPlanner } from "./Pips.tsx";
 import { StatSections } from "./Stats.tsx";
 
-const SECTIONS = [["s-slots", "Hardpoints"], ["s-off", "Offence"], ["s-def", "Defence"], ["s-power", "Power"], ["s-sig", "Signature"], ["s-flight", "Flight"], ["s-qt", "Quantum"], ["s-gloss", "How it's counted"]] as const;
+const SECTIONS = [["s-slots", "Hardpoints"], ["s-pips", "Pips"], ["s-off", "Offence"], ["s-def", "Defence"], ["s-power", "Power"], ["s-sig", "Signature"], ["s-flight", "Flight"], ["s-qt", "Quantum"], ["s-gloss", "How it's counted"]] as const;
 
 interface Loaded { ch: string; L: LoadoutData; T?: TtkData }
 
@@ -32,6 +34,7 @@ export function App() {
   const { list: ttkChans, ready: ttkReady } = useChannels("ttk");
   const [build, setBuild] = useState<BuildV1>(() => initialBuild(location.search).build);
   const [dist, setDist] = useState(() => loadSaved().dist ?? 40);
+  const [radar, setRadar] = useState<RadarSize>(2);
   const [data, setData] = useState<Loaded | null>(null);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
@@ -67,11 +70,28 @@ export function App() {
   const cd: ChannelData | null = data && data.ch === build.ch ? { L: data.L, T: data.T } : null;
   const ship = cd ? shipOf(cd.L, build.ship) : undefined;
   const stats = useMemo(() => (cd ? statsOf(cd, build) : null), [data, key]);
-  const stock = useMemo(() => (cd && ship ? stockStats(cd, ship) : null), [data, build.ship]);
+  // the ship as it comes, on the Balanced preset: what every change is measured against
+  const stock = useMemo(() => (cd && ship ? statsOf(cd, stockBuild(build.ch, ship.id)) : null), [data, build.ship]);
   const myIds = useMyIds(data?.L.ships);
   const options = useMemo(() => (data ? mineFirst(shipOptions(data.L.ships), myIds) : []), [data, myIds]);
 
   const setShip = useCallback((id: string) => setBuild((b) => stockBuild(b.ch, id)), []);
+  const put = useCallback((slots: Slot[], item: string | null) => setBuild((b) => withItem(b, slots, item)), []);
+  const pickPreset = useCallback((p: Preset) => setBuild(({ power: _p, pips: _q, ...b }) => (p.id === PRESETS[0].id ? b : { ...b, pips: p.id })), []);
+  const setPips = (c: PowerCat, n: number) => {
+    if (!stats) return;
+    const { groups, supply, pips } = stats.al;
+    setBuild((b) => ({ ...b, power: fitPips(groups, supply, { ...pips, [c]: n }, c) }));
+  };
+  // the preset the pips match, also when they were set by hand
+  const preset = useMemo(() => {
+    if (!stats) return null;
+    const { groups, supply, pips } = stats.al;
+    const same = (p: Preset) => { const q = presetPips(groups, supply, p); return groups.every((g) => q[g.cat] === pips[g.cat]); };
+    const own = PRESETS.find((p) => p.id === (build.pips ?? PRESETS[0].id));
+    return own && same(own) ? own.id : PRESETS.find(same)?.id ?? null;
+  }, [stats]);
+  const sens = useMemo(() => (cd ? radarSens(cd, radar) : null), [data, radar]);
   const setChannel = useCallback((ch: string) => setBuild((b) => ({ ...b, ch })), []);
   const share = useCallback(async () => {
     const url = shareUrl(build);
@@ -133,10 +153,12 @@ export function App() {
         {cd && stats && (
           <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
             <div className="flex min-w-0 flex-col gap-4">
-              <Hardpoints cd={cd} r={stats.r} />
+              <Hardpoints cd={cd} r={stats.r} put={put} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
-              <StatSections s={stats} stock={stock} dist={dist} setDist={setDist} />
+              <PipPlanner s={stats} preset={preset} set={setPips} pick={pickPreset} />
+              {sens && <StatSections s={stats} stock={stock} dist={dist} setDist={setDist} radar={radar} setRadar={setRadar}
+                seen={noticed(stats.sig, sens)} seenStock={stock ? noticed(stock.sig, sens) : null} />}
             </div>
           </div>
         )}
@@ -145,8 +167,11 @@ export function App() {
             <DefList items={[
               { term: "Ships, slots, items", tag: "data", children: <>Stock loadouts, item stats, flight speeds and cross sections are copied from the game data ({cd.L.build}); guns and missiles from the Time to kill data of the same build.</> },
               { term: "Slots", tag: "hypothesis", tagLabel: "model", children: <>One slot per item port. Guns are numbered per vehicle hardpoint and missiles per rack in loadout order, until the game data publishes one path per port. Slots without port flags, or whose flags carry no editable / uneditable mark, are treated as locked (unknown).</> },
-              { term: "Fit rule", tag: "hypothesis", tagLabel: "model", children: MODEL.fit },
-              { term: "Power bands", tag: "hypothesis", children: <>{MODEL.bands} {MODEL.fullPower}</> },
+              { term: "Fit rule", tag: "hypothesis", tagLabel: "model", children: <>{MODEL.fit}{cd.L.portsBuild && <> Slot limits were last read from {cd.L.portsBuild}.</>}</> },
+              { term: "Power pips", tag: "hypothesis", tagLabel: "model", children: MODEL.pips },
+              { term: "EM and IR by pips", tag: "hypothesis", tagLabel: "estimate", children: MODEL.emission },
+              { term: "Noticed at", tag: "hypothesis", tagLabel: "estimate", children: MODEL.noticed },
+              { term: "Power bands", tag: "hypothesis", children: MODEL.bands },
               { term: "DPS", tag: "hypothesis", tagLabel: "model", children: MODEL.dps },
               { term: "Shields", tag: "hypothesis", tagLabel: "model", children: MODEL.sumShields },
               { term: "Signature", tag: "hypothesis", children: MODEL.signature },

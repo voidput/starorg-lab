@@ -49,8 +49,20 @@ function sizeIn(cd: ChannelData, cat: SlotCat, id: string): number | null | unde
   return it && it.cat === cat ? it.size : undefined;
 }
 
-/** The build's ship with every slot filled. null = the channel has no such ship. Fit rule (model choice until the
- *  extractor publishes port limits): same category and the stock item's size; locked slots keep their stock item. */
+/** Why an item does not go into a slot; null = it fits, undefined = the channel has no such item of the category. The
+ *  port's own list when it has one (guns, missiles), else its size limits, else the stock item's size. */
+export function misfit(cd: ChannelData, s: Slot, id: string): string | null | undefined {
+  const z = sizeIn(cd, s.cat, id);
+  if (z === undefined) return undefined;
+  const [lo, hi] = s.lim ?? [s.size, s.size];
+  if (lo == null || hi == null ? z !== s.size : z == null || z < lo || z > hi) return `size ${z ?? "?"} in a size ${lo === hi ? lo ?? "?" : `${lo} to ${hi}`} slot`;
+  const list = s.fit != null ? cd.L.fits?.[s.fit] : undefined;
+  if (list ? !list.includes(id) : itemOf(cd.L, id)?.bespoke) return "made for another ship or mount";
+  return null;
+}
+
+/** The build's ship with every slot filled. null = the channel has no such ship. Items are checked with `misfit`;
+ *  locked slots keep their stock item. */
 export function resolve(cd: ChannelData, b: BuildV1): Resolved | null {
   const ship = shipOf(cd.L, b.ship);
   if (!ship) return null;
@@ -69,9 +81,9 @@ export function resolve(cd: ChannelData, b: BuildV1): Resolved | null {
       else if (want === null) item = null;
       else if ((s.cat === "gun" || s.cat === "msl") && !cd.T) rejected.push({ key: s.key, item: want, why: "no ttk data to check the item" });
       else {
-        const z = sizeIn(cd, s.cat, want);
-        if (z === undefined) dropped.push({ key: s.key, item: want });
-        else if (z !== s.size) rejected.push({ key: s.key, item: want, why: `size ${z ?? "?"} in a size ${s.size ?? "?"} slot` });
+        const why = misfit(cd, s, want);
+        if (why === undefined) dropped.push({ key: s.key, item: want });
+        else if (why) rejected.push({ key: s.key, item: want, why });
         else item = want;
       }
     }

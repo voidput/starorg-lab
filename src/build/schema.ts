@@ -13,6 +13,8 @@ export interface BuildV1 {
   slots?: Record<string, string | null>;
   /** assigned segments; absent category = model default */
   power?: Partial<Record<PowerCat, number>>;
+  /** pip preset id (pips.ts PRESETS) the allocation follows; absent = balanced */
+  pips?: string;
   /** slot keys switched off */
   off?: string[];
   /** label, max 40 chars */
@@ -33,7 +35,7 @@ export const CAT_LABEL: Record<SlotCat, string> = {
   pp: "Power plants", cool: "Coolers", shd: "Shield generators", qd: "Quantum drive", rad: "Radar", ls: "Life support",
   qe: "Quantum enforcement", jd: "Jump drive", ft: "Fuel tanks", qft: "Quantum fuel tanks", gun: "Guns", tool: "Tools (tractor, mining, EMP)", msl: "Missiles",
 };
-/** categories a later phase lets you swap (the rest are shown, locked) */
+/** categories you can swap (the rest are shown, locked) */
 export const SWAPPABLE: ReadonlySet<SlotCat> = new Set(["pp", "cool", "shd", "qd", "rad", "gun", "msl"]);
 /** where a slot category's item stats live: the loadout catalogue, or ttk.json (guns and missiles keep their combat stats there) */
 export type ItemCat = Exclude<SlotCat, "tool" | "msl">;
@@ -51,6 +53,8 @@ export interface Item {
   /** radars: signature detection per type (sensitivity, piercing) */
   detect?: Partial<Record<"ir" | "em" | "cs" | "db" | "rs", { s?: number; p?: number }>>;
   kind?: string;
+  /** the item asks for port tags: it fits only slots whose `fit` list names it */
+  bespoke?: true;
   pool: ItemPool;
 }
 
@@ -58,8 +62,12 @@ export interface Slot {
   key: string; cat: SlotCat;
   /** item port name as the dataset spells it (guns: the gun's own port on its mount) */
   port: string | null;
-  /** size of the stock item (port limits are not published) */
+  /** size of the stock item */
   size: number | null;
+  /** [smallest, largest] size the port takes; absent = the stock item's size */
+  lim?: [number, number];
+  /** guns and missiles: index into LoadoutData.fits, the exact items the port takes (types and tags checked) */
+  fit?: number;
   stock: string; count: number; locked: boolean;
   /** false = the port has no flags in the data: treated as locked */
   flagsKnown: boolean; flags?: string[];
@@ -84,7 +92,8 @@ export interface LoadoutShip {
   id: string; name: string; size?: number | null; role?: string | null; career?: string | null; mfr?: string | null;
   movementClass?: string; crew?: number | null;
   slots: Slot[];
-  pools: { WeaponGun?: number; dynamic?: Record<string, number> };
+  /** engine = [segments the flight controller asks for, fewest it runs on] */
+  pools: { WeaponGun?: number; engine?: [number, number]; dynamic?: Record<string, number> };
   flight: Flight | null;
   signature: { cs: Vec3 | null; mult: { em: number; ir: number; cs: number }; online: Partial<Sig3> | null; unattributed: Partial<Sig3> | null };
   armor: { health: number };
@@ -97,4 +106,8 @@ export interface LoadoutData {
   network: { defaultPowerDistribution?: Record<string, number | boolean>; maxPowerToCoolantRatio?: number; powerModifiers?: number[] };
   items: Partial<Record<ItemCat, Item[]>>;
   ships: LoadoutShip[];
+  /** item lists the slots' `fit` points into (scripts/build_ports.py) */
+  fits?: string[][];
+  /** build the slot limits and engine segments were read from, when it is not this one */
+  portsBuild?: string;
 }

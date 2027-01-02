@@ -17,7 +17,7 @@ const card = (id: PageId) => CARDS.find((c) => c.id === id)!;
 /** the three pages most people come for, each under the question it answers */
 const START: { id: PageId; ask: string; say: string }[] = [
   { id: "ttk", ask: "How fast does it die?", say: "Pick a target and up to 8 builds. See shields, armour and hull go down second by second." },
-  { id: "loadout", ask: "What does this build add up to?", say: "Pick a ship and read what its stock parts add up to: DPS, shields, power, signature, flight and quantum." },
+  { id: "loadout", ask: "What does this build add up to?", say: "Swap a ship's parts, set its power pips, and read DPS, shields, cooling, signature and how far off it is noticed." },
   { id: "map", ask: "Where is it?", say: "Stanton, Pyro and Nyx: places, mining, trade terminals, and your own position from a pasted /showlocation." },
 ];
 

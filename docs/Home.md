@@ -1,7 +1,7 @@
 ---
 title: Home
 tags: [index]
-updated: 2026-12-25
+updated: 2027-01-01
 ---
 
 # StarOrg Lab docs
@@ -18,6 +18,7 @@ updated: 2026-12-25
 - [[missions-and-blueprints]] — [Missions and blueprints: data pipeline and files](missions-and-blueprints.md)
 - [[map-globe-daylight-weather]] — [Map globe: camera, daylight and weather](map-globe-daylight-weather.md)
 - [[map-surface-sites]] — [Map surface sites](map-surface-sites.md)
+- [[loadout]] — [Loadout: parts, pips and detection](loadout.md)
 - [[component-tiers]] — [Component tier list](component-tiers.md)
 - [[fps-kit-tiers]] — [FPS kit: armour tier list](fps-kit-tiers.md)
 - [[ui-kit]] — [List kit: shared UI for long filtered lists](ui-kit.md)
