@@ -6,7 +6,7 @@ import { Button } from "./Button.tsx";
 const FIRST = 6;
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-export function ShopList({ offers, fetched, label }: { offers: Offer[]; fetched: string; label: string }) {
+export function ShopList({ offers, fetched, label, onShop }: { offers: Offer[]; fetched: string; label: string; /** the shop name opens it (Shops page) */ onShop?: (o: Offer) => void }) {
   const [all, setAll] = useState(false);
   const shown = all ? offers : offers.slice(0, FIRST);
   return (
@@ -18,7 +18,7 @@ export function ShopList({ offers, fetched, label }: { offers: Offer[]; fetched:
             <li key={`${o.shop}|${o.place}|${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 border-b border-line-soft py-1.5 text-sm last:border-b-0">
               <span className="min-w-0 whitespace-normal">
                 {href ? <a className="text-accent-300 hover:underline" href={href} title={`Show ${o.place} on the map`}>{o.place}</a> : <span className="text-fg">{o.place}</span>}
-                <span className="text-muted"> · {o.sys} · {o.shop}</span>
+                <span className="text-muted"> · {o.sys} · {onShop ? <button type="button" className="text-left text-accent-300 hover:underline" title={`What ${o.shop} sells`} onClick={() => onShop(o)}>{o.shop}</button> : o.shop}</span>
               </span>
               <span className="whitespace-nowrap text-right">
                 <b className="font-mono font-semibold tabular-nums text-fg">{aUEC(o.price)}</b> <span className="text-xs text-muted">aUEC</span>

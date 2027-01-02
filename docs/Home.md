@@ -10,6 +10,7 @@ updated: 2027-01-01
 - [[open-in-codex]] — [Open in Codex](open-in-codex.md)
 - [[hauling-route]] — [Hauling route](hauling-route.md)
 - [[cargo-grids]] — [Cargo grids](cargo-grids.md)
+- [[shops]] — [Shops](shops.md)
 - [[trade-routes]] — [Trade routes](trade-routes.md)
 - [[ship-pages]] — [Ship pages](ship-pages.md)
 - [[my-ships]] — [My ships](my-ships.md)

@@ -356,7 +356,8 @@ def uex_terminals(path: Path, locs: list[dict]) -> dict | None:
             if not v:
                 continue
             v = re.sub(r"\s*\((Stanton|Pyro|Nyx)\)\s*$", "", v)
-            ids = idx.get((sysn, NORM.sub("", v.lower())))
+            # UEX's "Checkmate Station" is the game's "Checkmate"
+            ids = idx.get((sysn, NORM.sub("", v.lower()))) or idx.get((sysn, NORM.sub("", re.sub(r" Station$", "", v).lower())))
             if ids:
                 at = ids[0]
                 break

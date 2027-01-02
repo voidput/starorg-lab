@@ -8,7 +8,7 @@ export type Group = (typeof GROUPS)[number];
 /** Card mark: a lucide icon name (mapped to the component in src/home/marks.tsx) on a tile tinted with one of the
  * theme's chart colours (1..10). */
 export const MARK_ICONS = ["Timer", "Flame", "Rocket", "Wrench", "ListOrdered", "Shield", "ScrollText", "Hammer", "Radar", "Map",
-  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound", "Boxes", "ArrowLeftRight", "Plane", "Cpu"] as const;
+  "ScanEye", "Crosshair", "Gamepad2", "BookOpenText", "Puzzle", "Bot", "Pickaxe", "LoaderPinwheel", "SunMoon", "KeyRound", "Boxes", "ArrowLeftRight", "Plane", "Cpu", "Store"] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 export type Tint = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -51,6 +51,8 @@ export const PAGES = [
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
   { id: "hauling", label: "Hauling", href: "./hauling.html", group: "Navigation", icon: "Map", tint: 7, preview: "./previews/hauling.webp", title: "Hauling route",
     blurb: "Read hauling contracts off your screenshots in the browser and get the pickup and drop-off order that fits your hold." },
+  { id: "shops", label: "Shops", href: "./shops.html", group: "Navigation", icon: "Store", tint: 2, preview: "./previews/shops.webp",
+    blurb: "Which shops sell an item and for how much, what each city and station sells, a shopping list with the fewest stops, and where to refine. Player-reported prices." },
   { id: "trade", label: "Trade routes", href: "./trade.html", group: "Navigation", icon: "ArrowLeftRight", tint: 8, preview: "./previews/trade.webp",
     blurb: "What to buy where and sell where with your hold and your money, no contract needed: worst, mean and best profit from a month of player-reported prices." },
   { id: "daylight", label: "Daylight", href: "./daylight.html", group: "Navigation", icon: "SunMoon", tint: 10, preview: "./previews/daylight.webp",
