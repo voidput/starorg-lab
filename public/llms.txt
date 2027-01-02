@@ -24,7 +24,7 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [FPS kit](https://lab.starorg.tools/kit.html): Build an armour kit: what it lets through per body zone and damage type, temperature, radiation, storage and mass.
 - [Missions](https://lab.starorg.tools/missions.html): Every contract in the files: giver, type, system, payout, standing needed, reputation earned and the blueprints it can award.
 - [Blueprints](https://lab.starorg.tools/blueprints.html): Crafting blueprints: materials and craft time, and which contracts award each one and at what odds.
-- [Mining and resources](https://lab.starorg.tools/resources.html): Every mineral and resource: where it is mined, the quality it rolls there, how hard the rock is, what it refines into and which blueprints use it.
+- [Mining and resources](https://lab.starorg.tools/resources.html): Every mineral and resource: where it is mined, what spawns on each planet and moon by biome, the quality it rolls there, how hard the rock is, what it refines into and which blueprints use it.
 - [Snares](https://lab.starorg.tools/snares.html): Where to park a quantum snare or dampener so every route into a destination passes through it.
 - [Hauling route](https://lab.starorg.tools/hauling.html): Reads hauling contracts off screenshots in the browser and gives the pickup and drop-off order that fits a hold.
 - [Daylight](https://lab.starorg.tools/daylight.html): Which towns, outposts and regions are in light right now, how long it lasts, and the next sunrise and sunset, for every planet and moon that turns.

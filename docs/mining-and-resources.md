@@ -7,11 +7,13 @@ updated: 2026-12-28
 # Mining and resources
 
 `resources.html` (src/resources: App.tsx, Details.tsx, Refining.tsx, RockCalc.tsx, ScanReader.tsx, data.ts,
-refining.ts, rockcalc.ts, scan.ts, ocr.ts, state.ts). Four tabs
+Planets.tsx, planets.ts, refining.ts, rockcalc.ts, scan.ts, ocr.ts, state.ts). Five tabs
 over one game version (LIVE or PTU), the whole view in the URL (state.ts: defaults left out, bad values dropped).
 
 - **Mining**: every mined mineral: where it spawns (body or belt, rock, mining kind), the quality curve it rolls
   there, the rock physics and a difficulty estimate, the hand-placed spots, what it refines into.
+- **Planets**: pick a planet, moon or belt: its biomes, what spawns in each, and everything that spawns there. See
+  below.
 - **Resources**: every tradable resource: group, density, raw and refined forms, quality, volatility, cargo items,
   blueprints that use it, the game's refining methods.
 - **Refining**: refinery yield bonuses per ore (player-reported to UEX), the game's refining methods beside UEX's
@@ -20,7 +22,7 @@ over one game version (LIVE or PTU), the whole view in the URL (state.ts: defaul
   charge window moves, and how many kg of each ore the rock holds (with the best UEX refinery bonus beside it). The
   rock can be read from a screenshot of the scan panel, on the player's device. See below.
 
-The Refining and Calculator tabs load on first view (`lazy()` in App.tsx): the Mining tab, the default, loads none of
+The Planets, Refining and Calculator tabs load on first view (`lazy()` in App.tsx): the Mining tab, the default, loads none of
 their code. The detail panels' "Best refineries" block lives in `BestRefineries.tsx` for that reason.
 
 Loading is guarded: `normalizeResourcesData` (data.ts), `normalizeRefineryData` (refining.ts) and `normalizeGear`
@@ -43,6 +45,39 @@ partly broken file shows what is sound. Each tab, the list and the detail panel 
 
 Not shown: prices, refinery workload (UEX `refineries_capacities`: a live value that goes stale in hours), UEX
 refinery audits (they carry player names), the value of a rock.
+
+## Planets tab (spawns by biome)
+
+`planets` in `public/resources(-ptu).json`, built by `scripts/mining_planets.py`: 46 bodies and belts, each with its
+ship, ROC and hand-mined rocks and its plants and pick-ups. Salvage is left out, and so are the two Resource Rush
+presets (the files do not say which rock they spawn). How much the files say about *where* differs by body (`rules`):
+
+| `rules` | Bodies | What the files give |
+| --- | --- | --- |
+| `areas` | Hurston (6), microTech (4), Monox (2), Arial, Pyro I, Bloom (1 each) | named areas in the spawn preset record, each with the scenery it is made of, one multiplier for everything and one per spawn |
+| `ground` | Nyx I | each spawn tied to a rock, soil or vegetation type in the planet's own file, with a density |
+| none | every other moon and planet, all belts | what spawns, not where; the tab says so |
+
+- The multipliers are not explained in the files. Read as 0 = does not spawn, 1 = as elsewhere, 2 = twice the chance,
+  and the area's own multiplier times the spawn's. Hurston's Polluted area has 0 for everything.
+- Names follow the files. Odd entries are kept: Hurston's Trash area stops every rock but Beradom.
+- "Look for" is the scenery preset file names in words. Landforms are the planet file's terrain tiles; nothing links
+  them to spawns, and the PTU dataset may lack them.
+- Share is within one mining kind on one body. Kinds do not compare with each other.
+- The search also takes a scanner number: a rock matches when 1 to 30 of it add up to the number (the Codex app's rule).
+  That a cluster shows the sum is how the scanner behaves, not a record.
+
+The areas are only in the raw records, so a dev machine reads them into `scripts/data/mining-areas(-ptu).json`; the
+CI bake joins that file. `areasBuild` names its build, and the tab says so when the page's build is newer. After a
+patch:
+
+```sh
+SC_RECORDS=/path/to/records npm run bake:mining-areas -- --build 5.0.205.51942   # add --channel ptu for PTU
+npm run bake:planets          # only the planets of public/resources.json; bake:planets:ptu for PTU
+```
+
+`--planets-only` keeps the rest of the published file as it is: a full bake from a dev machine would add the item
+descriptions the published dumps leave out. Test: `tests/planets.test.ts`.
 
 ## Refining tab (refinery bonuses)
 

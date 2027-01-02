@@ -46,7 +46,7 @@ export const PAGES = [
   { id: "blueprints", label: "Blueprints", href: "./blueprints.html", group: "Missions and crafting", icon: "Hammer", tint: 8, preview: "./previews/blueprints.webp",
     blurb: "Crafting blueprints: materials and craft time, which contracts award each one and at what odds, and a list of the ones you own." },
   { id: "resources", label: "Mining", href: "./resources.html", group: "Missions and crafting", icon: "Pickaxe", tint: 6, preview: "./previews/resources.webp", title: "Mining and resources",
-    blurb: "Every mineral and resource: where it is mined, the quality it rolls there, how hard the rock is, what it refines into and which blueprints use it." },
+    blurb: "Every mineral and resource: where it is mined, what spawns on each planet by biome, the quality it rolls there, how hard the rock is, what it refines into and which blueprints use it." },
   { id: "snares", label: "Snares", href: "./snares.html", group: "Navigation", icon: "Radar", tint: 5, preview: "./previews/snares.webp",
     blurb: "Quantum interdiction planner: where to park a snare or dampener so every route into a destination passes through it." },
   { id: "hauling", label: "Hauling", href: "./hauling.html", group: "Navigation", icon: "Map", tint: 7, preview: "./previews/hauling.webp", title: "Hauling route",

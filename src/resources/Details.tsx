@@ -57,6 +57,8 @@ function Quality({ curves, places }: { curves: Curve[]; places?: boolean }) {
 // ---------------------------------------------------------------- mineral
 
 export interface MineralDetailsProps {
+  /** open a body or belt on the Planets tab */
+  onPlace?: (loc: string) => void;
   d: ResourcesData;
   m: Mineral;
   channel: string;
@@ -70,7 +72,7 @@ export interface MineralDetailsProps {
   onCalc?: (id: string) => void;
 }
 
-export function MineralDetails({ d, m, channel, onResource, uex = null, onRefining, onCalc }: MineralDetailsProps) {
+export function MineralDetails({ d, m, channel, onResource, uex = null, onRefining, onCalc, onPlace }: MineralDetailsProps) {
   const [sort, setSort] = useState<PlaceSort>("common");
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [allSpots, setAllSpots] = useState(false);
@@ -171,7 +173,7 @@ export function MineralDetails({ d, m, channel, onResource, uex = null, onRefini
                           <ChevronRight aria-hidden className={cn("h-3.5 w-3.5 transition-transform motion-reduce:transition-none", on && "rotate-90")} />
                         </button>
                       </TD>
-                      <TD className="px-2 text-left font-sans" title={p.loc}>{placeName(p)}</TD>
+                      <TD className="px-2 text-left font-sans" title={p.loc}>{onPlace && d.planets?.some((x) => x.id === p.loc) ? <button type="button" className="text-left text-accent-300 underline-offset-2 hover:underline" title={`What spawns on ${p.place}, by biome`} onClick={() => onPlace(p.loc)}>{placeName(p)}</button> : placeName(p)}</TD>
                       <TD className="px-2 text-left font-sans text-muted">{kindLabel(p.kind)}</TD>
                       <TD className="px-2 text-left" title={curveText(c)}>
                         {rangeText(c)}{" "}

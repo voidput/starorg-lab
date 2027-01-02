@@ -1,6 +1,6 @@
 // Mining and resources page (resources.html): every mined mineral and every tradable resource of the game files,
 // LIVE or PTU (public/resources(-ptu).json from scripts/build_resources.py). After the StarOrg Codex Commodities
-// screen: two tabs over one search. Mining: where each mineral spawns, the quality it rolls there, how hard the
+// screen: tabs over one search. Planets (Planets.tsx, planets.ts): what spawns on each body, by biome. Mining: where each mineral spawns, the quality it rolls there, how hard the
 // rock is, what it refines into. Resources: group, density, raw and refined forms, volatility, cargo items. A third
 // tab, Refining (Refining.tsx): refinery yield bonuses per ore, player-reported to UEX (public/resources-uex.json,
 // scripts/build_refineries.py), with the game's refining methods. A fourth, Calculator (RockCalc.tsx, rockcalc.ts):
@@ -36,17 +36,21 @@ import { Boundary } from "./Boundary.tsx";
 import { CALC_NOTES } from "./calcNotes.tsx";
 import { GRADE_INK, MineralDetails, ResourceDetails } from "./Details.tsx";
 import { normalizeRefineryData, type RefineryData } from "./refining.ts";
+import { filterPlanets } from "./planets.ts";
 import { calcOnMineralPatch } from "./rockcalc.ts";
 import { clearFilters, DEFAULT, isFiltered, parseState, tabPatch, toQuery, type ResourcesState, type Tab } from "./state.ts";
 
 // the Refining and Calculator tabs load on first view: the Mining tab, the page's default, uses none of their code
 const RefiningTab = lazy(() => import("./Refining.tsx").then((m) => ({ default: m.RefiningTab })));
+const PlanetsTab = lazy(() => import("./Planets.tsx").then((m) => ({ default: m.PlanetsTab })));
 const RockCalcTab = lazy(() => import("./RockCalc.tsx").then((m) => ({ default: m.RockCalcTab })));
 
 const n = (v: number) => v.toLocaleString("en-US");
 
 const CAVEATS: DefItem[] = [
   { term: "Where found", tag: "data", children: <>One row per body or belt and rock that holds the mineral, from the spawn presets. <b>Most common</b> orders them by mining kind, then spawn weight; the weight compares only between rows of one kind (hand groups weigh in the tens, ship groups below 1).</> },
+  { term: "Biomes", tag: "data", children: <>Only Hurston, microTech, Arial, Pyro I, Monox and Bloom have named biomes, each with multipliers per spawn; Nyx I ties each spawn to a ground or plant cover. For every other body the files list what spawns and give no place. "Look for" is the scenery the files build the biome from.</> },
+  { term: "Biome multipliers", tag: "hypothesis", children: <>The files give the numbers without saying what they do. Read here as: 0 does not spawn, 1 as elsewhere on the body, 2 twice the chance; the biome's own multiplier times the one for the spawn.</> },
   { term: "Quality", tag: "data", children: <>Each mineral has a base curve (lowest and highest roll, mean, spread) and may have a place override. A row rolls the override naming its body, else the one naming its star system, else the base curve. Lagrange points and asteroid clusters name no system, so where a system override exists their curve is marked <b>?</b>.</> },
   { term: `≥ ${HIGH} (est.)`, tag: "hypothesis", children: <>The share of rolls at {HIGH} or more, assuming whole-number rolls on a normal curve cut to the curve's range. The files give the curve, not the share. A rock's <b>quality scale</b> below 1 is marked * and not applied: the files do not say how the game uses it.</> },
   { term: "Difficulty", tag: "hypothesis", children: <>Points from three rock numbers: resistance (under 0.2 none, under 0.6 one, else two), instability (under 100, under 500) and window thinness (under 0.6, under 1.5). Under a quarter of the points is Easy, under 60 % Medium, else Hard. A guide for comparing rocks, not a game value.</> },
@@ -132,6 +136,8 @@ export function App() {
   const rf = useMemo(() => ({ q: st.q, group: st.group, only: st.only }), [st.q, groupKey, onlyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const minerals = useMemo(() => sortByKeys(filterMinerals(mRows, mf), sortKeysFor(MINERAL_SORT, { key: st.sort, dir: st.dir }, ["name"])), [mRows, mf, st.sort, st.dir]);
   const resources = useMemo(() => sortByKeys(filterResources(rRows, rf), sortKeysFor(RESOURCE_SORT, { key: st.rsort, dir: st.rdir }, ["name"])), [rRows, rf, st.rsort, st.rdir]);
+  const bodies = useMemo(() => filterPlanets(d?.planets ?? [], { q: st.q, sys: st.sys }), [d, st.q, sysKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bodyBase = useMemo(() => filterPlanets(d?.planets ?? [], { q: st.q, sys: st.sys }, "sys"), [d, st.q, sysKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // chip counts: the rows the other filters leave
   const kindBase = useMemo(() => filterMinerals(mRows, mf, "kind"), [mRows, mf]);
   const sysBase = useMemo(() => filterMinerals(mRows, mf, "sys"), [mRows, mf]);
@@ -146,6 +152,7 @@ export function App() {
 
   const showResource = useCallback((id: string) => set({ tab: "resources", r: id, q: "", group: [], only: [] }), [set]);
   const showMineral = useCallback((id: string) => set({ tab: "mining", m: id, q: "", kind: [], sys: [] }), [set]);
+  const showPlace = useCallback((p: string) => set({ ...tabPatch("planets"), p, q: "", sys: [] }), [set]);
   const showRefining = useCallback((ore: string) => set({ ...tabPatch("refining"), rv: "ore", ore }), [set]);
   /** the Calculator on a mineral (its charge window); the rock's scanner values stay the player's */
   const showCalc = useCallback((id: string) => set(calcOnMineralPatch(id)), [set]);
@@ -199,12 +206,12 @@ export function App() {
     }),
     note: <span title="game data build">{d?.build ?? chan?.build ?? ""}{loading ? ` · loading ${chan?.label}…` : ""}</span>,
   };
-  const mining = st.tab === "mining", refining = st.tab === "refining", calc = st.tab === "calc";
+  const mining = st.tab === "mining", refining = st.tab === "refining", calc = st.tab === "calc", planets = st.tab === "planets";
   // tabs without the list, search and filters
-  const other = refining || calc;
+  const other = refining || calc || planets;
   const summary = d ? (
     <span className="text-fg/85 tabular-nums" aria-live="polite">
-      {calc ? "Rock calculator" : refining ? (uex ? `${n(uex.stations.length)} refineries, UEX` : "Refinery bonuses") : mining ? `${n(minerals.length)} of ${n(mRows.length)} minerals` : `${n(resources.length)} of ${n(rRows.length)} resources`}{copied && <span className="sr-only"> · link copied</span>}
+      {calc ? "Rock calculator" : planets ? `${n(bodies.length)} of ${n(d.planets?.length ?? 0)} places` : refining ? (uex ? `${n(uex.stations.length)} refineries, UEX` : "Refinery bonuses") : mining ? `${n(minerals.length)} of ${n(mRows.length)} minerals` : `${n(resources.length)} of ${n(rRows.length)} resources`}{copied && <span className="sr-only"> · link copied</span>}
     </span>
   ) : undefined;
   const appBar = (
@@ -275,17 +282,21 @@ export function App() {
         <div className="flex min-w-0 flex-col gap-3">
           <div className="card flex min-w-0 flex-col gap-2 p-2.5 sm:p-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <SegmentedControl<Tab> aria-label="Show" value={st.tab} onValueChange={(tab) => set(tabPatch(tab))} className="max-sm:w-full max-sm:[&>*]:flex-1"
+              <SegmentedControl<Tab> aria-label="Show" value={st.tab} onValueChange={(tab) => set(tabPatch(tab))} className="max-sm:w-full max-sm:[&>*]:flex-auto max-sm:[&>*]:px-1.5"
                 options={[
                   { value: "mining", label: <>Mining <span className="font-mono font-normal tabular-nums opacity-75 max-sm:hidden">{n(mRows.length)}</span></>, "aria-label": `Mining, ${n(mRows.length)} minerals` },
+                  { value: "planets", label: "Planets", title: "What spawns on each planet, moon and belt, by biome" },
                   { value: "resources", label: <>Resources <span className="font-mono font-normal tabular-nums opacity-75 max-sm:hidden">{n(rRows.length)}</span></>, "aria-label": `Resources, ${n(rRows.length)}` },
                   { value: "refining", label: "Refining", title: "Refinery yield bonuses per ore (UEX, player-reported) and the refining methods" },
-                  { value: "calc", label: "Calculator", title: "Can your ship's lasers break a rock, and what it yields" },
+                  { value: "calc", label: <>Calc<span className="max-sm:hidden">ulator</span></>, "aria-label": "Calculator", title: "Can your ship's lasers break a rock, and what it yields" },
                 ]} />
-              {!other && <SearchBox value={st.q} onChange={(q) => set({ q })} label={mining ? "Search minerals" : "Search resources"} className="min-w-[12rem] flex-1 sm:max-w-md"
-                placeholder={mining ? "Mineral, place, system, tier…" : "Resource, group, cargo item…"} />}
+              {(!other || planets) && <SearchBox value={st.q} onChange={(q) => set({ q })} label={mining ? "Search minerals" : planets ? "Search places, biomes and what spawns" : "Search resources"} className="min-w-[12rem] flex-1 sm:max-w-md"
+                placeholder={mining ? "Mineral, place, system, tier…" : planets ? "Planet, biome, mineral, plant or scanner number…" : "Resource, group, cargo item…"} />}
             </div>
-            {other ? null : mining ? (
+            {planets ? (
+              <FacetChips label="System" selected={st.sys} onChange={(sys) => set({ sys })}
+                options={SYSTEMS.map((s) => ({ value: s as string, label: s, title: `Places in ${s}`, n: bodyBase.filter((p) => p.sys === s).length }))} />
+            ) : other ? null : mining ? (
               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
                 <FacetChips label="Kind" selected={st.kind} onChange={(kind) => set({ kind })}
                   options={KINDS.map((k) => ({ value: k.id as string, label: k.label, title: k.hint, n: kindBase.filter((r) => r.kinds.includes(k.id)).length }))} />
@@ -307,6 +318,12 @@ export function App() {
                 <RockCalcTab d={d} uex={uex} st={st} set={set} onMineral={showMineral} onRefining={showRefining} />
               </Suspense>
             </Boundary>
+          ) : planets ? (
+            <Boundary what="the Planets tab" resetKey={`planets|${shownId}|${st.p}`}>
+              <Suspense fallback={<Card><p className="m-0 text-sm text-muted" role="status">Loading the Planets tab…</p></Card>}>
+                <PlanetsTab d={d} channel={shownId} st={st} set={set} onMineral={showMineral} onResource={showResource} />
+              </Suspense>
+            </Boundary>
           ) : refining ? (
             <Boundary what="the Refining tab" resetKey={`ref|${shownId}|${uex ? "u" : ""}`}>
               <Suspense fallback={<Card><p className="m-0 text-sm text-muted" role="status">Loading the Refining tab…</p></Card>}>
@@ -318,7 +335,7 @@ export function App() {
               <div id="res-results" className="min-w-0"><Boundary what={mining ? "the mineral list" : "the resource list"} resetKey={`${shownId}|${st.tab}`}>{list}</Boundary></div>
               <DetailPanel open={detailOpen} onClose={() => set(mining ? { m: "" } : { r: "" })} title={title} focusOnOpen={false} wrapTitle>
                 <Boundary what="these details" resetKey={`${shownId}|${mining ? mineral?.id : resource?.id}`}>
-                  {mining && mineral && <MineralDetails key={mineral.id} d={d} m={mineral} channel={shownId} onResource={showResource} uex={uex} onRefining={showRefining} onCalc={showCalc} />}
+                  {mining && mineral && <MineralDetails key={mineral.id} d={d} m={mineral} channel={shownId} onResource={showResource} uex={uex} onRefining={showRefining} onCalc={showCalc} onPlace={showPlace} />}
                   {!mining && resource && <ResourceDetails key={resource.id} d={d} r={resource} channel={shownId} onResource={showResource} onMineral={showMineral} uex={uex} onRefining={showRefining} />}
                 </Boundary>
               </DetailPanel>
