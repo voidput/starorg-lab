@@ -49,6 +49,8 @@ export const TiersPanel = memo(function TiersPanel({ db, rules, settings, wornId
   const rows = useMemo(() => tierList(db, rules, { slot: v.slot, metric: v.metric, q, craftable: v.craftable, weight: v.weight, mix: settings.mix, mit: settings.mit }),
     [db, rules, v.slot, v.metric, q, v.craftable, v.weight, settings.mix, settings.mit]);
   const cols = crafts ? Q_STEPS.length + 3 : 3;
+  // heads stay opaque: rows scroll under them
+  const head = (r: string) => (on(r) ? "text-fg" : "");
   const on = (r: string) => crafts && v.rank === r ? "text-fg font-semibold bg-elevated/50" : "";
   const range = (t: Tier, list: TierPiece[]) => {
     if (isBlock(v.metric)) return t === "S" ? `blocks ${BLOCK_FROM.S * 100}% or more` : t === "D" ? `under ${BLOCK_FROM.C * 100}%` : `${BLOCK_FROM[t] * 100}% and up`;
@@ -75,8 +77,8 @@ export const TiersPanel = memo(function TiersPanel({ db, rules, settings, wornId
             <TableCaption>{SLOT_LABEL[v.slot]} pieces in tiers by {METRICS.find((m) => m.value === v.metric)!.label.toLowerCase()}</TableCaption>
             <THead><TR>
               <TH className={TABLE_CLS.thSticky}>Piece</TH>
-              <TH className={on("found")}>As found</TH>
-              {crafts && COLS.map((i) => Q_STEPS[i]).map((s) => <TH key={s} className={on(String(s))}>{s === 1000 ? "Max craft" : `Q ${s}`}</TH>)}
+              <TH className={head("found")}>As found</TH>
+              {crafts && COLS.map((i) => Q_STEPS[i]).map((s) => <TH key={s} className={head(String(s))}>{s === 1000 ? "Max craft" : `Q ${s}`}</TH>)}
               <TH><span className="sr-only">Wear</span></TH>
             </TR></THead>
             {TIERS.map((t) => {

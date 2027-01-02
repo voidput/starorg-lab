@@ -29,6 +29,7 @@ const SHOTS = {
   loadout: { url: "/loadout.html?ship=AEGS_Gladius" },
   ship: { url: "/ship.html?ship=DRAK_Cutlass_Black" },
   ranking: { url: "/ranking.html" },
+  components: { url: "/components.html" },
   repair: { url: "/repair.html" },
   rrr: { url: "/rrr.html?carrier=RSI_Polaris&fleet=AEGS_Gladius:4,ANVL_Hornet_F7A_Mk2:2&dmg=75&n=2" },
   trade: { url: "/trade.html?ship=MISC_Hull_C&scu=4608&sys=Stanton" },

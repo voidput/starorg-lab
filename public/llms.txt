@@ -16,6 +16,7 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [Loadout workbench](https://lab.starorg.tools/loadout.html): A ship's stock hardpoints and what they add up to: DPS, shields, power, signature, flight and quantum, with a link that reproduces the build.
 - [Ships](https://lab.starorg.tools/ship.html): A page for every ship (`?ship=<record id or name>`): guns, shields, speed, cargo, upkeep, its place among ships of its size the closest rivals, and the paints that fit it.
 - [Ship ranking](https://lab.starorg.tools/ranking.html): Every ship's stock build in one sortable table: DPS, shield, armour and hull.
+- [Component tier list](https://lab.starorg.tools/components.html): Ship components and guns of one size in tiers by any stat: power pips, cooling, shields, quantum speed, DPS, EM and IR, as found and at each crafted quality.
 - [Repair costs](https://lab.starorg.tools/repair.html): What a field repair takes per ship: hull, armour and component health, RMC canisters, aUEC and beam time.
 - [RRR calculator](https://lab.starorg.tools/rrr.html): Repair, rearm, refuel: what a carrier's hold has to carry to service a fleet, per supply line, and how many services it covers.
 - [Cargo grids](https://lab.starorg.tools/cargo.html): A ship's cargo grids in 3D, cell by cell: which boxes fit from 1 to 32 SCU, a full load or your own, up to six ships side by side.
@@ -41,6 +42,7 @@ Unofficial fan project, not endorsed by or affiliated with Cloud Imperium Games.
 - [rrr.json](https://lab.starorg.tools/rrr.json): Carriers, holds, fuel tanks, countermeasure and ordnance counts.
 - [cargo.json](https://lab.starorg.tools/cargo.json): Every ship's cargo grids: cells wide, long and high (one cell is 1.25 m, a 1 SCU box), how many of each, and the largest item each grid's record lists; each ship's bounding box; the auto-loading seconds and fee per box size; the game's landing pad sizes; the places whose star map record lists a freight elevator, a loading dock or docking; and for a ship with a module bay the modules that add cargo, with their grids (`mods`); and each ship's quantum drive as delivered (`qd`, `qdn`).
 - [trade.json](https://lab.starorg.tools/trade.json): Commodity prices per terminal as players reported them to UEX (not game files): per SCU the last report and the last month's lowest, mean and highest, for buying and for selling, with stock, demand, the largest box and the day of the report.
+- [shops.json](https://lab.starorg.tools/shops.json): Shops that sell ship components, guns and ships, or rent ships, with prices players reported to UEX (not game files).
 - [kit.json](https://lab.starorg.tools/kit.json): On-foot armour, weapons and attachments.
 - [kit-rules.json](https://lab.starorg.tools/kit-rules.json): Health, movement, cover, attachment and magazine rules for the on-foot kit page.
 - [missions.json](https://lab.starorg.tools/missions.json): Contracts with giver, payout, standing and rewards.
